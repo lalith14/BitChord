@@ -1089,7 +1089,9 @@ private struct LyricsSkeleton: View {
     var body: some View {
         GeometryReader { geometry in
             let column = geometry.size.width
-            TimelineView(.animation) { timeline in
+            // Capped at 30 frames a second: it runs exactly while a new song's lyrics load, when the
+            // player is busiest, and at the display's full rate it rebuilt every bar every frame.
+            TimelineView(.animation(minimumInterval: PlayerShimmerText.frameInterval)) { timeline in
                 let sweep = timeline.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: Self.period) / Self.period
                 VStack(alignment: .leading, spacing: 35) {
                     ForEach(Self.blocks.indices, id: \.self) { block in

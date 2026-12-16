@@ -567,6 +567,28 @@ public final class AudioPlayerEngine {
         }
     }
 
+    /// Call when a track's loudness figure arrives. Unlike ``audioProcessingDidChange()``, it leaves
+    /// alone any item that is sounding (the session deck playing or about to, the standby deck in a
+    /// blend or a swap): putting a tap on a playing item, or taking one off, makes AVFoundation
+    /// rebuild that item's audio path, heard as a drop of 100–200 ms mid-song. A sounding item that
+    /// needs the figure already carries a tap for it (the processor keeps one ready while a figure
+    /// may still come), and the processor applies the gain inside it. Items not yet heard (the next
+    /// one queued, a paused one) take their path again now; the pipeline facts are refreshed.
+    public func loudnessDidChange() {
+        let blending = crossfade.isTransitioning || swapTask != nil
+        var entries: [(DeckEntry?, PlaybackDeck)] = [(active.queued, active)]
+        if !active.playWhenReady, !active.isPlaying { entries.append((active.current, active)) }
+        if !blending, !standby.isPlaying { entries.append((standby.current, standby)) }
+        for (entry, deck) in entries {
+            guard let entry else { continue }
+            applySignalPath(to: entry, on: deck)
+        }
+        if let entry = active.current, entry.item.id == currentItem?.id {
+            signalPath = entry.signalPath
+            publishPipelineFacts(for: entry)
+        }
+    }
+
     /// Lights the lock screen's like/dislike for the current item.
     public func setFeedback(_ status: LikeStatus) {
         feedbackStatus = status

@@ -3,6 +3,7 @@ import AudioDSP
 import BitChordCore
 import Playback
 import PlaybackQueue
+import Sources
 import XCTest
 @testable import BitChord
 
@@ -255,6 +256,22 @@ final class SignalPathWiringTests: XCTestCase {
         XCTAssertTrue(AudioDSPProcessor.alters(settings: AudioDSPSettings(spatialAudio: true, loudnessNormalization: false), automix: false, loudnessDb: nil))
         XCTAssertTrue(AudioDSPProcessor.alters(settings: AudioDSPSettings(loudnessNormalization: false), automix: true, loudnessDb: nil),
                       "Automix may ride the transition filter")
+        // A figure still on its way: the tap goes on at the start, rather than mid-song when it lands.
+        XCTAssertTrue(AudioDSPProcessor.alters(settings: dsp, automix: false, loudnessDb: nil, figureMayArrive: true))
+        XCTAssertFalse(AudioDSPProcessor.alters(settings: dsp, automix: false, loudnessDb: 0, figureMayArrive: true),
+                       "a known 0 dB figure leaves the samples alone")
+        XCTAssertFalse(AudioDSPProcessor.alters(settings: AudioDSPSettings(loudnessNormalization: false), automix: false, loudnessDb: nil,
+                                                figureMayArrive: true), "normalization off: nothing to wait for")
+    }
+
+    func testOnlyAYouTubeRecordingWaitsForALoudnessFigure() {
+        let youTube = PlayableItem(song: Song(videoId: "kkkkkkkkkk1", title: "T", artist: "A"), source: .file(URL(fileURLWithPath: "/dev/null")))
+        XCTAssertTrue(AudioDSPProcessor.loudnessFigureMayArrive(for: youTube))
+        let catalogue = PlayableItem(song: Song(videoId: SourceRegistry.trackKey(configId: "addon", trackId: "1"), title: "T", artist: "A"),
+                                     source: .file(URL(fileURLWithPath: "/dev/null")))
+        XCTAssertFalse(AudioDSPProcessor.loudnessFigureMayArrive(for: catalogue), "a source's own row never gets YouTube's figure")
+        XCTAssertFalse(AudioDSPProcessor.loudnessFigureMayArrive(for: PlayableItem(id: "file", title: "T", artist: "A", source: .file(URL(fileURLWithPath: "/dev/null")))),
+                       "an item with no song is a file")
     }
 }
 

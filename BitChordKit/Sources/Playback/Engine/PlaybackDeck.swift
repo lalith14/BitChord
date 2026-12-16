@@ -195,6 +195,11 @@ final class PlaybackDeck: TransitionDeck {
     /// Where the buffer ended when ``startIfBuffered()`` last started the current entry: it starts it
     /// again only on more than that, so a stream that won't play what it has isn't kicked in a loop.
     private var startedOnBufferEnd: TimeInterval?
+    /// The first buffered end seen at the playhead since the entry started (or was sought), and when:
+    /// what tells a buffer filling faster than it plays from one that would run dry at once.
+    private var fillSample: (at: ContinuousClock.Instant, end: TimeInterval)?
+    /// A look at the buffer again after a start held for it to fill (``startIfBuffered()``).
+    private var fillRecheck: Task<Void, Never>?
     /// The current entry's "nothing buffered at the playhead" was logged: once per entry is enough.
     private var reportedNothingBuffered = false
     /// Stopped at the end of what AVFoundation has read of a copy still arriving, until more has
@@ -290,6 +295,10 @@ final class PlaybackDeck: TransitionDeck {
     /// the link really is struggling and a second in hand only buys the next one.
     static let startBuffer: TimeInterval = 0.5
     static let resumeBuffer: TimeInterval = 2
+    /// How long the buffer is watched filling before a first start on less than ``resumeBuffer``.
+    static let fillWindow: Duration = .milliseconds(300)
+    /// The longest a first start holds out for the buffer to keep up before starting on what it has.
+    static let fillPatience: Duration = .seconds(3)
 
     /// Starts a deck that wants to play and is waiting for AVPlayer to judge its stream fast enough,
     /// once ``startBuffer`` (``resumeBuffer`` after a stall) is buffered at the playhead.
@@ -317,7 +326,28 @@ final class PlaybackDeck: TransitionDeck {
             return
         }
         let ahead = end - (now.isNumeric ? now.seconds : 0)
+        let sample = fillSample ?? (at: ContinuousClock.now, end: end)
+        if fillSample == nil { fillSample = sample }
         guard ahead >= (rebuffering ? Self.resumeBuffer : Self.startBuffer), end > (startedOnBufferEnd ?? -1) else { return }
+        // A first start on less than ``resumeBuffer`` only while the buffer fills faster than it
+        // plays. Started on half a second of a hi-res copy arriving slower than that, the track
+        // sounded, ran dry, stalled, waited two seconds, sounded again: the stutter at the start of
+        // a song, with the play button flipping back to the spinner, until the fetch got ahead.
+        // Bounded: past ``fillPatience`` it starts on what it has, as it always did.
+        let whole = entry.duration.map { end >= $0 - 0.1 } ?? false
+        if !rebuffering, ahead < Self.resumeBuffer, !whole, sample.at.duration(to: ContinuousClock.now) < Self.fillPatience,
+           !Self.fillsFasterThanPlayback(from: sample, to: (at: ContinuousClock.now, end: end), rate: player.defaultRate > 0 ? player.defaultRate : 1) {
+            // Asked again shortly even if no more bytes come to prompt it.
+            if fillRecheck == nil {
+                fillRecheck = Task { [weak self] in
+                    try? await Task.sleep(for: Self.fillWindow)
+                    guard !Task.isCancelled, let self else { return }
+                    self.fillRecheck = nil
+                    self.startIfBuffered()
+                }
+            }
+            return
+        }
         startedOnBufferEnd = end
         PlaybackLog.debug("\(entry.item.id): starting on \(String(format: "%.1f", ahead))s buffered rather than waiting "
             + "for the stream to look fast enough" + (rebuffering ? " (after a stall)" : ""), about: entry.item.trackID)
@@ -329,6 +359,19 @@ final class PlaybackDeck: TransitionDeck {
         rebuffering = false
         startedOnBufferEnd = nil
         reportedNothingBuffered = false
+        fillSample = nil
+        fillRecheck?.cancel()
+        fillRecheck = nil
+    }
+
+    /// Whether audio arrived between the two readings of the buffered end at least as fast as it
+    /// plays at `rate`, over at least ``fillWindow``. Too short a window to judge is a no.
+    static func fillsFasterThanPlayback(from first: (at: ContinuousClock.Instant, end: TimeInterval),
+                                        to last: (at: ContinuousClock.Instant, end: TimeInterval), rate: Float) -> Bool {
+        let elapsed = first.at.duration(to: last.at)
+        guard elapsed >= fillWindow else { return false }
+        let seconds = Double(elapsed.components.seconds) + Double(elapsed.components.attoseconds) / 1e18
+        return (last.end - first.end) / seconds >= Double(rate)
     }
 
     /// What the player makes of `entry`'s buffer, as one log line: what tells a start that waited

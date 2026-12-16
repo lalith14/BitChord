@@ -529,7 +529,7 @@ final class PlaybackSourceFactory {
     /// container moved) is skipped, so the row plays from the download library or streams, as
     /// Android's `restreamMissingLocalFile` does. A row whose id is the path has nothing else
     /// behind it and keeps the path, so the engine reports the missing file.
-    static func localFileURL(of song: Song) -> URL? {
+    nonisolated static func localFileURL(of song: Song) -> URL? {
         for raw in [song.localUri, song.localPath, song.videoId].compactMap({ $0 }) {
             let url = raw.hasPrefix("file://") ? URL(string: raw) : raw.hasPrefix("/") ? URL(fileURLWithPath: raw) : nil
             guard let url else { continue }
@@ -539,7 +539,7 @@ final class PlaybackSourceFactory {
     }
 
     /// An Apple Music / Media Library asset URL (`ipod-library://`) when the track came from `MPMediaLibrary`.
-    static func mediaLibraryURL(of song: Song) -> URL? {
+    nonisolated static func mediaLibraryURL(of song: Song) -> URL? {
         for raw in [song.localUri, song.videoId].compactMap({ $0 }) {
             if raw.hasPrefix("ipod-library://"), let url = URL(string: raw) {
                 return url
@@ -549,7 +549,7 @@ final class PlaybackSourceFactory {
     }
 
     /// Whether `song` plays straight from a file on disk or a local `MPMediaLibrary` asset.
-    static func isLocalDeviceTrack(_ song: Song) -> Bool {
+    nonisolated static func isLocalDeviceTrack(_ song: Song) -> Bool {
         localFileURL(of: song) != nil || mediaLibraryURL(of: song) != nil
     }
 

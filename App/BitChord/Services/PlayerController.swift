@@ -230,8 +230,10 @@ final class PlayerController {
         sources.onLoudness = { [weak self] videoId in
             guard let self else { return }
             for processor in self.processors { processor.loudnessArrived(forTrack: videoId) }
-            // A lossless copy that began with no figure plays with no tap: this gives it one.
-            self.engine.audioProcessingDidChange()
+            // The processors set the gain inside a tap that is already running; the engine only
+            // re-paths items not yet heard. Attaching a tap to the playing item here was the drop
+            // of about 170 ms a couple of seconds into a lossless track.
+            self.engine.loudnessDidChange()
         }
         bindSettings()
         bindQueue()
