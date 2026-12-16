@@ -6,10 +6,11 @@
 # job for a few minutes of tests each. A cold run should fit well inside timeout-minutes below.
 name: Tests
 
+# Only on main and by hand: on every pull request it asked for a second Mac at the same time as the
+# IPA build, and both waited.
 on:
   push:
     branches: [main]
-  pull_request:
   workflow_dispatch:
 
 permissions:

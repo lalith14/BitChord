@@ -118,7 +118,9 @@ private struct SliderSheen: View {
     let reduceMotion: Bool
 
     var body: some View {
-        TimelineView(.animation(paused: reduceMotion)) { context in
+        // A soft sweep: 30 frames a second is plenty, and at the display's full rate (120 on
+        // ProMotion) it rebuilt this view every frame while a song loaded, beside everything else.
+        TimelineView(.animation(minimumInterval: PlayerShimmerText.frameInterval, paused: reduceMotion)) { context in
             GeometryReader { proxy in
                 let band = proxy.size.width * 0.34
                 let cycle = context.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 2)
@@ -286,6 +288,11 @@ struct PlayerQualityBadgeView: View {
 
 /// A highlight band sweeping the text every three seconds.
 struct PlayerShimmerText: View {
+    /// The frame rate every decorative sweep in the player is drawn at (this one, the seek bar's
+    /// sheen, the lyrics skeleton): smooth for a slow band of light, and a quarter of the work of
+    /// redrawing it on every frame of a 120 Hz display.
+    static let frameInterval: TimeInterval = 1.0 / 30
+
     let text: String
     var font: Font = .caption.weight(.semibold)
     var baseAlpha: Double = 0.55
@@ -299,7 +306,9 @@ struct PlayerShimmerText: View {
             .foregroundStyle(.white.opacity(baseAlpha))
             .overlay {
                 if !reduceMotion && !settings.reduceAnimation {
-                    TimelineView(.animation) { context in
+                    // Capped like the other sweeps: this one runs for as long as the badge or the
+                    // output caption shines, which is the whole of every hi-res song.
+                    TimelineView(.animation(minimumInterval: Self.frameInterval)) { context in
                         GeometryReader { proxy in
                             let width = proxy.size.width
                             let band = width * 0.6

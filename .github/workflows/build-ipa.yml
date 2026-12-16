@@ -1,0 +1,65 @@
+# Builds a sideload IPA with scripts/make-ipa.sh (Release build, ad-hoc signed, app-group
+# entitlements kept) and uploads it as a workflow artifact. Install it with AltStore, SideStore,
+# Sideloadly or eSign, which re-sign it with your own Apple ID. No Apple Developer account needed.
+#
+# Run it from the Actions tab: "Build IPA" → "Run workflow" → pick a branch. When it finishes,
+# download the IPA from the "Artifacts" section at the bottom of the run's page.
+name: Build IPA
+
+on:
+  workflow_dispatch:
+  # Also on every pull request, so each one has an IPA to try on a phone before it is merged.
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ipa:
+    name: Build sideload IPA
+    # The same Mac type the Nuvio project builds on, which does get Macs.
+    runs-on: xcode-27
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Select Xcode
+        run: |
+          for candidate in /Applications/Xcode_27.1.app /Applications/Xcode_26.6.app /Applications/Xcode_27.app /Applications/Xcode.app; do
+            if [ -d "$candidate/Contents/Developer" ]; then
+              echo "DEVELOPER_DIR=$candidate/Contents/Developer" >> "$GITHUB_ENV"
+              break
+            fi
+          done
+
+      - name: Show tools
+        run: |
+          xcodebuild -version
+          sysctl -n hw.ncpu
+
+      - name: Cache Swift package checkouts
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .derived-release/SourcePackages
+          key: spm-release-${{ runner.os }}-${{ hashFiles('BitChordKit/Package.resolved', 'BitChord.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
+          restore-keys: spm-release-${{ runner.os }}-
+
+      - name: Build and verify the IPA
+        run: |
+          JOBS=$(sysctl -n hw.ncpu) scripts/make-ipa.sh
+          IPA=$(ls build/*.ipa | head -1)
+          echo "IPA_PATH=$IPA" >> "$GITHUB_ENV"
+          echo "IPA_NAME=$(basename "$IPA" .ipa)" >> "$GITHUB_ENV"
+
+      - name: Upload the IPA
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ env.IPA_NAME }}
+          path: ${{ env.IPA_PATH }}
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 30

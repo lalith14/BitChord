@@ -347,7 +347,9 @@ private struct PortraitPlayer: View {
                 PlayerHeroBanner(
                     image: artworkImage,
                     canvas: main ? model.canvas.canvas : nil,
-                    isPlaying: player.isPlaying,
+                    // Intent, not the audio's every stall: read here, those flips re-ran the whole
+                    // layout's body while a song loaded.
+                    isPlaying: player.playWhenReady,
                     pausedForTransition: moving || model.sheet != nil,
                     onCanvasRendered: { model.canvas.rendered = $0 },
                     onCanvasFrame: canvasFrameHandler(main: main)
@@ -536,7 +538,10 @@ private struct PortraitPlayer: View {
             if !main, model.panes.lyricsOpen, let canvas = model.canvas.canvas, !settings.reduceDynamicBlur {
                 PlayerCanvasBlurBackdrop(
                     canvas: canvas.lyricsBackdropCanvas,
-                    isPlaying: player.isPlaying,
+                    // The listener's intent, not whether audio is moving this instant: that flips
+                    // with every stall while a song loads, and each flip redrew the backdrop and
+                    // paused and restarted its clip.
+                    isPlaying: player.playWhenReady,
                     pausedForTransition: router.nowPlaying.isMoving || model.sheet != nil,
                     blurRadius: CGFloat(settings.lyricsCanvasBlurRadius)
                 )
@@ -620,7 +625,8 @@ private struct PortraitPlayer: View {
                         PlayerSleeve(
                             image: image,
                             canvas: sleeveCanvas,
-                            isPlaying: player.isPlaying,
+                            // Intent, as the pose above: see the lyrics backdrop.
+                            isPlaying: player.playWhenReady,
                             pausedForTransition: router.nowPlaying.isMoving || model.sheet != nil,
                             onCanvasRendered: { model.canvas.rendered = $0 },
                             onCanvasFrame: canvasFrameHandler(main: main)
