@@ -103,9 +103,16 @@ extension AudioPlayerEngine {
         case .interruptionBegan:
             // The system has already silenced us; remember whether to come back.
             resumeAfterInterruption = playWhenReady
+            PlaybackLog.info("audio interrupted by iOS (a call, Siri, an alarm or another app) at "
+                + String(format: "%.1f", position) + "s" + (playWhenReady ? "; pausing" : "; it was already paused"),
+                about: currentItem?.trackID)
             if playWhenReady { pausePlayback() }
         case .interruptionEnded(let shouldResume):
-            if shouldResume, resumeAfterInterruption { play() }
+            let resuming = shouldResume && resumeAfterInterruption
+            PlaybackLog.info("audio interruption ended; " + (resuming ? "resuming"
+                : !resumeAfterInterruption ? "staying paused (it was paused before)" : "staying paused (iOS said not to resume)"),
+                about: currentItem?.trackID)
+            if resuming { play() }
             resumeAfterInterruption = false
         case .outputDeviceUnavailable:
             // Headphones out: pause, and don't come back on our own.

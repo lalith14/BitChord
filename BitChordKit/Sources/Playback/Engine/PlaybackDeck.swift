@@ -202,6 +202,8 @@ final class PlaybackDeck: TransitionDeck {
     private var fillRecheck: Task<Void, Never>?
     /// The current entry's held start was logged: once per entry (or seek) is enough.
     private var reportedFillHold = false
+    /// When and where the current entry last stalled mid-play, until it plays again.
+    private var stalledSince: (at: ContinuousClock.Instant, position: TimeInterval)?
     /// The current entry's "nothing buffered at the playhead" was logged: once per entry is enough.
     private var reportedNothingBuffered = false
     /// Stopped at the end of what AVFoundation has read of a copy still arriving, until more has
@@ -226,6 +228,7 @@ final class PlaybackDeck: TransitionDeck {
                 MainActor.assumeIsolated {
                     guard let self else { return }
                     self.startIfBuffered()
+                    self.noteStallEnded()
                     self.onEvent?(self, .timeControlChanged)
                 }
             }
@@ -369,8 +372,27 @@ final class PlaybackDeck: TransitionDeck {
         reportedNothingBuffered = false
         fillSample = nil
         reportedFillHold = false
+        stalledSince = nil
         fillRecheck?.cancel()
         fillRecheck = nil
+    }
+
+    /// Logs a stall mid-play: where, and how much was ready past the playhead (a stall with seconds
+    /// ready is the player's doing; with none, the download's).
+    private func noteStall(_ entry: DeckEntry) {
+        guard stalledSince == nil, wantsToPlay else { return }
+        let at = position
+        stalledSince = (ContinuousClock.now, at)
+        PlaybackLog.info("\(entry.item.id): stalled at \(String(format: "%.1f", at))s of \(String(format: "%.1f", entry.duration ?? 0))s, "
+            + "\(String(format: "%.1f", loadedAhead(of: entry)))s ready ahead, loaded [\(entry.loadedDescription)]", about: entry.item.trackID)
+    }
+
+    /// Logs how long a stall lasted, once the deck plays again.
+    private func noteStallEnded() {
+        guard let stall = stalledSince, player.timeControlStatus == .playing, let entry = current else { return }
+        stalledSince = nil
+        PlaybackLog.info("\(entry.item.id): playing again after \(TrackLog.ms(since: stall.at)) ms stalled at "
+            + "\(String(format: "%.1f", stall.position))s", about: entry.item.trackID)
     }
 
     /// Whether audio arrived between the two readings of the buffered end at least as fast as it
@@ -836,7 +858,10 @@ final class PlaybackDeck: TransitionDeck {
             center.addObserver(forName: AVPlayerItem.playbackStalledNotification, object: entry.playerItem, queue: .main) { [weak self, weak entry] _ in
                 MainActor.assumeIsolated {
                     guard let self, let entry else { return }
-                    if entry === self.current { self.rebuffering = true }
+                    if entry === self.current {
+                        self.rebuffering = true
+                        self.noteStall(entry)
+                    }
                     self.onEvent?(self, .stalled(entry))
                 }
             },

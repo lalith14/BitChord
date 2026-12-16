@@ -180,7 +180,15 @@ final class AudioSessionController {
         observers.append(center.addObserver(forName: AVAudioSession.routeChangeNotification, object: session, queue: .main) { [weak self] note in
             let raw = note.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt
             let reason = raw.flatMap(AVAudioSession.RouteChangeReason.init(rawValue:))
+            let previous = (note.userInfo?[AVAudioSessionRouteChangePreviousRouteKey] as? AVAudioSessionRouteDescription)?
+                .outputs.map(\.portName).joined(separator: " + ")
             MainActor.assumeIsolated {
+                if let self {
+                    let now = self.session.currentRoute.outputs.map(\.portName).joined(separator: " + ")
+                    PlaybackLog.info("sound output changed: \(previous ?? "?") → \(now.isEmpty ? "none" : now) "
+                        + "(\(Self.describe(reason)); \(Int(self.session.sampleRate)) Hz, "
+                        + "\(Int((self.session.outputLatency * 1_000).rounded())) ms output delay)")
+                }
                 // A DAC plugged in or out: follow it with the preferred rate. Not for the change our
                 // own rate request causes, which would only ask again for the same thing.
                 if reason != .categoryChange, reason != .routeConfigurationChange { self?.applyPreferredSampleRate() }
@@ -190,6 +198,22 @@ final class AudioSessionController {
         observers.append(center.addObserver(forName: AVAudioSession.mediaServicesWereResetNotification, object: session, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.onEvent(.mediaServicesReset) }
         })
+    }
+
+    /// Why the output changed, in words for the log.
+    nonisolated static func describe(_ reason: AVAudioSession.RouteChangeReason?) -> String {
+        guard let reason else { return "no reason given" }
+        switch reason {
+        case .newDeviceAvailable: return "a device connected"
+        case .oldDeviceUnavailable: return "a device went away"
+        case .categoryChange: return "the audio category changed"
+        case .override: return "the output was overridden"
+        case .wakeFromSleep: return "the phone woke"
+        case .noSuitableRouteForCategory: return "no output fits"
+        case .routeConfigurationChange: return "the output's settings changed"
+        case .unknown: return "no reason given"
+        @unknown default: return "another reason"
+        }
     }
 
     nonisolated static func interruptionEvent(_ info: [AnyHashable: Any]?) -> AudioSessionEvent? {

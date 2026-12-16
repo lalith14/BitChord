@@ -103,6 +103,8 @@ final class AppModel {
     @ObservationIgnored let dspProcessors: [AudioDSPProcessor]
     @ObservationIgnored let palettes: ArtworkPaletteCache
     @ObservationIgnored let launch: AppLaunchOptions
+    /// Logs stutters, freezes, low memory and heat while the diagnostic log is on.
+    @ObservationIgnored let smoothness = SmoothnessMonitor()
 
     /// Coordinates automatic offline downloads for liked songs and selected auto-synced playlists.
     @ObservationIgnored let offlineSync = OfflineSyncController()
@@ -568,9 +570,27 @@ final class AppModel {
         }
         if let audioCache { _ = audioCache.followLimit(of: settings) }
         // The settings switch: off deletes the log file, on starts a fresh one.
-        trackers.append(ChangeTracker.track({ [settings] in settings.keepDiagnosticLog }, initial: false) { on in
+        trackers.append(ChangeTracker.track({ [settings] in settings.keepDiagnosticLog }, initial: false) { [smoothness] on in
             DiagnosticLog.shared.setEnabled(on, header: DiagnosticLog.launchHeader())
+            smoothness.setEnabled(on)
         })
+        smoothness.context = { [weak player, weak router] in
+            guard let player, let router else { return "" }
+            let playback: String = switch player.pipelineStatus {
+            case .idle: "nothing was playing"
+            case .resolving: "a song was being looked up"
+            case .buffering: "a song was loading"
+            case .playing: "a song was playing"
+            case .paused: "a song was paused"
+            case .ended: "the queue had ended"
+            case .failed: "a song had failed"
+            }
+            let screen = router.nowPlaying.isMoving ? "the player was opening or closing"
+                : router.nowPlaying.isPresented ? "the player was open" : "the player was closed"
+            return "\(playback) and \(screen)"
+        }
+        smoothness.currentTrack = { [weak player] in player?.currentSong?.videoId }
+        smoothness.setEnabled(settings.keepDiagnosticLog)
 
         // Automix measures nothing while it is off or a party is on (every device then moves
         // through the plain transition together), and at the CPU budget the listener chose.
