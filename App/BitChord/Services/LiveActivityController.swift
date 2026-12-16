@@ -82,7 +82,8 @@ final class LiveActivityController {
             outputName: snapshot.outputName,
             playbackStatus: snapshot.playbackStatus,
             statusMessage: snapshot.statusMessage,
-            isExplicit: snapshot.isExplicit
+            isExplicit: snapshot.isExplicit,
+            qualityLabel: snapshot.qualityLabel
         )
 
         if let previous = lastPushedState, !shouldPush(next: candidate, over: previous), alreadyActive {
@@ -137,7 +138,8 @@ final class LiveActivityController {
             || next.outputName != previous.outputName
             || next.playbackStatus != previous.playbackStatus
             || next.statusMessage != previous.statusMessage
-            || next.isExplicit != previous.isExplicit {
+            || next.isExplicit != previous.isExplicit
+            || next.qualityLabel != previous.qualityLabel {
             return true
         }
         let elapsed = previous.isPlaying ? max(0, next.updatedAt.timeIntervalSince(previous.updatedAt)) : 0
@@ -206,6 +208,7 @@ final class LiveActivityController {
 
         let staleDate = staleDeadline(for: state)
         let content = ActivityContent(state: state, staleDate: staleDate)
+        logUpdate(state, over: lastPushedState, starting: currentActivity == nil)
         if let activity = currentActivity {
             await activity.update(content)
             lastPushedState = state
@@ -220,6 +223,27 @@ final class LiveActivityController {
         )
         currentActivity = activity
         lastPushedState = state
+    }
+
+    /// One line per change a listener would notice (a new song, play or pause, loading, a seek, the
+    /// quality tag), not per routine refresh of the bar: what a shared log needs to show that the
+    /// Live Activity's clock and the player agree. "Clock runs on the phone" means iOS ticks the time
+    /// itself from this update on, with no further updates from the app.
+    @available(iOS 17.0, *)
+    private func logUpdate(_ state: PlaybackLiveActivityAttributes.ContentState,
+                           over previous: PlaybackLiveActivityAttributes.ContentState?, starting: Bool) {
+        let face = WidgetFace(state.asSnapshot(), at: state.updatedAt)
+        if let previous, !starting, previous.videoId == state.videoId, previous.isPlaying == state.isPlaying,
+           previous.playbackStatus == state.playbackStatus, previous.qualityLabel == state.qualityLabel {
+            let expected = previous.isPlaying && previous.playbackStatus == "playing"
+                ? previous.positionMs + Int64(max(0, state.updatedAt.timeIntervalSince(previous.updatedAt)) * 1_000)
+                : previous.positionMs
+            guard abs(expected - state.positionMs) > 1_500 else { return }
+        }
+        let clock = face.timerInterval != nil ? "clock runs on the phone" : "clock stopped (\(state.playbackStatus ?? "unknown"))"
+        TrackLog.d("LiveActivity", (starting ? "started: " : "update: ")
+            + "'\(state.title)' at \(face.elapsedText) of \(face.durationText), \(clock)"
+            + (state.qualityLabel.map { ", \($0)" } ?? ""), about: state.videoId)
     }
 
     @available(iOS 17.0, *)

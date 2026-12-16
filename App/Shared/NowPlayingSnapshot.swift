@@ -39,6 +39,8 @@ struct NowPlayingSnapshot: Codable, Hashable {
     var statusMessage: String? = nil
     /// Whether the active track carries an explicit advisory label.
     var isExplicit: Bool? = nil
+    /// The measured quality worth a tag ("Hi-Res Lossless", "Lossless", "Dolby Atmos"), nil otherwise.
+    var qualityLabel: String? = nil
 
     /// Where snapshots live: the App Group's defaults.
     static let defaultsKey = "now_playing_snapshot"

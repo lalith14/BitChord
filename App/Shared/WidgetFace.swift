@@ -30,6 +30,8 @@ struct WidgetFace: Equatable {
     /// Formatted elapsed timestamp (`MM:SS`) and total duration (`MM:SS`) for the 4×1 wavy player.
     var elapsedText: String
     var durationText: String
+    /// Time left (`M:SS`), for a "−2:22" read-out while nothing ticks it.
+    var remainingText: String = "0:00"
     /// Elapsed seconds for live wave phase progression and interval calculation.
     var elapsedSeconds: TimeInterval = 0
     /// Live clock range for `Text(timerInterval:)` in WidgetKit while actively playing.
@@ -95,6 +97,7 @@ struct WidgetFace: Equatable {
             progress = min(1, max(0, Double(effectiveMs) / Double(snapshot.durationMs)))
             elapsedText = Self.formatClock(effectiveMs)
             durationText = Self.formatClock(snapshot.durationMs)
+            remainingText = Self.formatClock(snapshot.durationMs - effectiveMs)
             if activelyPlaying {
                 let start = date.addingTimeInterval(-seconds)
                 let end = start.addingTimeInterval(durationSeconds)

@@ -624,8 +624,18 @@ final class WidgetSnapshotObserver: PlaybackEventObserver {
             outputName: outputName,
             playbackStatus: statusString,
             statusMessage: statusMessage,
-            isExplicit: song.isExplicit
+            isExplicit: song.isExplicit,
+            qualityLabel: qualityLabel(PlayerQuality.snapshot(player: player))
         )
+    }
+
+    /// The tag the Live Activity shows for the measured stream: only a result worth naming, never a
+    /// guess ("Upgrading quality" is the player's to show, not a lock-screen tag).
+    static func qualityLabel(_ stats: NerdStats.Snapshot?) -> String? {
+        guard let stats else { return nil }
+        if stats.isDolbyAtmos { return "Dolby Atmos" }
+        if stats.isLossless { return stats.isHiRes ? "Hi-Res Lossless" : "Lossless" }
+        return nil
     }
 
     func write(playing: Bool? = nil, positionMsOverride: Int64? = nil, durationMsOverride: Int64? = nil) {

@@ -26,6 +26,8 @@ struct PlaybackLiveActivityAttributes: ActivityAttributes {
         var playbackStatus: String?
         var statusMessage: String?
         var isExplicit: Bool? = nil
+        /// The measured quality worth a tag ("Hi-Res Lossless", "Lossless", "Dolby Atmos"), nil otherwise.
+        var qualityLabel: String? = nil
 
         /// Projects into ``NowPlayingSnapshot`` so Live Activity views reuse ``WidgetFace`` and ``WidgetArt``.
         func asSnapshot(artworkURL: String? = nil) -> NowPlayingSnapshot {
@@ -48,7 +50,8 @@ struct PlaybackLiveActivityAttributes: ActivityAttributes {
                 outputName: outputName,
                 playbackStatus: playbackStatus,
                 statusMessage: statusMessage,
-                isExplicit: isExplicit
+                isExplicit: isExplicit,
+                qualityLabel: qualityLabel
             )
         }
     }
