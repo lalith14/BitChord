@@ -8,12 +8,8 @@ name: Build IPA
 
 on:
   workflow_dispatch:
-  # Also runs on pull requests that change this workflow or the IPA scripts, so they are checked.
+  # Also on every pull request, so each one has an IPA to try on a phone before it is merged.
   pull_request:
-    paths:
-      - .github/workflows/build-ipa.yml
-      - scripts/make-ipa.sh
-      - scripts/verify-ipa.sh
 
 permissions:
   contents: read
