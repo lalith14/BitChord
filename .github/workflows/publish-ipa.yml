@@ -5,11 +5,16 @@ name: Publish IPA for Feather
 #   https://raw.githubusercontent.com/<owner>/<repo>/feather-source/source.json
 # Add that address as a source in Feather once; each publish then shows up there.
 #
-# Run it from the Actions tab: "Publish IPA for Feather" > "Run workflow", with the ID of a
-# successful "Build IPA" run (the number at the end of the run's address).
+# It runs by itself after every successful "Build IPA" run of this repository. It can also be run
+# from the Actions tab: "Publish IPA for Feather" > "Run workflow", with the ID of a successful
+# "Build IPA" run (the number at the end of the run's address). Publishing the same build twice
+# replaces its file and notes; the Feather source never lists it twice.
 # It runs on a Linux machine, so it never waits for a Mac.
 
 on:
+  workflow_run:
+    workflows: ["Build IPA"]
+    types: [completed]
   workflow_dispatch:
     inputs:
       run_id:
@@ -29,9 +34,15 @@ jobs:
   publish:
     name: Publish IPA
     runs-on: ubuntu-latest
+    # By hand, always; by itself, only for a build that succeeded and came from this repository
+    # (never from someone else's copy of it).
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.head_repository.full_name == github.repository)
     env:
       GH_TOKEN: ${{ github.token }}
-      RUN_ID: ${{ inputs.run_id }}
+      RUN_ID: ${{ inputs.run_id || github.event.workflow_run.id }}
       SOURCE_BRANCH: feather-source
       BUNDLE: com.music.bitchord
     steps:
