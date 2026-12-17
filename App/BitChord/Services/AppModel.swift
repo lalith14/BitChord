@@ -574,7 +574,7 @@ final class AppModel {
             DiagnosticLog.shared.setEnabled(on, header: DiagnosticLog.launchHeader())
             smoothness.setEnabled(on)
         })
-        smoothness.context = { [weak player, weak router] in
+        smoothness.context = { [weak player, weak router, settings] in
             guard let player, let router else { return "" }
             let playback: String = switch player.pipelineStatus {
             case .idle: "nothing was playing"
@@ -585,8 +585,15 @@ final class AppModel {
             case .ended: "the queue had ended"
             case .failed: "a song had failed"
             }
+            // Which of the player's screens, and the lyrics' blur: the lyrics screen opening was
+            // where the slowest second of the 17 Dec log fell, with the blur on.
+            let pane: String = switch settings.lastPlayerScreen {
+            case .main: "on the cover"
+            case .lyrics: "on the lyrics (Blur unfocused lyrics \(settings.lyricsBlur && !settings.reduceDynamicBlur ? "on" : "off"))"
+            case .queue: "on the queue"
+            }
             let screen = router.nowPlaying.isMoving ? "the player was opening or closing"
-                : router.nowPlaying.isPresented ? "the player was open" : "the player was closed"
+                : router.nowPlaying.isPresented ? "the player was open \(pane)" : "the player was closed"
             return "\(playback) and \(screen)"
         }
         smoothness.currentTrack = { [weak player] in player?.currentSong?.videoId }

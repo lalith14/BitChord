@@ -469,8 +469,7 @@ enum PlayerQuality {
             isLoading: initialLoad,
             stillRacing: player.qualityUpgrade?.isUpgrading == true || NerdStats.shared.isRacing(song.videoId),
             effectiveQuality: ceiling,
-            stats: stats,
-            canUpgrade: initialLoad && ceiling == .lossless && canUpgrade(player: player, app: app)
+            stats: stats
         )
         switch badge {
         case .dataSaver, .mediumQuality: return nil

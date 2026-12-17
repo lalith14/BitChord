@@ -36,9 +36,8 @@ struct PlaybackLiveActivity: Widget {
 
             return DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) {
-                    LiveActivityArtworkView(art: art, revision: state.artworkRevision, size: 56, corner: 14)
-                        .padding(.leading, 4)
-                        .padding(.top, 2)
+                    LiveActivityArtworkView(art: art, revision: state.artworkRevision, size: 44, corner: 10)
+                        .padding(.leading, 2)
                 }
 
                 DynamicIslandExpandedRegion(.trailing) {
@@ -47,8 +46,7 @@ struct PlaybackLiveActivity: Widget {
                             LiveQualityTag(label: shortQuality(tag), tint: palette.accent, filled: true)
                         }
                     }
-                    .padding(.trailing, 4)
-                    .padding(.top, 4)
+                    .padding(.trailing, 2)
                 }
 
                 DynamicIslandExpandedRegion(.center) {
@@ -56,21 +54,19 @@ struct PlaybackLiveActivity: Widget {
                         face: face,
                         subtitle: subtitle,
                         alignment: .leading,
-                        titleSize: 16,
+                        titleSize: 15,
                         subtitleOpacity: 0.66
                     )
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 4)
                 }
 
+                // Kept short: the opened island stops at about 160 points and cuts off what is below.
                 DynamicIslandExpandedRegion(.bottom) {
-                    VStack(spacing: 10) {
-                        LiveActivityProgress(face: face, tint: palette.accent, track: .white.opacity(0.2), secondary: .white.opacity(0.62))
-                        LiveActivityTransportRow(face: face, compact: true, flanked: true)
+                    VStack(spacing: 4) {
+                        LiveActivityProgressRow(face: face, tint: palette.accent, track: .white.opacity(0.2), secondary: .white.opacity(0.62))
+                        LiveActivityTransportRow(face: face, likeTint: palette.accent)
                     }
-                    .padding(.horizontal, 6)
-                    .padding(.top, 4)
-                    .padding(.bottom, 2)
+                    .padding(.horizontal, 4)
                 }
             } compactLeading: {
                 LiveActivityArtworkView(art: art, revision: state.artworkRevision, size: 24, corner: 7)
@@ -111,6 +107,9 @@ private struct LivePalette {
 
 // MARK: - Lock Screen Banner
 
+/// Laid out like iOS's own Now Playing card: the cover with the song beside it, then the time, the
+/// bar and the time left on one line, then the controls. About 135 points tall: iOS cuts a Lock
+/// Screen Live Activity off at about 160, which took the controls off the first redesign.
 @available(iOS 17.0, *)
 private struct PlaybackLockScreenLiveActivityView: View {
     let state: PlaybackLiveActivityAttributes.ContentState
@@ -120,45 +119,30 @@ private struct PlaybackLockScreenLiveActivityView: View {
     var body: some View {
         let face = WidgetFace(state.asSnapshot(), at: state.updatedAt)
 
-        VStack(spacing: 12) {
-            HStack(spacing: 14) {
-                LiveActivityArtworkView(art: art, revision: state.artworkRevision, size: 72, corner: 14)
-                    .shadow(color: .black.opacity(0.35), radius: 8, y: 4)
+        VStack(spacing: 8) {
+            HStack(spacing: 12) {
+                LiveActivityArtworkView(art: art, revision: state.artworkRevision, size: 46, corner: 10)
 
-                VStack(alignment: .leading, spacing: 4) {
-                    LiveActivityTrackLabels(
-                        face: face,
-                        subtitle: liveSubtitle(for: face),
-                        alignment: .leading,
-                        titleSize: 17,
-                        subtitleOpacity: 0.72
-                    )
-                    HStack(spacing: 6) {
-                        if let tag = state.qualityLabel {
-                            LiveQualityTag(label: tag, tint: palette.accent, filled: false)
-                        }
-                        LiveQualityTag(label: face.outputLabel, tint: .white.opacity(0.8), filled: false)
-                    }
-                }
+                LiveActivityTrackLabels(
+                    face: face,
+                    subtitle: liveSubtitle(for: face),
+                    alignment: .leading,
+                    titleSize: 15,
+                    subtitleOpacity: 0.72
+                )
                 .frame(maxWidth: .infinity, alignment: .leading)
 
-                Button(intent: ToggleLikeIntent()) {
-                    Image(systemName: face.likeSymbol)
-                        .font(.system(size: 18, weight: .semibold))
-                        .foregroundStyle(face.isLiked ? palette.accent : .white.opacity(0.85))
-                        .frame(width: 44, height: 44)
-                        .contentShape(Rectangle())
+                if let tag = state.qualityLabel {
+                    LiveQualityTag(label: shortQuality(tag), tint: palette.accent, filled: true)
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel(face.likeLabel)
             }
 
-            LiveActivityProgress(face: face, tint: palette.accent, track: .white.opacity(0.22), secondary: .white.opacity(0.72))
+            LiveActivityProgressRow(face: face, tint: palette.accent, track: .white.opacity(0.22), secondary: .white.opacity(0.72))
 
-            LiveActivityTransportRow(face: face, compact: false, flanked: false)
+            LiveActivityTransportRow(face: face, likeTint: palette.accent)
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 14)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 12)
     }
 }
 
@@ -243,7 +227,7 @@ private struct LiveActivityCompactStatus: View {
                     .multilineTextAlignment(.trailing)
                     // A timer reserves its widest reading, so it gets a fixed width rather than
                     // stretching the island.
-                    .frame(width: timeWidth(face) + 2, alignment: .trailing)
+                    .frame(width: timeWidth(face, fontSize: 13), alignment: .trailing)
             } else {
                 switch face.statusKind {
                 case .loading:
@@ -266,54 +250,54 @@ private struct LiveActivityCompactStatus: View {
     }
 }
 
-/// The bar, with the time played under its left end and the time left under its right.
+/// One line, as in iOS's player: the time played, the bar, the time left. The times tick on the
+/// phone's clock while audio plays, and each has a fixed width (a ticking time reserves room for
+/// its widest reading and would otherwise stretch the line). The minus is part of the same text as
+/// the time left, so it sits against it: on its own beside a fixed-width time it stood apart, as in
+/// "−   3:16".
 @available(iOS 17.0, *)
-private struct LiveActivityProgress: View {
+private struct LiveActivityProgressRow: View {
     let face: WidgetFace
     let tint: Color
     let track: Color
     let secondary: Color
 
     var body: some View {
-        VStack(spacing: 5) {
-            LiveActivityProgressBar(progress: face.progress, tint: tint, track: track, height: 6)
-            HStack(spacing: 0) {
-                Group {
-                    if let interval = face.timerInterval {
-                        Text(timerInterval: interval, countsDown: false)
-                    } else {
-                        Text(face.elapsedText)
-                    }
-                }
-                .multilineTextAlignment(.leading)
-                .frame(width: timeWidth(face), alignment: .leading)
-
-                Spacer(minLength: 0)
-
-                HStack(spacing: 0) {
-                    Text("−")
-                    Group {
-                        if let interval = face.timerInterval {
-                            Text(timerInterval: interval, countsDown: true)
-                        } else {
-                            Text(face.remainingText)
-                        }
-                    }
-                    .multilineTextAlignment(.trailing)
-                    .frame(width: timeWidth(face), alignment: .trailing)
+        HStack(spacing: 8) {
+            Group {
+                if let interval = face.timerInterval {
+                    Text(timerInterval: interval, countsDown: false)
+                } else {
+                    Text(face.elapsedText)
                 }
             }
-            .font(.system(size: 11, weight: .medium, design: .rounded))
-            .monospacedDigit()
-            .foregroundStyle(secondary)
-            .lineLimit(1)
+            .multilineTextAlignment(.leading)
+            .frame(width: timeWidth(face, fontSize: 11), alignment: .leading)
+
+            LiveActivityProgressBar(progress: face.progress, tint: tint, track: track, height: 5)
+
+            Group {
+                if let interval = face.timerInterval {
+                    Text(verbatim: "−") + Text(timerInterval: interval, countsDown: true)
+                } else {
+                    Text(verbatim: "−" + face.remainingText)
+                }
+            }
+            .multilineTextAlignment(.trailing)
+            .frame(width: timeWidth(face, fontSize: 11) + 6, alignment: .trailing)
         }
+        .font(.system(size: 11, weight: .medium, design: .rounded))
+        .monospacedDigit()
+        .foregroundStyle(secondary)
+        .lineLimit(1)
     }
 }
 
-/// Room for the longest time this song can show: "12:34", or "1:23:45" past an hour.
-private func timeWidth(_ face: WidgetFace) -> CGFloat {
-    face.durationText.count > 5 ? 50 : 36
+/// Room for the longest time this song can show at `fontSize`: "3:45", "12:34", or "1:23:45" past
+/// an hour. Too narrow, a ticking time is cut short ("1…").
+private func timeWidth(_ face: WidgetFace, fontSize: CGFloat) -> CGFloat {
+    let characters = CGFloat(max(4, face.durationText.count))
+    return (characters * 0.62 + 0.4) * fontSize
 }
 
 /// Crash-free Capsule progress bar backed by SwiftUI Layout instead of GeometryReader or ProgressView(timerInterval:).
@@ -366,36 +350,32 @@ private struct LiveActivityFillLayout: Layout {
     }
 }
 
-/// Previous, play/pause, next. In the island, `flanked` adds like and the output either side and
-/// sets play/pause in a white circle.
+/// Like, previous, play/pause, next and the output, spread across one row as in iOS's player.
+/// Each control keeps a 44-point-wide target; the row is 36 points tall.
 @available(iOS 17.0, *)
 private struct LiveActivityTransportRow: View {
     let face: WidgetFace
-    let compact: Bool
-    let flanked: Bool
+    let likeTint: Color
 
     var body: some View {
         HStack(spacing: 0) {
-            if flanked {
-                Button(intent: ToggleLikeIntent()) {
-                    Image(systemName: face.likeSymbol)
-                        .font(.system(size: 16, weight: .semibold))
-                        .foregroundStyle(.white.opacity(face.isLiked ? 1 : 0.75))
-                        .frame(width: 44, height: 44)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(face.likeLabel)
-                Spacer(minLength: 0)
-            } else {
-                Spacer(minLength: 0)
+            Button(intent: ToggleLikeIntent()) {
+                Image(systemName: face.likeSymbol)
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(face.isLiked ? likeTint : .white.opacity(0.75))
+                    .frame(width: 44, height: 36)
+                    .contentShape(Rectangle())
             }
+            .buttonStyle(.plain)
+            .accessibilityLabel(face.likeLabel)
+
+            Spacer(minLength: 0)
 
             Button(intent: PreviousTrackIntent()) {
                 Image(systemName: "backward.fill")
-                    .font(.system(size: compact ? 20 : 22, weight: .semibold))
+                    .font(.system(size: 19, weight: .semibold))
                     .foregroundStyle(.white)
-                    .frame(width: 44, height: 44)
+                    .frame(width: 44, height: 36)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -403,35 +383,25 @@ private struct LiveActivityTransportRow: View {
             .opacity(face.opacity(.previous))
             .accessibilityLabel(SharedStrings.widgetPrevious)
 
-            Spacer(minLength: 0).frame(maxWidth: flanked ? 18 : 30)
+            Spacer(minLength: 0)
 
             Button(intent: TogglePlaybackIntent()) {
-                Group {
-                    if flanked {
-                        Image(systemName: face.toggleSymbol)
-                            .font(.system(size: 20, weight: .bold))
-                            .foregroundStyle(.black)
-                            .frame(width: 46, height: 46)
-                            .background(.white, in: Circle())
-                    } else {
-                        Image(systemName: face.toggleSymbol)
-                            .font(.system(size: 30, weight: .bold))
-                            .foregroundStyle(.white)
-                            .frame(width: 48, height: 48)
-                    }
-                }
-                .contentShape(Circle())
+                Image(systemName: face.toggleSymbol)
+                    .font(.system(size: 26, weight: .bold))
+                    .foregroundStyle(.white)
+                    .frame(width: 48, height: 36)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .accessibilityLabel(face.toggleLabel)
 
-            Spacer(minLength: 0).frame(maxWidth: flanked ? 18 : 30)
+            Spacer(minLength: 0)
 
             Button(intent: NextTrackIntent()) {
                 Image(systemName: "forward.fill")
-                    .font(.system(size: compact ? 20 : 22, weight: .semibold))
+                    .font(.system(size: 19, weight: .semibold))
                     .foregroundStyle(.white)
-                    .frame(width: 44, height: 44)
+                    .frame(width: 44, height: 36)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -439,16 +409,13 @@ private struct LiveActivityTransportRow: View {
             .opacity(face.opacity(.next))
             .accessibilityLabel(SharedStrings.widgetNext)
 
-            if flanked {
-                Spacer(minLength: 0)
-                Image(systemName: outputSymbol(for: face.outputLabel))
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(.white.opacity(0.75))
-                    .frame(width: 44, height: 44)
-                    .accessibilityLabel(face.outputLabel)
-            } else {
-                Spacer(minLength: 0)
-            }
+            Spacer(minLength: 0)
+
+            Image(systemName: outputSymbol(for: face.outputLabel))
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(.white.opacity(0.75))
+                .frame(width: 44, height: 36)
+                .accessibilityLabel(face.outputLabel)
         }
         .frame(maxWidth: .infinity)
     }

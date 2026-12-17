@@ -735,18 +735,32 @@ final class WidgetSnapshotObserver: PlaybackEventObserver {
     /// Copies the cover into the App Group, then writes the snapshot again pointing at it.
     private func saveArtwork(_ raw: String?) {
         lastArtworkURL = raw
+        let videoId = lastWritten?.videoId
         guard let raw, let url = URL(string: raw), let container = NowPlayingSnapshot.containerURL else {
             savedArtworkURL = nil
+            if raw != nil, NowPlayingSnapshot.containerURL == nil {
+                TrackLog.w("Widgets", "cover not saved for the Live Activity and widgets: the shared folder "
+                    + "\(SharedConstants.appGroup) can't be opened (a signer may have blocked it)", about: videoId)
+            }
             return
         }
         Task { [weak self] in
             guard let image = await ArtworkImageCache.shared.image(for: url),
-                  let data = Self.encodedWidgetArtworkData(from: image) else { return }
+                  let data = Self.encodedWidgetArtworkData(from: image) else {
+                TrackLog.w("Widgets", "cover not saved for the Live Activity and widgets: it didn't download", about: videoId)
+                return
+            }
             // Checked before the file is touched: after a quick skip an older cover can arrive
             // after the newer one, and must not overwrite the single shared file under it.
             guard let self, self.shouldPublish(), self.lastArtworkURL == raw, var snapshot = self.lastWritten else { return }
             let file = container.appending(path: NowPlayingSnapshot.artworkFileName)
-            guard (try? data.write(to: file, options: .atomic)) != nil else { return }
+            guard (try? data.write(to: file, options: .atomic)) != nil else {
+                TrackLog.w("Widgets", "cover not saved for the Live Activity and widgets: writing it to the shared "
+                    + "folder \(SharedConstants.appGroup) failed", about: snapshot.videoId)
+                return
+            }
+            TrackLog.d("Widgets", "cover saved for the Live Activity and widgets: \(data.count / 1_024) KB in "
+                + "\(SharedConstants.appGroup)", about: snapshot.videoId)
             self.savedArtworkURL = raw
             snapshot.artworkFileName = NowPlayingSnapshot.artworkFileName
             snapshot.save(to: self.defaults)

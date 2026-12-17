@@ -16,6 +16,9 @@ final class LiveActivityController {
     private var lastPushedState: PlaybackLiveActivityAttributes.ContentState?
     private var lastArtworkURL: String?
     private var artworkRevision = 0
+    /// The last cover status logged ("<song>|sent|<size>" or "<song>|none|<reason>"), so the log
+    /// gets a line when it changes rather than on every update.
+    private var lastCoverReport: String?
     private var dismissedVideoId: String?
 
     private enum Desired: Equatable {
@@ -38,6 +41,37 @@ final class LiveActivityController {
         #endif
     }
 
+    /// Logs whether this update carries the cover, and if not why, once per change: the Live
+    /// Activity reads the cover from the shared App Group folder, so a missing picture is either a
+    /// cover the app hasn't saved there yet or a folder it can't reach (a signer that blocks it).
+    private func reportCover(of snapshot: NowPlayingSnapshot, sending file: String?) {
+        let report: String
+        let line: String
+        let group = SharedConstants.appGroup
+        if let file {
+            let url = NowPlayingSnapshot.containerURL?.appending(path: file)
+            let bytes = url.flatMap { try? $0.resourceValues(forKeys: [.fileSizeKey]).fileSize } ?? 0
+            report = "\(snapshot.videoId)|sent|\(bytes)"
+            line = bytes > 0
+                ? "cover sent with the update: \(file), \(bytes / 1_024) KB in the shared folder \(group)"
+                : "cover named in the update (\(file)) but the file isn't in the shared folder \(group)"
+        } else {
+            let reason: String
+            if snapshot.artworkURL == nil {
+                reason = "the song has no cover address"
+            } else if NowPlayingSnapshot.containerURL == nil {
+                reason = "the shared folder \(group) can't be opened (a signer may have blocked it)"
+            } else {
+                reason = "the cover isn't saved to the shared folder \(group) yet"
+            }
+            report = "\(snapshot.videoId)|none|\(reason)"
+            line = "no cover in the update: \(reason)"
+        }
+        guard report != lastCoverReport else { return }
+        lastCoverReport = report
+        TrackLog.d("LiveActivity", line, about: snapshot.videoId)
+    }
+
     /// Synchronizes the Live Activity with the latest widget snapshot (or ends it if nil/disabled).
     func sync(snapshot: NowPlayingSnapshot?, hasVerifiedArtwork: Bool, artworkJustSaved: Bool) {
         #if canImport(ActivityKit)
@@ -58,6 +92,7 @@ final class LiveActivityController {
         }
 
         let verifiedArtwork: String? = hasVerifiedArtwork ? snapshot.artworkFileName : nil
+        reportCover(of: snapshot, sending: verifiedArtwork)
         if artworkJustSaved || (verifiedArtwork != nil && snapshot.artworkURL != lastArtworkURL) {
             artworkRevision &+= 1
             lastArtworkURL = snapshot.artworkURL
@@ -208,14 +243,16 @@ final class LiveActivityController {
 
         let staleDate = staleDeadline(for: state)
         let content = ActivityContent(state: state, staleDate: staleDate)
-        logUpdate(state, over: lastPushedState, starting: currentActivity == nil)
         if let activity = currentActivity {
+            logUpdate(state, over: lastPushedState, starting: false)
             await activity.update(content)
             lastPushedState = state
             return
         }
 
+        // Swiped away for this song: it stays away, and the log says nothing started.
         guard dismissedVideoId != state.videoId else { return }
+        logUpdate(state, over: lastPushedState, starting: true)
         let activity = try Activity.request(
             attributes: PlaybackLiveActivityAttributes(),
             content: content,
