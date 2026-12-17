@@ -417,6 +417,14 @@ public final class AppSettings {
     /// Explore supplements), no shelves dropped for overlapping, and AutoPlay's list unfiltered.
     /// The sideways swipe on song rows that queues a song. Off: on iOS 18 the row's drag could
     /// take the finger from the list and stop it scrolling, and the song's menu queues it as well.
+    /// Tells iOS BitChord is a long-form audio app (the mode Apple Music and Podcasts use). On by
+    /// default, as it always was. A test switch: with it off the app is an ordinary music player,
+    /// to see whether tapping the Lock Screen / Dynamic Island player then opens BitChord. Read by
+    /// the audio session at launch, so a change applies after BitChord is closed and reopened.
+    public var longFormAudio: Bool = true {
+        didSet { write(.longFormAudio, longFormAudio) }
+    }
+
     public var swipeSongsToQueue: Bool = false {
         didSet { write(.swipeSongsToQueue, swipeSongsToQueue) }
     }
@@ -1261,6 +1269,7 @@ public final class AppSettings {
         hideTopPicks = readBool(.hideTopPicks, default: false)
         pureYouTubeRecommendations = readBool(.pureYouTubeRecommendations, default: true)
         swipeSongsToQueue = readBool(.swipeSongsToQueue, default: false)
+        longFormAudio = readBool(.longFormAudio, default: true)
         recommendationsCountry = readString(.recommendationsCountry) ?? "IN"
         recommendationsLanguage = readString(.recommendationsLanguage) ?? "en-IN"
         hideRecents = readBool(.hideRecents, default: false)

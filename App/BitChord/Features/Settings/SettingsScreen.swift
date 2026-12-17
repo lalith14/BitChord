@@ -649,6 +649,10 @@ struct SettingsScreen: View {
             SettingsRow(symbol: "square.and.arrow.down", title: L10n.importData,
                         subtitle: importStatus ?? L10n.importDataSubtitle) { confirmImport = true }
 
+        case .longFormAudio:
+            SettingsToggleRow(symbol: "lock.iphone", title: "Long-form audio mode",
+                              subtitle: "Test: turn off, close and reopen BitChord, then tap the Lock Screen player to see if it opens the app",
+                              titleLineLimit: 2, isOn: $settings.longFormAudio)
         case .swipeSongsToQueue:
             SettingsToggleRow(symbol: "hand.draw", title: "Swipe songs to queue",
                               subtitle: "Off keeps song lists scrolling freely; the song's menu still adds to the queue",
