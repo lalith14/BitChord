@@ -50,7 +50,7 @@ enum SettingsRowID: String, CaseIterable, Hashable {
     case downloadQuality, downloadWifiOnly, downloadCanvas, keepLikedDownloaded, autoSyncPlaylists, syncedPlaylists, syncNow
     // Playback
     case preferMusicOnly, loudnessNormalization, loudnessOffOnSpeaker, crossfade, automix,
-         automixPerformance, skipSilence, sleepTimerFadeOut, spatialAudio, equalizer
+         automixPerformance, skipSilence, hapticFeedback, sleepTimerFadeOut, spatialAudio, equalizer
     // Appearance
     case theme, appFont, reduceAnimation, reduceDynamicBlur, disableBlendEffects, showListenTogetherButton,
          fullScreenCoverArt, fullScreenDetailCover, showTotalDuration, playerTheme,
@@ -65,7 +65,8 @@ enum SettingsRowID: String, CaseIterable, Hashable {
     case googleDriveBackup, replay, workOutGenres, exportData, importData
     // Miscellaneous
     case swipeSongsToQueue
-    case playNextOnSwipe, dontRepeatSongs, hideVolumeBar, hideStatusBarInPlayer, showQueueHistory, hideSongStatus
+    case playNextOnSwipe, dontRepeatSongs, hideVolumeBar, hidePlayerHandle, keepScreenOn,
+         hideStatusBarInPlayer, showQueueHistory, hideSongStatus
     // Language
     case appLanguage
     // Widgets
@@ -214,6 +215,8 @@ enum SettingsCatalog {
             row(.automix, L10n.automix, "crossfade", "smart fade", "mix"),
             row(.automixPerformance, L10n.automixPerformance, "cpu", "battery"),
             row(.skipSilence, L10n.skipSilence, "silence"),
+            row(.hapticFeedback, L10n.hapticFeedback, L10n.hapticFeedbackSubtitle,
+                "haptics", "vibration", "vibrate", "touch", "feedback", "buzz"),
             row(.sleepTimerFadeOut, L10n.sleepTimerFadeOut, L10n.sleepTimer, "sleep timer", "fade out", "fade-out"),
             row(.spatialAudio, L10n.spatialAudio, "surround", "3d"),
             row(.equalizer, L10n.equalizer, "eq", "bass", "treble"),
@@ -329,6 +332,10 @@ enum SettingsCatalog {
                 row(.playNextOnSwipe, L10n.playNextOnSwipe, "swipe", "queue"),
                 row(.dontRepeatSongs, L10n.dontRepeatSongs, "radio", "suggestions"),
                 row(.hideVolumeBar, L10n.hideVolumeBar, "volume", "player"),
+                row(.hidePlayerHandle, L10n.hidePlayerHandle, L10n.hidePlayerHandleSubtitle,
+                    "handle", "dash", "pill", "grabber", "player", "drag indicator"),
+                row(.keepScreenOn, L10n.keepScreenOn, L10n.keepScreenOnSubtitle,
+                    "awake", "display", "timeout", "auto-lock", "auto lock", "autolock", "player"),
                 row(.hideStatusBarInPlayer, L10n.hideStatusBarInPlayer, L10n.hideStatusBarInPlayerSubtitle,
                     "status bar", "immersive", "fullscreen", "full screen", "player", "clock", "battery", "signal"),
                 row(.showQueueHistory, L10n.showQueueHistory, "player", "queue", "history", "previously played"),

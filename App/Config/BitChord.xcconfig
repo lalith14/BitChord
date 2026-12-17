@@ -2,6 +2,7 @@
 BETTER_LYRICS_HOST = lyrics.api.dacubeking.com
 // Set SPOTIFY_CLIENT_ID in Local.xcconfig or as an Xcode build setting to preconfigure sign-in.
 SPOTIFY_ACCOUNTS_HOST = accounts.spotify.com
+SPOTIFY_API_HOST = api.spotify.com
 SPOTIFY_CALLBACK_SCHEME = com.music.bitchord.spotify
 // Supply BITCHORD_ANALYTICS_HOST in Local.xcconfig for builds that offer usage sharing.
 #include? "../../Local.xcconfig"

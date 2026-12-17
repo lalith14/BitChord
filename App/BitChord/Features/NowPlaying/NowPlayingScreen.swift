@@ -23,6 +23,7 @@ struct NowPlayingScreen: View {
     @Environment(AppRouter.self) private var router
     @Environment(AppModel.self) private var app
     @Environment(AppSettings.self) private var settings
+    @Environment(\.scenePhase) private var scenePhase
 
     /// Handed the app's lyrics up front, so the first frame already shows what is loaded rather
     /// than a stand-in's loading state.
@@ -176,9 +177,10 @@ struct NowPlayingScreen: View {
         .onChange(of: player.currentStream, initial: true) { _, stream in
             model.streamDidChange(stream, entry: player.currentSong?.queueEntryId)
         }
+        .onChange(of: shouldKeepScreenOn, initial: true) { _, keepOn in
+            UIApplication.shared.isIdleTimerDisabled = keepOn
+        }
         .onChange(of: model.panes.lyricsOpen, initial: true) { _, open in
-            // Lyrics are read continuously: hold off the screen timeout while they're up.
-            UIApplication.shared.isIdleTimerDisabled = open
             // A pick belongs to the panel and its bar: leaving the lyrics takes both away, and the
             // deck that stands down while picking comes back with the pane. Android gets the same
             // from its back handler, which is what a closed pane is here.
@@ -267,6 +269,10 @@ struct NowPlayingScreen: View {
         case .app(let sheet):
             SheetDestination(sheet: sheet)
         }
+    }
+
+    private var shouldKeepScreenOn: Bool {
+        settings.keepScreenOn && scenePhase == .active && router.nowPlaying.isPresented && player.isPlaying
     }
 
     private var trackIdentity: String {

@@ -236,7 +236,7 @@ struct SettingsToggleRow: View {
         .disabled(!enabled)
         .opacity(enabled ? 1 : 0.45)
         .frame(minHeight: 28)
-        .sensoryFeedback(.selection, trigger: isOn)
+        .selectionHaptic(trigger: isOn)
     }
 }
 
@@ -254,7 +254,7 @@ struct SettingsSubToggleRow: View {
         }
         .tint(AppTheme.switchTint)
         .padding(.leading, SettingsMetrics.textInset)
-        .sensoryFeedback(.selection, trigger: isOn)
+        .selectionHaptic(trigger: isOn)
         // Pulled up against its parent: no top padding, 10 below (Android SettingsSubRow).
         .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 10, trailing: 16))
     }
@@ -290,7 +290,7 @@ struct SettingsSliderRow: View {
             }
             .padding(.leading, SettingsMetrics.textInset)
             .accessibilityValue(value)
-            .sensoryFeedback(.selection, trigger: sliderValue)
+            .selectionHaptic(trigger: sliderValue)
         }
         .padding(.vertical, 4)
     }

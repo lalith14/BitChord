@@ -1439,29 +1439,30 @@ extension PlayerController: AudioPlayerEngineDelegate {
         queue.sleepTimer?.cancel()
     }
 
-    /// Lock screen, Control Center, AirPods, CarPlay. Next/previous go through the queue; the heart
-    /// rates the track; transport is held while a Listen Together host has control.
+    /// Give feedback at the command source. Observing playback state would also buzz on
+    /// automatic transitions, repeats and interruptions, and duplicate in-app button feedback.
     func handleRemoteCommand(_ command: RemoteCommand) -> RemoteCommandResult {
         guard currentSong != nil else { return .noActionableNowPlayingItem }
         switch command {
         case .nextTrack:
-            return next() ? .success : (controlsLocked ? .commandFailed : .noSuchContent)
+            guard next() else { return controlsLocked ? .commandFailed : .noSuchContent }
+            Haptics.shared.play(.skipNext)
+            return .success
         case .previousTrack:
-            return previous() ? .success : (controlsLocked ? .commandFailed : .noSuchContent)
+            guard previous() else { return controlsLocked ? .commandFailed : .noSuchContent }
+            Haptics.shared.play(.skipPrevious)
+            return .success
         case .like:
             toggleLike()
             return .success
         case .dislike:
             toggleDislike()
             return .success
-        case .play:
-            play()
-            return .success
-        case .pause:
-            pause()
-            return .success
-        case .togglePlayPause:
-            togglePlayPause()
+        case .play, .pause, .stop, .togglePlayPause:
+            let wantsPlay = command == .play || (command == .togglePlayPause && !playWhenReady)
+            let changed = wantsPlay != playWhenReady
+            if wantsPlay { play() } else { pause() }
+            if changed { Haptics.shared.play(wantsPlay ? .resume : .pause) }
             return .success
         case .changePlaybackPosition(let seconds):
             guard !controlsLocked else { return .commandFailed }
@@ -1477,9 +1478,6 @@ extension PlayerController: AudioPlayerEngineDelegate {
             return .success
         case .changePlaybackRate(let rate):
             setSpeed(rate)
-            return .success
-        case .stop:
-            pause()
             return .success
         }
     }

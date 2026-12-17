@@ -194,48 +194,83 @@ private struct SpotifyAccountSection: View {
     }
 
     private var status: String {
-        if webConnected { return L10n.connected }
-        guard account.configuredClientID != nil else { return L10n.spotifyReadAccess }
-        if account.failure == .storage { return L10n.tr("spotify_keychain") }
-        if account.failure == .expired { return L10n.tr("spotify_expired") }
-        if !account.connected { return L10n.spotifyReadAccess }
-        return account.failure == nil ? L10n.connected : L10n.tr("spotify_retry")
+        if !account.connected && webConnected { return L10n.connected }
+        if let failure = account.failure { return failure.message }
+        return account.connected ? L10n.connected : L10n.spotifyReadAccess
     }
 
     var body: some View {
         SettingsGroup(header: "Spotify") {
-            if webConnected {
+            if account.connected {
+                SettingsRow(symbol: account.failure == nil ? "checkmark.circle.fill" : "exclamationmark.triangle",
+                            title: webConnected ? L10n.spotifyBrowserSignIn : L10n.spotify, subtitle: status)
+                if account.failure != nil && account.failure != .storage {
+                    Button(L10n.retry) { account.refreshIfNeeded() }
+                }
+                SettingsCenteredActionRow(label: L10n.disconnect) { account.disconnect() }
+                    .accessibilityIdentifier("spotify.disconnect")
+            } else if webConnected {
                 SettingsRow(symbol: "checkmark.circle.fill", title: "Spotify", subtitle: status)
+                SettingsRow(symbol: "safari", title: L10n.spotifyBrowserSignIn) {
+                    presenting = true
+                }
+                .accessibilityIdentifier("spotify.browserSignIn")
+                .sheet(isPresented: $presenting) { SpotifySignInSheet(account: account) }
                 SettingsCenteredActionRow(label: L10n.disconnect) {
                     settings.spotifySpdcToken = ""
-                    if account.connected { account.disconnect() }
                     Task {
                         await SpotifyWebSession.clear()
                         await model.spotifyTokens.reset()
                     }
                 }
                 .accessibilityIdentifier("spotify.disconnect")
-            } else if account.connected {
-                SettingsRow(symbol: account.failure == nil ? "checkmark.circle.fill" : "exclamationmark.triangle",
-                            title: "Spotify", subtitle: status)
-                if account.failure != nil && account.failure != .storage {
-                    Button(L10n.retry) { account.refreshIfNeeded() }
-                }
-                SettingsCenteredActionRow(label: L10n.disconnect) { account.disconnect() }
-                    .accessibilityIdentifier("spotify.disconnect")
             } else {
                 SettingsRow(symbol: "music.note.list", title: L10n.spotifySignIn, subtitle: status) {
                     presenting = true
                 }
                 .accessibilityIdentifier("spotify.signIn")
                 .sheet(isPresented: $presenting) {
-                    if account.configuredClientID != nil {
-                        SpotifySignInSheet(account: account)
-                    } else {
-                        SpotifyLoginSheet()
-                    }
+                    SpotifyLibrarySignInSheet(account: account)
                 }
             }
+        }
+    }
+}
+
+extension SpotifyAccount.Failure {
+    var message: String {
+        switch self {
+        case .configuration: L10n.spotifyConfigurationError
+        case .authorization: L10n.loginFailed
+        case .unavailable: L10n.tr("spotify_retry")
+        case .expired: L10n.tr("spotify_expired")
+        case .storage: L10n.tr("spotify_keychain")
+        case .restricted: L10n.spotifyAccessRestricted
+        }
+    }
+}
+
+/// Account and Library use the same sign-in route. Canvas has its own setup.
+struct SpotifyLibrarySignInSheet: View {
+    let account: SpotifyAccount
+    @State private var useBrowser = false
+
+    var body: some View {
+        if account.configuredClientID != nil || useBrowser {
+            SpotifySignInSheet(account: account)
+        } else {
+            SpotifyLoginSheet()
+                .safeAreaInset(edge: .bottom, spacing: 0) {
+                    Button {
+                        useBrowser = true
+                    } label: {
+                        Label(L10n.spotifyBrowserSignIn, systemImage: "safari")
+                            .font(.subheadline.weight(.medium))
+                            .frame(maxWidth: .infinity, minHeight: 48)
+                    }
+                    .background(.bar)
+                    .accessibilityIdentifier("spotify.browserSignIn")
+                }
         }
     }
 }
@@ -255,14 +290,7 @@ private struct SpotifySignInSheet: View {
 
     private var errorText: String? {
         guard attempted, !signingIn else { return nil }
-        switch account.failure {
-        case .configuration: return L10n.tr("spotify_setup")
-        case .authorization: return L10n.loginFailed
-        case .unavailable: return L10n.tr("spotify_retry")
-        case .expired: return L10n.tr("spotify_expired")
-        case .storage: return L10n.tr("spotify_keychain")
-        case nil: return nil
-        }
+        return account.failure?.message
     }
 
     var body: some View {
@@ -310,7 +338,7 @@ private struct SpotifySignInSheet: View {
                     } label: {
                         HStack {
                             if signingIn { ProgressView() }
-                            Text(L10n.tr("spotify_sign_in")).fontWeight(.semibold)
+                            Text(errorText == nil ? L10n.spotifySignIn : L10n.retry).fontWeight(.semibold)
                         }
                         .foregroundStyle(.black)
                         .frame(maxWidth: .infinity)
@@ -457,7 +485,7 @@ struct AccountSwitchRow: View {
             Toggle(title, isOn: $isOn)
                 .labelsHidden()
                 .tint(AppTheme.switchTint)
-                .sensoryFeedback(.selection, trigger: isOn)
+                .selectionHaptic(trigger: isOn)
         }
         .frame(minHeight: 28)
     }

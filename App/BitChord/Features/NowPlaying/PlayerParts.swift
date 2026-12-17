@@ -21,8 +21,18 @@ extension PlaybackOrigin {
     }
 }
 
-/// The grab handle — the promise that the player closes downwards — and under it where the music
-/// is playing from.
+/// Both layouts hide only the fill so the Close button keeps its size and tap target.
+struct PlayerHandle: View {
+    @Environment(AppSettings.self) private var settings
+
+    var body: some View {
+        Capsule()
+            .fill(settings.hidePlayerHandle ? Color.clear : Color.white.opacity(0.7))
+            .frame(width: 38, height: 5)
+    }
+}
+
+/// The grab handle and the playback source caption below it.
 struct PlayerTopStrip: View {
     var caption: String?
     var captionVisible = true
@@ -32,9 +42,7 @@ struct PlayerTopStrip: View {
     var body: some View {
         ZStack(alignment: .top) {
             Button(action: onClose) {
-                Capsule()
-                    .fill(Color.white.opacity(0.7))
-                    .frame(width: 38, height: 5)
+                PlayerHandle()
                     .shadow(color: .black.opacity(0.25), radius: 2)
                     .frame(width: 88, height: 18)
                     .contentShape(Rectangle())

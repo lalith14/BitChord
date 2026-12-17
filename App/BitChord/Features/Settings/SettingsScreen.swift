@@ -133,6 +133,8 @@ struct SettingsScreen: View {
                 query = presetQuery
             } else if category == nil, SettingsDebugLaunch.takeCachedSongs() {
                 openingCachedSongs = true
+            } else if category == nil, SettingsDebugLaunch.takeDriveBackup() {
+                openingDriveBackup = true
             } else if category == nil, SettingsDebugLaunch.takeAbout() {
                 openingAbout = true
             }
@@ -389,6 +391,9 @@ struct SettingsScreen: View {
             // iOS the detector runs in the app's own tap, so the plain subtitle is always true.
             SettingsToggleRow(symbol: "speaker.slash.fill", title: L10n.skipSilence,
                               subtitle: L10n.skipSilenceSubtitle, isOn: $settings.skipSilence)
+        case .hapticFeedback:
+            SettingsToggleRow(symbol: "iphone.radiowaves.left.and.right", title: L10n.hapticFeedback,
+                              subtitle: L10n.hapticFeedbackSubtitle, titleLineLimit: 2, isOn: $settings.hapticFeedbackEnabled)
         case .sleepTimerFadeOut:
             SettingsToggleRow(symbol: AppSymbol.sleepTimer, title: L10n.sleepTimerFadeOut,
                               subtitle: L10n.sleepTimerFadeOutSubtitle, isOn: $settings.sleepTimerFadeOut)
@@ -658,6 +663,12 @@ struct SettingsScreen: View {
         case .hideVolumeBar:
             SettingsToggleRow(symbol: "speaker.slash", title: L10n.hideVolumeBar,
                               subtitle: L10n.hideVolumeBarSubtitle, isOn: $settings.hideVolumeBar)
+        case .hidePlayerHandle:
+            SettingsToggleRow(symbol: "minus", title: L10n.hidePlayerHandle,
+                              subtitle: L10n.hidePlayerHandleSubtitle, isOn: $settings.hidePlayerHandle)
+        case .keepScreenOn:
+            SettingsToggleRow(symbol: "sun.max", title: L10n.keepScreenOn,
+                              subtitle: L10n.keepScreenOnSubtitle, isOn: $settings.keepScreenOn)
         case .hideStatusBarInPlayer:
             SettingsToggleRow(symbol: "rectangle.topthird.inset.filled", title: L10n.hideStatusBarInPlayer,
                               subtitle: L10n.hideStatusBarInPlayerSubtitle, isOn: $settings.hideStatusBarInPlayer)
@@ -926,6 +937,7 @@ enum SettingsDebugLaunch {
     @MainActor private static var consumedQuery = false
     @MainActor private static var consumedAbout = false
     @MainActor private static var consumedCachedSongs = false
+    @MainActor private static var consumedDriveBackup = false
 
     static var rawTarget: String? {
         let arguments = ProcessInfo.processInfo.arguments
@@ -948,6 +960,12 @@ enum SettingsDebugLaunch {
     @MainActor static func takeCachedSongs() -> Bool {
         guard !consumedCachedSongs, rawTarget == "cachedSongs" else { return false }
         consumedCachedSongs = true
+        return true
+    }
+
+    @MainActor static func takeDriveBackup() -> Bool {
+        guard !consumedDriveBackup, rawTarget == "driveBackup" || rawTarget == "driveDevices" else { return false }
+        consumedDriveBackup = true
         return true
     }
 

@@ -1,5 +1,6 @@
 import BitChordCore
 import Foundation
+import Playback
 import WidgetKit
 
 /// The app's side of ``SystemIntentHandling``: the widget buttons and "play X", run against the
@@ -86,13 +87,13 @@ enum WidgetTransport {
         switch action {
         case .togglePlayPause:
             // Follows playWhenReady, like the glyph: a tap during a stream's resolve pauses it.
-            player.togglePlayPause()
+            _ = player.handleRemoteCommand(.togglePlayPause)
             if #available(iOS 18.0, *), reloadWidgets { PlayerControlState.publishPlayback(player.playWhenReady) }
         case .next:
             // Skipping while paused leaves you paused, here as everywhere else.
-            _ = player.next()
+            _ = player.handleRemoteCommand(.nextTrack)
         case .previous:
-            _ = player.previous()
+            _ = player.handleRemoteCommand(.previousTrack)
         case .like:
             // Optimistic, with the YouTube write behind it; the snapshot observer republishes.
             _ = player.toggleLike()

@@ -175,6 +175,55 @@ public struct ReplayStoredBucket: Codable, Hashable, Sendable {
     }
 }
 
+extension ReplayStoredBucket {
+    /// First Drive restore can overlap a previous local copy. As on Android, retain the larger
+    /// value of each counter, including days and hours, rather than adding duplicate listening.
+    public func retainingUnsynced(_ local: ReplayStoredBucket) -> ReplayStoredBucket {
+        guard month == local.month else { return self }
+        var result = self
+        func merged<Entry>(_ remote: [Entry], _ local: [Entry], key: (Entry) -> String,
+                           combine: (inout Entry, Entry) -> Void) -> [Entry] {
+            var entries: [Entry] = []
+            var indices: [String: Int] = [:]
+            for entry in remote + local {
+                let id = key(entry)
+                if let index = indices[id] {
+                    combine(&entries[index], entry)
+                } else {
+                    indices[id] = entries.count
+                    entries.append(entry)
+                }
+            }
+            return entries
+        }
+        func mergeName(_ entry: inout ReplayNameEntry, _ other: ReplayNameEntry) {
+            entry.ms = max(entry.ms, other.ms)
+            entry.plays = max(entry.plays, other.plays)
+            entry.art = entry.art ?? other.art
+            entry.id = entry.id ?? other.id
+        }
+        result.tracks = merged(tracks, local.tracks, key: { $0.id }) { entry, other in
+            entry.ms = max(entry.ms, other.ms)
+            entry.plays = max(entry.plays, other.plays)
+            entry.last = max(entry.last, other.last)
+            entry.days.merge(other.days) { a, b in
+                ReplayDayStats(ms: max(a.ms, b.ms), plays: max(a.plays, b.plays))
+            }
+        }
+        result.artists = merged(artists, local.artists, key: {
+            (replayLeadArtist(of: $0.name) ?? $0.name).lowercased()
+        }, combine: mergeName)
+        result.albums = merged(albums, local.albums, key: {
+            $0.id ?? replayAlbumKey(name: $0.name, artist: $0.sub ?? "")
+        }, combine: mergeName)
+        result.hours = (0..<24).map { hour in
+            max(hour < hours.count ? hours[hour] : 0, hour < local.hours.count ? local.hours[hour] : 0)
+        }
+        result.days.merge(local.days, uniquingKeysWith: max)
+        return result
+    }
+}
+
 /// How an album is filed: its name and its artist, folded to lower case.
 ///
 /// Joined on U+001F (unit separator) rather than a space, because that is the one character

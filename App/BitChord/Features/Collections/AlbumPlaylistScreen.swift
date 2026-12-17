@@ -19,6 +19,7 @@ struct AlbumPlaylistScreen: View {
     @Environment(AppModel.self) private var model
     @Environment(PlayerController.self) private var player
     @Environment(AppSettings.self) private var settings
+    @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
     @State private var opened = false
     @State private var loadedListener: String?
@@ -72,6 +73,9 @@ struct AlbumPlaylistScreen: View {
         .modifier(DetailBar(state: bar, title: page.title, showsSystemBackground: false))
         .navigationBarTitleDisplayMode(.inline)
         .onChange(of: page.thumbnailUrl) { failedCover = nil }
+        .onChange(of: SpotifyBrowse.playlistId(from: browseId) == nil ? nil : model.spotifyAccount.sessionID) {
+            dismiss()
+        }
         .onDisappear {
             if reordering { model.router.detailReorderingBrowseId = nil }
             if model.router.detailSearchingBrowseId == browseId {
@@ -361,7 +365,13 @@ struct AlbumPlaylistScreen: View {
         case .loading:
             ForEach(0..<8, id: \.self) { _ in SongRowSkeleton() }
         case .error(let message):
-            MessageState(message: message, textColor: palette.onBackgroundVariantColor)
+            if SpotifyBrowse.playlistId(from: browseId) != nil {
+                MessageState(message: message, actionLabel: L10n.retry, action: {
+                    Task { await store.openPage(browseId, seed: seed, type: type) }
+                }, textColor: palette.onBackgroundVariantColor)
+            } else {
+                MessageState(message: message, textColor: palette.onBackgroundVariantColor)
+            }
         case .success(let all):
             // Every row on an album carries the same sleeve, so an album numbers its rows instead.
             let numbered = page.type == .album

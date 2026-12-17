@@ -31,6 +31,8 @@
 	</array>
 	<key>SPOTIFY_ACCOUNTS_HOST</key>
 	<string>$(SPOTIFY_ACCOUNTS_HOST)</string>
+	<key>SPOTIFY_API_HOST</key>
+	<string>$(SPOTIFY_API_HOST)</string>
 	<key>SPOTIFY_CALLBACK_SCHEME</key>
 	<string>$(SPOTIFY_CALLBACK_SCHEME)</string>
 	<key>SPOTIFY_CLIENT_ID</key>

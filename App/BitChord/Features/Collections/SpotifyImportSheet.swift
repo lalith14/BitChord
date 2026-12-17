@@ -30,8 +30,8 @@ struct SpotifyImportSheet: View {
     @State private var isWorking = false
     @State private var statusMessage: String?
     @State private var isError = false
-    @State private var unmatchedTracks: [SpotifyImportTrack]?
-    @State private var importedDestination: (browseId: String, title: String, count: Int, thumbnailUrl: String?, savedLocally: Bool)?
+    @State private var unmatchedTracks: [SpotifyImportTrack] = []
+    @State private var importedDestination: SpotifyPlaylistImportResult?
     @State private var importTask: Task<Void, Never>?
 
     private var store: CollectionsStore { CollectionsStore.shared(for: model) }
@@ -46,11 +46,11 @@ struct SpotifyImportSheet: View {
                 leadingLabel: L10n.close,
                 leadingIdentifier: "spotifyImport.close",
                 onLeading: closeSheet,
-                confirmLabel: unmatchedTracks != nil ? L10n.done : L10n.spotifyImportButton,
-                confirmEnabled: unmatchedTracks != nil || (!link.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !isWorking),
+                confirmLabel: importedDestination != nil ? L10n.done : L10n.spotifyImportButton,
+                confirmEnabled: importedDestination != nil || (!link.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !isWorking),
                 confirmIdentifier: "spotifyImport.confirm",
                 onConfirm: {
-                    if unmatchedTracks != nil {
+                    if importedDestination != nil {
                         finishWithOpenPlaylist()
                     } else {
                         startImport()
@@ -64,8 +64,19 @@ struct SpotifyImportSheet: View {
 
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
-                    if let unmatched = unmatchedTracks {
-                        unmatchedSection(unmatched)
+                    if let result = importedDestination {
+                        if !result.unconfirmed.isEmpty {
+                            Label(L10n.spotifyImportPartial(result.count, result.requestedCount),
+                                  systemImage: "exclamationmark.triangle.fill")
+                                .font(CollectionsType.title)
+                                .symbolRenderingMode(.multicolor)
+                            trackSection(L10n.spotifyImportUnconfirmed, tracks: result.unconfirmed.map {
+                                SpotifyImportTrack(id: $0.videoId, title: $0.title, artist: $0.artist)
+                            })
+                        }
+                        if !unmatchedTracks.isEmpty {
+                            trackSection(L10n.spotifyImportUnmatched(unmatchedTracks.count), tracks: unmatchedTracks)
+                        }
                     } else {
                         inputSection
                     }
@@ -233,14 +244,15 @@ struct SpotifyImportSheet: View {
         .disabled(isWorking)
     }
 
-    private func unmatchedSection(_ unmatched: [SpotifyImportTrack]) -> some View {
+    private func trackSection(_ heading: String, tracks: [SpotifyImportTrack]) -> some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text(L10n.spotifyImportUnmatched(unmatched.count))
+            Text(heading)
                 .font(CollectionsType.bodySmall)
                 .foregroundStyle(.secondary)
 
-            VStack(alignment: .leading, spacing: 8) {
-                ForEach(unmatched) { track in
+            LazyVStack(alignment: .leading, spacing: 8) {
+                ForEach(tracks.indices, id: \.self) { index in
+                    let track = tracks[index]
                     VStack(alignment: .leading, spacing: 2) {
                         Text(track.title)
                             .font(.subheadline.weight(.medium))
@@ -252,7 +264,7 @@ struct SpotifyImportSheet: View {
                         }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    if track.id != unmatched.last?.id {
+                    if index != tracks.indices.last {
                         Divider()
                     }
                 }
@@ -267,7 +279,7 @@ struct SpotifyImportSheet: View {
     private func closeSheet() {
         importTask?.cancel()
         importTask = nil
-        if unmatchedTracks != nil {
+        if importedDestination != nil {
             finishWithOpenPlaylist()
         } else {
             dismiss()
@@ -278,10 +290,14 @@ struct SpotifyImportSheet: View {
         let dest = importedDestination
         dismiss()
         guard let dest else { return }
-        let noticeMessage = (dest.savedLocally && store.service.isSignedIn)
-            ? L10n.spotifyImportLocalFallback(dest.title)
-            : L10n.spotifyImportDone(dest.title)
-        store.notify(noticeMessage, AppSymbol.playlistAdd)
+        if dest.unconfirmed.isEmpty {
+            let noticeMessage = (dest.savedLocally && store.service.isSignedIn)
+                ? L10n.spotifyImportLocalFallback(dest.title)
+                : L10n.spotifyImportDone(dest.title)
+            store.notify(noticeMessage, AppSymbol.playlistAdd)
+        } else {
+            store.notify(L10n.spotifyImportPartial(dest.count, dest.requestedCount), AppSymbol.error)
+        }
         let seed = BrowseItem(
             browseId: dest.browseId,
             title: dest.title,
@@ -323,25 +339,18 @@ struct SpotifyImportSheet: View {
                     isWorking = false
                     return
                 }
-                let result = await store.importSpotifyPlaylist(
+                let result = try await store.importSpotifyPlaylist(
                     title: fetched.title,
                     privacy: privacy,
                     thumbnailUrl: fetched.thumbnailUrl,
                     songs: resolved.songs
                 )
                 try Task.checkCancellation()
-                importedDestination = (
-                    browseId: result.browseId,
-                    title: result.title,
-                    count: resolved.songs.count,
-                    thumbnailUrl: fetched.thumbnailUrl ?? resolved.songs.first?.thumbnailUrl,
-                    savedLocally: result.savedLocally
-                )
+                importedDestination = result
+                unmatchedTracks = resolved.unmatched
                 isWorking = false
-                if resolved.unmatched.isEmpty {
+                if resolved.unmatched.isEmpty && result.unconfirmed.isEmpty {
                     finishWithOpenPlaylist()
-                } else {
-                    unmatchedTracks = resolved.unmatched
                 }
             } catch is CancellationError {
                 isWorking = false

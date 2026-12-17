@@ -159,6 +159,11 @@ public final class AppSettings {
         didSet { write(.skipSilence, skipSilence) }
     }
 
+    /// Allow BitChord to play haptics for controls, playback commands and Replay.
+    public var hapticFeedbackEnabled: Bool = true {
+        didSet { write(.hapticFeedbackEnabled, hapticFeedbackEnabled) }
+    }
+
     /// Fade the player during the final ten seconds of a timed sleep countdown.
     public var sleepTimerFadeOut: Bool = true {
         didSet { write(.sleepTimerFadeOut, sleepTimerFadeOut) }
@@ -375,6 +380,16 @@ public final class AppSettings {
     /// Hides the volume slider on the player.
     public var hideVolumeBar: Bool = false {
         didSet { write(.hideVolumeBar, hideVolumeBar) }
+    }
+
+    /// Hide the handle at the top of Now Playing while keeping the close action available.
+    public var hidePlayerHandle: Bool = false {
+        didSet { write(.hidePlayerHandle, hidePlayerHandle) }
+    }
+
+    /// Prevent Auto-Lock during playback while Now Playing is expanded.
+    public var keepScreenOn: Bool = false {
+        didSet { write(.keepScreenOn, keepScreenOn) }
     }
 
     /// Hide the system status bar while Now Playing is expanded.
@@ -1147,17 +1162,18 @@ public final class AppSettings {
         return out
     }
 
-    /// Replaces the stored settings with `values` and re-reads them.
-    ///
-    /// A replace, not a merge: a partial restore leaves the device holding half of one
-    /// configuration and half of another. Credentials and device-local keys survive untouched (the
+    /// File imports replace the stored settings. Pass `replacing: false` to apply just the
+    /// compatible values supplied by a Drive device snapshot, preserving missing preferences.
+    /// Credentials and device-local keys survive untouched (the
     /// backup has nothing to say about them). Unknown keys — Android-only settings, or ones from a
     /// newer build — and values that can't be the key's type are skipped. Returns the number of
     /// settings applied. Call ``SearchHistory/reload()`` afterwards.
     @discardableResult
-    public func importPrefs(_ values: [String: SettingValue]) -> Int {
-        for key in Key.allCases where !key.isDeviceLocal {
-            defaults.removeObject(forKey: key.rawValue)
+    public func importPrefs(_ values: [String: SettingValue], replacing: Bool = true) -> Int {
+        if replacing {
+            for key in Key.allCases where !key.isDeviceLocal {
+                defaults.removeObject(forKey: key.rawValue)
+            }
         }
         var applied = 0
         for (name, value) in values {
@@ -1198,6 +1214,7 @@ public final class AppSettings {
         smartFadeEnabled = readBool(.smartFadeEnabled, default: false)
         automixPerformanceMode = readEnum(.automixPerformanceMode, default: .balanced)
         skipSilence = readBool(.skipSilence, default: false)
+        hapticFeedbackEnabled = readBool(.hapticFeedbackEnabled, default: true)
         sleepTimerFadeOut = readBool(.sleepTimerFadeOut, default: true)
         loudnessNormalization = readBool(.loudnessNormalization, default: true)
         loudnessOffOnSpeaker = readBool(.loudnessOffOnSpeaker, default: true)
@@ -1236,6 +1253,8 @@ public final class AppSettings {
         reduceAnimation = readBool(.reduceAnimation, default: false)
         reduceDynamicBlur = readBool(.reduceDynamicBlur, default: false)
         hideVolumeBar = readBool(.hideVolumeBar, default: false)
+        hidePlayerHandle = readBool(.hidePlayerHandle, default: false)
+        keepScreenOn = readBool(.keepScreenOn, default: false)
         hideStatusBarInPlayer = readBool(.hideStatusBarInPlayer, default: false)
         showQueueHistory = readBool(.showQueueHistory, default: false)
         hideSongStatus = readBool(.hideSongStatus, default: false)

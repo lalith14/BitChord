@@ -151,7 +151,7 @@ final class LiveCollectionsService: CollectionsService {
     private let replayStats: () -> ReplayListeningStats
     private let downloads: () -> DownloadManager
     private let canvas: () -> CanvasRepository
-    private let spotifyLibrary: () -> SpotifyLibraryClient
+    private let spotifyLibrary: () -> any SpotifyLibraryReading
     private let localPlaylistStore: () -> LocalPlaylistStore
 
     init(
@@ -161,7 +161,7 @@ final class LiveCollectionsService: CollectionsService {
         downloads: @escaping () -> DownloadManager,
         replayStats: @escaping () -> ReplayListeningStats,
         canvas: @escaping () -> CanvasRepository,
-        spotifyLibrary: @escaping () -> SpotifyLibraryClient,
+        spotifyLibrary: @escaping () -> any SpotifyLibraryReading,
         localPlaylistStore: @escaping () -> LocalPlaylistStore
     ) {
         self.canvas = canvas

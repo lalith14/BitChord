@@ -514,7 +514,7 @@ enum DriveApi {
     }
 
     static func listAll(token: String) async throws -> [DriveFileInfo] {
-        try await listFiles(token: token, spaces: "appDataFolder")
+        try await listFiles(token: token, spaces: "appDataFolder", query: "trashed = false")
     }
 
     static func listFiles(token: String, spaces: String, query: String? = nil) async throws -> [DriveFileInfo] {
@@ -537,12 +537,13 @@ enum DriveApi {
                 var req = URLRequest(url: components.url!)
                 req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
                 let (data, _) = try await execute(req)
-                let root = try JSONSerialization.jsonObject(with: data) as? [String: Any] ?? [:]
-                let files = root["files"] as? [[String: Any]] ?? []
+                guard let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+                      let files = root["files"] as? [[String: Any]] else {
+                    throw URLError(.cannotParseResponse)
+                }
                 for item in files {
-                    if let parsed = parseFileInfo(from: item) {
-                        all.append(parsed)
-                    }
+                    guard let parsed = parseFileInfo(from: item) else { throw URLError(.cannotParseResponse) }
+                    all.append(parsed)
                 }
                 pageToken = root["nextPageToken"] as? String
             } while pageToken != nil
@@ -915,6 +916,8 @@ struct DeviceManifest: Codable {
     var updatedAt: Int64
     var versionName: String
     var months: [String: String]
+    // Previous iOS backups contain Replay only.
+    var settings: [String: SettingValue]?
 }
 
 struct RemoteDriveDevice: Identifiable {
@@ -924,8 +927,75 @@ struct RemoteDriveDevice: Identifiable {
     let monthCount: Int
     let sizeBytes: Int64
     let manifestFileId: String
+    let revision: String
     let manifest: DeviceManifest
     var id: String { deviceId }
+}
+
+/// Read-only discovery shared by first connection, the device picker and Replay sync.
+private struct DriveDeviceIndex {
+    let manifests: [String: DriveFileInfo]
+    let months: [String: [String: DriveFileInfo]]
+
+    init(_ files: [DriveFileInfo]) throws {
+        var manifests: [String: DriveFileInfo] = [:]
+        var months: [String: [String: DriveFileInfo]] = [:]
+        for file in files.sorted(by: { $0.modifiedAt < $1.modifiedAt }) {
+            let kind = file.properties["kind"]
+            guard kind == "device" || kind == "replay" else { continue }
+            guard let id = file.properties["deviceId"], !id.isEmpty else { throw CocoaError(.fileReadCorruptFile) }
+            if kind == "device" {
+                manifests[id] = file
+            } else if let month = file.properties["month"] {
+                months[id, default: [:]][month] = file
+            }
+        }
+        self.manifests = manifests
+        self.months = months
+    }
+
+    func device(_ id: String, token: String) async throws -> RemoteDriveDevice {
+        do {
+            guard let file = manifests[id] else { throw CocoaError(.fileNoSuchFile) }
+            let data = try await DriveApi.download(token: token, fileId: file.id)
+            let manifest = try JSONDecoder().decode(DeviceManifest.self, from: GzipCodec.decompress(data))
+            guard manifest.deviceId == id, manifest.schema == 1 else { throw CocoaError(.fileReadCorruptFile) }
+            let bytes = manifest.months.keys.reduce(file.sizeBytes) { $0 + (months[id]?[$1]?.sizeBytes ?? 0) }
+            return RemoteDriveDevice(
+                deviceId: id, name: manifest.name.isEmpty ? "BitChord Device" : manifest.name,
+                updatedAt: Date(timeIntervalSince1970: TimeInterval(manifest.updatedAt) / 1000),
+                monthCount: manifest.months.count, sizeBytes: bytes, manifestFileId: file.id,
+                revision: file.modifiedAt, manifest: manifest
+            )
+        } catch {
+            driveLog.error("Reading Drive device failed: \(error.localizedDescription)")
+            throw error
+        }
+    }
+
+    func listening(for device: RemoteDriveDevice, token: String) async throws -> [ReplayStoredBucket] {
+        do {
+            var result: [ReplayStoredBucket] = []
+            let decoder = JSONDecoder()
+            for (month, hash) in device.manifest.months {
+                guard ReplayMonth(key: month)?.key == month, let file = months[device.id]?[month] else {
+                    throw CocoaError(.fileReadCorruptFile)
+                }
+                let data = try await DriveApi.download(token: token, fileId: file.id)
+                let raw = try GzipCodec.decompress(data)
+                let bucket = try DriveBucketDecoder.decode(raw, using: decoder)
+                guard bucket.month == month,
+                      SHA256.hash(data: raw).map({ String(format: "%02x", $0) }).joined() == hash else {
+                    throw CocoaError(.fileReadCorruptFile)
+                }
+                result.append(bucket)
+            }
+            return result
+        } catch {
+            driveLog.error("Reading Drive listening history failed: \(error.localizedDescription)")
+            throw error
+        }
+    }
 }
 
 /// Decodes monthly buckets written by both integer-ms clients (Android / BitChordKit) and float-ms iOS builds.
@@ -1036,6 +1106,9 @@ final class DriveBackupManager {
     var isSyncing: Bool = false
     var statusText: String?
     var devices: [RemoteDriveDevice] = []
+    var needsDevice: Bool { isConnected && deviceId == nil }
+    var keepsLocalListening: Bool { needsDevice || lastSyncAt == nil }
+    private(set) var deviceListError: String?
     var hasDownloadsFileScope: Bool = false
 
     private let authSession = DriveAuthSession()
@@ -1048,6 +1121,8 @@ final class DriveBackupManager {
         static let cellular = "drive_backup_cellular"
         static let lastSync = "drive_backup_last_sync"
         static let deviceId = "drive_backup_device_id"
+        static let deviceAccount = "drive_backup_device_account_hash"
+        static let adoptedRevision = "drive_backup_adopted_revision"
         static let deviceName = "drive_backup_device_name"
         static let installId = "drive_backup_install_id"
     }
@@ -1061,7 +1136,9 @@ final class DriveBackupManager {
         overCellular = defaults.bool(forKey: Keys.cellular)
         let ts = defaults.double(forKey: Keys.lastSync)
         lastSyncAt = ts > 0 ? Date(timeIntervalSince1970: ts) : nil
-        deviceId = defaults.string(forKey: Keys.deviceId)
+        if let savedID = defaults.string(forKey: Keys.deviceId), !savedID.isEmpty {
+            deviceId = savedID
+        }
         deviceName = defaults.string(forKey: Keys.deviceName) ?? Self.defaultDeviceName()
         if let existingInstall = defaults.string(forKey: Keys.installId), !existingInstall.isEmpty {
             installId = existingInstall
@@ -1128,34 +1205,121 @@ final class DriveBackupManager {
         defaults.set(name, forKey: Keys.deviceName)
     }
 
+    private static func accountHash(_ email: String) -> String {
+        Data(SHA256.hash(data: Data(email.lowercased().utf8))).base64EncodedString()
+    }
+
+    /// Interactive token renewal can switch accounts. Never adopt or update a different Drive.
+    private func replayToken(interactive: Bool) async throws -> String {
+        do {
+            let token = try await accessToken(interactive: interactive)
+            let profile = try await DriveApi.profile(token: token)
+            guard let email = profile.email, accountEmail?.caseInsensitiveCompare(email) == .orderedSame else {
+                throw URLError(.userAuthenticationRequired)
+            }
+            return token
+        } catch {
+            driveLog.error("Checking Replay backup account failed: \(error.localizedDescription)")
+            throw error
+        }
+    }
+
+    private func clearSelection() {
+        deviceId = nil
+        lastSyncAt = nil
+        defaults.removeObject(forKey: Keys.deviceId)
+        defaults.removeObject(forKey: Keys.adoptedRevision)
+        defaults.removeObject(forKey: Keys.lastSync)
+    }
+
+    private func selectDevice(_ id: String, name: String, adopting revision: String? = nil) {
+        deviceId = id
+        deviceName = name
+        defaults.set(id, forKey: Keys.deviceId)
+        defaults.set(name, forKey: Keys.deviceName)
+        defaults.set(revision, forKey: Keys.adoptedRevision)
+        lastSyncAt = nil
+        defaults.removeObject(forKey: Keys.lastSync)
+    }
+
     func connect(stats: ReplayListeningStats) async {
+        guard !isConnected, !isSyncing else { return }
+        isSyncing = true
+        defer { isSyncing = false; statusText = nil }
         lastError = nil
         statusText = "Connecting to Google Drive…"
         do {
             let token = try await authSession.signIn()
             syncScopeState()
             let profile = try await DriveApi.profile(token: token)
-            accountEmail = profile.email ?? "Connected"
-            accountName = profile.name
-            defaults.set(accountEmail, forKey: Keys.email)
-            defaults.set(accountName, forKey: Keys.name)
-            if deviceId == nil {
-                let newId = UUID().uuidString
-                deviceId = newId
-                defaults.set(newId, forKey: Keys.deviceId)
-                defaults.set(deviceName, forKey: Keys.deviceName)
+            guard let email = profile.email, !email.isEmpty else { throw CocoaError(.fileReadCorruptFile) }
+            // A saved selection belongs to one account. A pending choice survives relaunch
+            // because the account is connected but there is no selected device ID.
+            if defaults.string(forKey: Keys.deviceAccount) != Self.accountHash(email) {
+                clearSelection()
             }
-            try await performSync(token: token, push: true, stats: stats)
+            accountEmail = email
+            accountName = profile.name
+            defaults.set(email, forKey: Keys.email)
+            defaults.set(accountName, forKey: Keys.name)
+            if needsDevice {
+                try await discoverDevices(token: token)
+                guard devices.isEmpty else { return }
+                selectDevice(UUID().uuidString, name: deviceName)
+            }
+            try await performSync(token: token, stats: stats)
         } catch {
             syncScopeState()
             driveLog.error("Google Drive connect failed: \(error.localizedDescription, privacy: .public)")
-            lastError = error.localizedDescription
+            if needsDevice { deviceListError = error.localizedDescription }
+            else { lastError = error.localizedDescription }
         }
-        statusText = nil
+    }
+
+    private func discoverDevices(token: String) async throws {
+        statusText = L10n.driveDevicesChecking
+        deviceListError = nil
+        do {
+            let index = try DriveDeviceIndex(await DriveApi.listAll(token: token))
+            var found: [RemoteDriveDevice] = []
+            for id in index.manifests.keys {
+                found.append(try await index.device(id, token: token))
+            }
+            devices = found.sorted { $0.updatedAt > $1.updatedAt }
+        } catch {
+            driveLog.error("Drive device discovery failed: \(error.localizedDescription)")
+            throw error
+        }
+    }
+
+    func refreshDevices(interactive: Bool = false) async {
+        guard isConnected, !isSyncing else { return }
+        isSyncing = true
+        defer { isSyncing = false; statusText = nil }
+        deviceListError = nil
+        statusText = L10n.driveDevicesChecking
+        do {
+            let token = try await replayToken(interactive: interactive)
+            try await discoverDevices(token: token)
+        } catch {
+            driveLog.error("Refreshing Drive devices failed: \(error.localizedDescription)")
+            deviceListError = error.localizedDescription
+        }
+    }
+
+    func chooseNewDevice(stats: ReplayListeningStats) async {
+        guard needsDevice, !isSyncing, deviceListError == nil else { return }
+        selectDevice(UUID().uuidString, name: deviceName)
+        await syncNow(stats: stats)
     }
 
     func disconnect(stats: ReplayListeningStats) async {
+        guard !isSyncing, let email = accountEmail else { return }
+        isSyncing = true
+        defer { isSyncing = false }
         do {
+            defaults.set(Self.accountHash(email), forKey: Keys.deviceAccount)
+            deviceListError = nil
             await authSession.revokeAndClear()
             stats.replacePeerMonths([:])
             DriveDownloadsBackup.shared.resetOnDisconnect()
@@ -1171,12 +1335,13 @@ final class DriveBackupManager {
     }
 
     func syncNow(stats: ReplayListeningStats, downloadLibrary: DownloadLibrary? = nil) async {
-        guard !isSyncing else { return }
+        guard isConnected, !needsDevice, !isSyncing else { return }
+        isSyncing = true
+        defer { isSyncing = false }
         lastError = nil
         do {
-            let token = try await authSession.interactiveAccessToken()
-            syncScopeState()
-            try await performSync(token: token, push: true, stats: stats)
+            let token = try await replayToken(interactive: true)
+            try await performSync(token: token, stats: stats)
         } catch {
             syncScopeState()
             driveLog.error("Google Drive sync failed: \(error.localizedDescription, privacy: .public)")
@@ -1195,12 +1360,10 @@ final class DriveBackupManager {
     ) {
         guard isConnected, frequency != .off, !isSyncing else { return }
         if !overCellular && isMetered { return }
-        let replayDue: Bool
-        if let lastSyncAt, Date().timeIntervalSince(lastSyncAt) < frequency.intervalSeconds {
-            replayDue = false
-        } else {
-            replayDue = true
-        }
+        // A saved account can outlive its OAuth build configuration. Avoid triggering a
+        // sign-in alert on launch and leave the separate Downloads schedule independent.
+        let replayDue = !needsDevice && DriveAuthSession.isConfigured
+            && (lastSyncAt.map { Date().timeIntervalSince($0) >= frequency.intervalSeconds } ?? true)
         let downloadsBackup = DriveDownloadsBackup.shared
         let downloadsDue: Bool
         if downloadLibrary != nil,
@@ -1228,48 +1391,51 @@ final class DriveBackupManager {
     }
 
     func restore(device: RemoteDriveDevice, stats: ReplayListeningStats) async {
-        guard !isSyncing else { return }
+        guard isConnected, device.id != deviceId, !isSyncing else { return }
         isSyncing = true
         lastError = nil
         statusText = "Restoring \(device.name)…"
-        defer {
-            isSyncing = false
-            statusText = nil
-        }
+        defer { isSyncing = false; statusText = nil }
         do {
-            let token = try await authSession.interactiveAccessToken()
-            syncScopeState()
-            let files = try await DriveApi.listAll(token: token)
-            let monthFiles = files.filter {
-                $0.properties["kind"] == "replay" && $0.properties["deviceId"] == device.deviceId
+            let token = try await replayToken(interactive: true)
+            let index = try DriveDeviceIndex(await DriveApi.listAll(token: token))
+            let selected = try await index.device(device.id, token: token)
+            guard selected.manifestFileId == device.manifestFileId, selected.revision == device.revision else {
+                throw CocoaError(.fileReadCorruptFile)
             }
-            let decoder = JSONDecoder()
-            var restoredMonths: [ReplayStoredBucket] = []
-            for file in monthFiles {
-                let gz = try await DriveApi.download(token: token, fileId: file.id)
-                let raw = try GzipCodec.decompress(gz)
-                let bucket = try DriveBucketDecoder.decode(raw, using: decoder)
-                restoredMonths.append(bucket)
+            // Verify the whole snapshot before touching local listening, settings or identity.
+            let remote = try await index.listening(for: selected, token: token)
+            var months = Dictionary(uniqueKeysWithValues: remote.map { ($0.month, $0) })
+            if keepsLocalListening {
+                for local in stats.exportAll() {
+                    months[local.month] = months[local.month]?.retainingUnsynced(local) ?? local
+                }
             }
-            try stats.importAll(restoredMonths)
-            deviceId = device.deviceId
-            deviceName = device.name.isEmpty ? Self.defaultDeviceName() : device.name
-            defaults.set(deviceId, forKey: Keys.deviceId)
-            defaults.set(deviceName, forKey: Keys.deviceName)
-            try await performSync(token: token, push: false, stats: stats)
+            try Task.checkCancellation()
+            try stats.importAll(Array(months.values))
+            if let prefs = selected.manifest.settings, !prefs.isEmpty {
+                AppSettings.shared.importPrefs(prefs, replacing: false)
+                SearchHistory.shared.reload()
+            }
+            selectDevice(selected.id, name: selected.name, adopting: selected.revision)
+            // The adopted device must no longer count as a peer, even if the next sync fails.
+            stats.replacePeerMonths([:])
+            try await performSync(token: token, stats: stats)
         } catch {
-            driveLog.error("Failed to restore device \(device.deviceId, privacy: .public): \(error.localizedDescription, privacy: .public)")
+            driveLog.error("Failed to restore Drive device: \(error.localizedDescription)")
             lastError = error.localizedDescription
         }
     }
 
     func deleteRemoteDevice(_ device: RemoteDriveDevice) async {
+        guard isConnected, !needsDevice, !isSyncing, device.id != deviceId else { return }
+        isSyncing = true
+        defer { isSyncing = false }
         lastError = nil
         statusText = "Removing \(device.name)…"
         defer { statusText = nil }
         do {
-            let token = try await authSession.interactiveAccessToken()
-            syncScopeState()
+            let token = try await replayToken(interactive: true)
             let files = try await DriveApi.listAll(token: token)
             var idsToDelete = Set(
                 files.filter { file in
@@ -1290,11 +1456,6 @@ final class DriveBackupManager {
                     continue
                 }
             }
-            if device.deviceId == deviceId {
-                let newId = UUID().uuidString
-                deviceId = newId
-                defaults.set(newId, forKey: Keys.deviceId)
-            }
             devices.removeAll { $0.deviceId == device.deviceId }
         } catch {
             driveLog.error("Failed to delete remote device: \(error.localizedDescription, privacy: .public)")
@@ -1302,118 +1463,84 @@ final class DriveBackupManager {
         }
     }
 
-    private func performSync(token: String, push: Bool, stats: ReplayListeningStats) async throws {
-        isSyncing = true
-        defer { isSyncing = false }
-
+    private func performSync(token: String, stats: ReplayListeningStats) async throws {
+        guard isConnected, let myId = deviceId else { return }
         do {
             statusText = "Checking Drive…"
-            let myId = deviceId ?? UUID().uuidString
-            if deviceId == nil {
-                deviceId = myId
-                defaults.set(myId, forKey: Keys.deviceId)
-            }
-
-            let files = try await DriveApi.listAll(token: token)
-            let manifestFiles = files.filter { $0.properties["kind"] == "device" }
-            let replayFiles = files.filter { $0.properties["kind"] == "replay" }
-            let encoder = JSONEncoder()
-            let decoder = JSONDecoder()
-
-            if push {
-                let localMonths = stats.exportAll()
-                var monthHashes: [String: String] = [:]
-                let myRemoteMonths = Dictionary(
-                    uniqueKeysWithValues: replayFiles
-                        .filter { $0.properties["deviceId"] == myId }
-                        .compactMap { f in f.properties["month"].map { ($0, f) } }
-                )
-                for (idx, bucket) in localMonths.enumerated() {
-                    statusText = "Uploading \(idx + 1)/\(max(1, localMonths.count))…"
-                    let raw = try encoder.encode(bucket)
-                    let sha = SHA256.hash(data: raw).map { String(format: "%02x", $0) }.joined()
-                    monthHashes[bucket.month] = sha
-                    let gz = try GzipCodec.compress(raw)
-                    let fileName = "replay-\(myId)-\(bucket.month).json.gz"
-                    _ = try await DriveApi.uploadGzip(
-                        token: token,
-                        name: fileName,
-                        existingId: myRemoteMonths[bucket.month]?.id,
-                        gzipData: gz,
-                        properties: [
-                            "kind": "replay",
-                            "deviceId": myId,
-                            "month": bucket.month,
-                        ]
-                    )
+            let index = try DriveDeviceIndex(await DriveApi.listAll(token: token))
+            // Another installation can take over a backup. Only the exact revision the user
+            // confirmed may be claimed. A later hand-off needs a fresh choice before any writes.
+            if let file = index.manifests[myId], file.modifiedAt != defaults.string(forKey: Keys.adoptedRevision) {
+                let current = try await index.device(myId, token: token)
+                let owner = current.manifest.ownerInstall
+                if !owner.isEmpty && owner != installId {
+                    clearSelection()
+                    throw NSError(domain: "DriveSync", code: 409, userInfo: [
+                        NSLocalizedDescriptionKey: "Another device is using this backup. Choose a device before syncing again."
+                    ])
                 }
-                let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0"
-                let manifest = DeviceManifest(
-                    schema: 1,
-                    deviceId: myId,
-                    name: deviceName.isEmpty ? Self.defaultDeviceName() : deviceName,
-                    ownerInstall: installId,
-                    updatedAt: Int64(Date().timeIntervalSince1970 * 1000),
-                    versionName: version,
-                    months: monthHashes
-                )
-                let manifestRaw = try encoder.encode(manifest)
-                let manifestGz = try GzipCodec.compress(manifestRaw)
-                let existingManifest = manifestFiles.first { $0.properties["deviceId"] == myId }
+            }
+            let encoder = JSONEncoder()
+            let localMonths = stats.exportAll()
+            var monthHashes: [String: String] = [:]
+            let myRemoteMonths = index.months[myId] ?? [:]
+            for (idx, bucket) in localMonths.enumerated() {
+                statusText = "Uploading \(idx + 1)/\(max(1, localMonths.count))…"
+                let raw = try encoder.encode(bucket)
+                let sha = SHA256.hash(data: raw).map { String(format: "%02x", $0) }.joined()
+                monthHashes[bucket.month] = sha
+                let gz = try GzipCodec.compress(raw)
+                let fileName = "replay-\(myId)-\(bucket.month).json.gz"
                 _ = try await DriveApi.uploadGzip(
                     token: token,
-                    name: "device-\(myId).json.gz",
-                    existingId: existingManifest?.id,
-                    gzipData: manifestGz,
+                    name: fileName,
+                    existingId: myRemoteMonths[bucket.month]?.id,
+                    gzipData: gz,
                     properties: [
-                        "kind": "device",
+                        "kind": "replay",
                         "deviceId": myId,
+                        "month": bucket.month,
                     ]
                 )
             }
+            let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0"
+            let manifest = DeviceManifest(
+                schema: 1,
+                deviceId: myId,
+                name: deviceName.isEmpty ? Self.defaultDeviceName() : deviceName,
+                ownerInstall: installId,
+                updatedAt: Int64(Date().timeIntervalSince1970 * 1000),
+                versionName: version,
+                months: monthHashes,
+                settings: AppSettings.shared.exportPrefs()
+            )
+            let manifestRaw = try encoder.encode(manifest)
+            let manifestGz = try GzipCodec.compress(manifestRaw)
+            let existingManifest = index.manifests[myId]
+            _ = try await DriveApi.uploadGzip(
+                token: token,
+                name: "device-\(myId).json.gz",
+                existingId: existingManifest?.id,
+                gzipData: manifestGz,
+                properties: [
+                    "kind": "device",
+                    "deviceId": myId,
+                ]
+            )
 
+            defaults.removeObject(forKey: Keys.adoptedRevision)
             statusText = "Downloading other devices…"
-            let refreshedFiles = try await DriveApi.listAll(token: token)
-            let refreshedManifests = refreshedFiles.filter { $0.properties["kind"] == "device" }
-            let refreshedReplay = refreshedFiles.filter { $0.properties["kind"] == "replay" }
-
+            let refreshed = try DriveDeviceIndex(await DriveApi.listAll(token: token))
             var remoteDevices: [RemoteDriveDevice] = []
             var peerBuckets: [String: [ReplayStoredBucket]] = [:]
-
-            for mf in refreshedManifests {
-                guard let devId = mf.properties["deviceId"] else { continue }
-                do {
-                    let gz = try await DriveApi.download(token: token, fileId: mf.id)
-                    let raw = try GzipCodec.decompress(gz)
-                    let manifest = try decoder.decode(DeviceManifest.self, from: raw)
-                    let devReplayFiles = refreshedReplay.filter { $0.properties["deviceId"] == devId }
-                    let totalBytes = devReplayFiles.reduce(mf.sizeBytes) { $0 + $1.sizeBytes }
-                    remoteDevices.append(RemoteDriveDevice(
-                        deviceId: devId,
-                        name: manifest.name.isEmpty ? "BitChord Device" : manifest.name,
-                        updatedAt: Date(timeIntervalSince1970: TimeInterval(manifest.updatedAt) / 1000.0),
-                        monthCount: manifest.months.count,
-                        sizeBytes: totalBytes,
-                        manifestFileId: mf.id,
-                        manifest: manifest
-                    ))
-
-                    if devId != myId {
-                        var months: [ReplayStoredBucket] = []
-                        for rf in devReplayFiles {
-                            let rgz = try await DriveApi.download(token: token, fileId: rf.id)
-                            let rraw = try GzipCodec.decompress(rgz)
-                            if let bucket = try? DriveBucketDecoder.decode(rraw, using: decoder) {
-                                months.append(bucket)
-                            }
-                        }
-                        peerBuckets[devId] = months
-                    }
-                } catch {
-                    driveLog.error("Failed reading manifest for device \(devId, privacy: .public): \(error.localizedDescription, privacy: .public)")
+            for id in refreshed.manifests.keys {
+                let device = try await refreshed.device(id, token: token)
+                remoteDevices.append(device)
+                if id != myId {
+                    peerBuckets[id] = try await refreshed.listening(for: device, token: token)
                 }
             }
-
+            deviceListError = nil
             stats.replacePeerMonths(peerBuckets)
             devices = remoteDevices.sorted { $0.updatedAt > $1.updatedAt }
             lastSyncAt = Date()

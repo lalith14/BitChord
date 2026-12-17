@@ -246,10 +246,17 @@ final class AppModel {
         harvester: SpotifyTokenHarvester()
     )
 
-    @ObservationIgnored private(set) lazy var spotifyLibrary = SpotifyLibraryClient(
+    @ObservationIgnored private lazy var savedSpotifyLibrary = SpotifyLibraryClient(
         tokens: spotifyTokens,
         session: BitChordHTTP.session
     )
+
+    var spotifyLibrary: any SpotifyLibraryReading {
+        guard let id = spotifyAccount.sessionID else { return savedSpotifyLibrary }
+        return SpotifyWebAPILibrary { [spotifyAccount] path, offset in
+            try await spotifyAccount.libraryPage(path: path, offset: offset, sessionID: id)
+        }
+    }
 
     @ObservationIgnored private(set) lazy var localPlaylists: LocalPlaylistStore = {
         let store = LocalPlaylistStore()

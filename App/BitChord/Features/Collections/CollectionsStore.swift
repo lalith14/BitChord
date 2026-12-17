@@ -3,6 +3,7 @@ import Canvas
 import Downloads
 import Foundation
 import InnerTube
+import Integrations
 import Observation
 import os
 import Replay
@@ -20,6 +21,18 @@ struct PlaylistAddSummary: Equatable {
     var added = 0
     var alreadyThere = 0
     var failed = 0
+}
+
+/// The saved playlist and the matched tracks whose addition could not be confirmed.
+struct SpotifyPlaylistImportResult {
+    let browseId: String
+    let title: String
+    let thumbnailUrl: String?
+    let savedLocally: Bool
+    let count: Int
+    let unconfirmed: [Song]
+
+    var requestedCount: Int { count + unconfirmed.count }
 }
 
 @MainActor
@@ -511,50 +524,87 @@ final class CollectionsStore {
         privacy: PlaylistPrivacy,
         thumbnailUrl: String?,
         songs: [Song]
-    ) async -> (browseId: String, title: String, savedLocally: Bool) {
+    ) async throws -> SpotifyPlaylistImportResult {
+        try Task.checkCancellation()
         let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
         let name = trimmed.isEmpty ? L10n.newPlaylist : trimmed
         let eligible = Self.remoteSongs(from: songs)
 
-        if service.isSignedIn, !eligible.isEmpty {
-            let listener = service.listenerKey
-            let batchSize = 50
-            let initial = Array(eligible.prefix(batchSize))
-            do {
-                let playlistId = try await service.createPlaylist(
-                    title: name,
-                    privacy: privacy,
-                    videoIds: initial.map(\.videoId)
-                )
-                if eligible.count > batchSize {
-                    for start in stride(from: batchSize, to: eligible.count, by: batchSize) {
-                        let chunk = Array(eligible[start..<min(start + batchSize, eligible.count)])
-                        _ = try? await service.addToPlaylist(playlistId: playlistId, videoIds: chunk.map(\.videoId))
-                    }
-                }
-                let created = UserPlaylist(
-                    playlistId: playlistId,
-                    title: name,
-                    subtitle: L10n.songCountPlural(eligible.count),
-                    thumbnailUrl: eligible.first?.thumbnailUrl ?? thumbnailUrl
-                )
-                if listener == service.listenerKey {
-                    setPlaylistOwned(created.browseId, true, askedBy: listener)
-                    libraryStale = true
-                    playlists = [created] + playlists.filter { $0.playlistId != created.playlistId }
-                    editPlaylistShelf { items in
-                        [ShelfItem(title: created.title, subtitle: created.subtitle, thumbnailUrl: created.thumbnailUrl,
-                                   videoId: nil, browseId: created.browseId)] + items.filter { $0.browseId != created.browseId }
-                    }
-                }
-                return (created.browseId, created.title, false)
-            } catch {
-                collectionsLog.error("Remote Spotify playlist import failed, falling back to local store: \(error.localizedDescription, privacy: .public)")
-            }
+        func saveLocally() -> SpotifyPlaylistImportResult {
+            let local = service.saveLocalPlaylist(title: name, thumbnailUrl: thumbnailUrl, songs: songs)
+            return SpotifyPlaylistImportResult(
+                browseId: local.browseId, title: local.title, thumbnailUrl: local.thumbnailUrl,
+                savedLocally: true, count: local.songs.count, unconfirmed: []
+            )
         }
 
-        let local = service.saveLocalPlaylist(title: name, thumbnailUrl: thumbnailUrl, songs: songs)
-        return (local.browseId, local.title, true)
+        guard service.isSignedIn, !eligible.isEmpty else { return saveLocally() }
+        let listener = service.listenerKey
+        func checkImportActive() throws {
+            try Task.checkCancellation()
+            guard listener == service.listenerKey else { throw InnerTubeError.notSignedIn }
+        }
+
+        let batchSize = 50
+        let playlistId: String
+        do {
+            playlistId = try await service.createPlaylist(
+                title: name, privacy: privacy, videoIds: eligible.prefix(batchSize).map(\.videoId)
+            )
+        } catch {
+            try checkImportActive()
+            if error is CancellationError { throw error }
+            collectionsLog.error("Spotify playlist creation failed, saving locally: \(error.localizedDescription)")
+            return saveLocally()
+        }
+
+        // Once created, keep the remote playlist even when later edits fail. An accepted edit
+        // may omit individual set-video IDs, so the returned dictionary isn't a song count.
+        try checkImportActive()
+        libraryStale = true
+        var unconfirmed: [Song] = []
+        for start in stride(from: batchSize, to: eligible.count, by: batchSize) {
+            let chunk = eligible[start..<min(start + batchSize, eligible.count)]
+            do {
+                _ = try await service.addToPlaylist(playlistId: playlistId, videoIds: chunk.map(\.videoId))
+            } catch {
+                try Task.checkCancellation()
+                if error is CancellationError { throw error }
+                collectionsLog.error("Spotify import batch \(start / batchSize + 1) failed: \(error.localizedDescription)")
+                unconfirmed.append(contentsOf: chunk)
+            }
+            try checkImportActive()
+        }
+
+        // A response can be lost after YouTube has saved an edit. Reconcile once without
+        // resending any songs. A partial read can confirm additions but cannot disprove them.
+        if !unconfirmed.isEmpty {
+            do {
+                let saved = try await service.allSongs("VL\(playlistId)")
+                let ids = Set(saved.map(\.videoId))
+                unconfirmed.removeAll { ids.contains($0.videoId) }
+            } catch {
+                try Task.checkCancellation()
+                if error is CancellationError { throw error }
+                collectionsLog.error("Could not verify Spotify import: \(error.localizedDescription)")
+            }
+            try checkImportActive()
+        }
+        let count = eligible.count - unconfirmed.count
+        let created = UserPlaylist(
+            playlistId: playlistId, title: name, subtitle: L10n.songCountPlural(count),
+            thumbnailUrl: eligible.first?.thumbnailUrl ?? thumbnailUrl
+        )
+        setPlaylistOwned(created.browseId, true, askedBy: listener)
+        playlists = [created] + playlists.filter { $0.playlistId != created.playlistId }
+        editPlaylistShelf { items in
+            [ShelfItem(title: created.title, subtitle: created.subtitle, thumbnailUrl: created.thumbnailUrl,
+                       videoId: nil, browseId: created.browseId)] + items.filter { $0.browseId != created.browseId }
+        }
+        return SpotifyPlaylistImportResult(
+            browseId: created.browseId, title: created.title, thumbnailUrl: thumbnailUrl ?? created.thumbnailUrl,
+            savedLocally: false, count: count, unconfirmed: unconfirmed
+        )
     }
 
     /// Whether `browseId` supports manual drag-and-drop song reordering: owned YouTube
@@ -906,8 +956,9 @@ final class CollectionsStore {
 
         do {
             try await service.spotifyTracks(playlistId: playlistId) { [weak self] pageTracks in
+                guard let self else { return }
                 await MainActor.run {
-                    guard let self, self.pageGeneration[browseId] == generation else { return }
+                    guard self.pageGeneration[browseId] == generation else { return }
                     let baseIndex = placeholders.count
                     var added: [Song] = []
                     added.reserveCapacity(pageTracks.count)
@@ -926,9 +977,16 @@ final class CollectionsStore {
             return
         } catch {
             guard pageGeneration[browseId] == generation else { return }
-            if placeholders.isEmpty {
-                updatePage(browseId) { $0.songs = .error(error.localizedDescription) }
+            // Matching only starts once all pages arrive. A partial list would never finish.
+            DebugLog.w("SpotifyLibrary", "Could not load Spotify playlist tracks")
+            let message: String
+            switch error {
+            case let failure as SpotifyAccount.Failure: message = failure.message
+            case SpotifyLibraryError.notConnected, SpotifyLibraryError.httpError(401):
+                message = L10n.tr("spotify_expired")
+            default: message = L10n.tr("spotify_retry")
             }
+            updatePage(browseId) { $0.songs = .error(message) }
             return
         }
 

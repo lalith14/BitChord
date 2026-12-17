@@ -480,6 +480,21 @@ enum L10n {
     static func downloadsProgress(_ a1: Int) -> String { String(format: tr("downloads_progress"), locale: LanguageBundle.locale, a1) }
     /// Drag to reorder
     static var dragToReorder: String { tr("drag_to_reorder") }
+    static var driveChooseDevice: String { tr("drive_choose_device") }
+    static var driveChooseDeviceSubtitle: String { tr("drive_choose_device_subtitle") }
+    static var driveDevicesChecking: String { tr("drive_devices_checking") }
+    static func driveDevicesFailed(_ value: String) -> String { String(format: tr("drive_devices_failed"), locale: LanguageBundle.locale, value) }
+    static var driveDevicesNoneOther: String { tr("drive_devices_none_other") }
+    static var driveDevicesTitle: String { tr("drive_devices_title") }
+    static var driveNewDevice: String { tr("drive_new_device") }
+    static var driveNewDeviceFooter: String { tr("drive_new_device_footer") }
+    static var driveRestoreAction: String { tr("drive_restore_action") }
+    static var driveRestoreAsHeader: String { tr("drive_restore_as_header") }
+    static var driveRestoreAsSubtitle: String { tr("drive_restore_as_subtitle") }
+    static var driveRestoreAsTitle: String { tr("drive_restore_as_title") }
+    static func driveRestoreConfirmBody(_ value: String) -> String { String(format: tr("drive_restore_confirm_body"), locale: LanguageBundle.locale, value) }
+    static func driveRestoreConfirmTitle(_ value: String) -> String { String(format: tr("drive_restore_confirm_title"), locale: LanguageBundle.locale, value) }
+    static var driveRestoreFirst: String { tr("drive_restore_first") }
     /// Enable
     static var enable: String { tr("enable") }
     /// Enable anyway
@@ -631,6 +646,10 @@ enum L10n {
     static var gotIt: String { tr("got_it") }
     /// Grid
     static var gridView: String { tr("grid_view") }
+    /// Haptic feedback
+    static var hapticFeedback: String { tr("haptic_feedback") }
+    /// Feel taps when you use controls, pause, resume or skip tracks
+    static var hapticFeedbackSubtitle: String { tr("haptic_feedback_subtitle") }
     /// HDMI
     static var hdmiOutput: String { tr("hdmi_output") }
     /// Hebrew
@@ -647,6 +666,10 @@ enum L10n {
     static var hideLyricsPreview: String { tr("hide_lyrics_preview") }
     /// Hide the line above the progress bar. Tap the Lyrics button to see the full lyrics.
     static var hideLyricsPreviewSubtitle: String { tr("hide_lyrics_preview_subtitle") }
+    /// Hide player handle
+    static var hidePlayerHandle: String { tr("hide_player_handle") }
+    /// Removes the dash at the top of the main player
+    static var hidePlayerHandleSubtitle: String { tr("hide_player_handle_subtitle") }
     /// Hide Recents
     static var hideRecents: String { tr("hide_recents") }
     /// Hide Song Status
@@ -665,6 +688,10 @@ enum L10n {
     static var keepDiagnosticLog: String { tr("keep_diagnostic_log") }
     /// Writes what BitChord does to a file on this device, to help find bugs.
     static var keepDiagnosticLogSubtitle: String { tr("keep_diagnostic_log_subtitle") }
+    /// Keep screen on
+    static var keepScreenOn: String { tr("keep_screen_on") }
+    /// Prevents Auto-Lock while music plays with Now Playing open
+    static var keepScreenOnSubtitle: String { tr("keep_screen_on_subtitle") }
     /// Share diagnostic log
     static var shareDiagnosticLog: String { tr("share_diagnostic_log") }
     /// Send the log file when no Mac is around
@@ -1894,8 +1921,11 @@ enum L10n {
     static var savedToDevice: String { tr("saved_to_device") }
     /// Spotify
     static var spotify: String { tr("spotify") }
+    static var spotifyAccessRestricted: String { tr("spotify_access_restricted") }
+    static var spotifyBrowserSignIn: String { tr("spotify_browser_sign_in") }
     /// Spotify Canvas setup
     static var spotifyCanvasSetup: String { tr("spotify_canvas_setup") }
+    static var spotifyConfigurationError: String { tr("spotify_configuration_error") }
     /// Import
     static var spotifyImportButton: String { tr("spotify_import_button") }
     /// Paste a Spotify playlist link to match its tracks on YouTube Music and save it to your account.
@@ -1916,6 +1946,9 @@ enum L10n {
     static var spotifyImportNone: String { tr("spotify_import_none") }
     /// Import from Spotify
     static var spotifyImportTitle: String { tr("spotify_import_title") }
+    /// YouTube Music didn’t confirm these tracks. Check the playlist before adding them again.
+    static var spotifyImportUnconfirmed: String { tr("spotify_import_unconfirmed") }
+    static var spotifyLibraryLoading: String { tr("spotify_library_loading") }
     /// Liked Songs
     static var spotifyLikedSongs: String { tr("spotify_liked_songs") }
     /// Matching tracks on YouTube Music…
@@ -2308,6 +2341,10 @@ enum L10n {
     static func spotifyImportLocalFallback(_ title: String) -> String { String(format: tr("spotify_import_local_fallback"), locale: LanguageBundle.locale, title) }
     /// Matching tracks: %1$d / %2$d
     static func spotifyImportMatching(_ done: Int, _ total: Int) -> String { String(format: tr("spotify_import_matching"), locale: LanguageBundle.locale, done, total) }
+    /// %1$d of %2$d tracks confirmed
+    static func spotifyImportPartial(_ saved: Int, _ requested: Int) -> String {
+        String(format: tr("spotify_import_partial"), locale: LanguageBundle.locale, saved, requested)
+    }
     /// %1$d track(s) couldn't be matched on YouTube Music:
     static func spotifyImportUnmatched(_ count: Int) -> String { String(format: tr("spotify_import_unmatched"), locale: LanguageBundle.locale, count) }
 }
