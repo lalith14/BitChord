@@ -6,8 +6,8 @@
 # under the build's Artifacts.
 #
 # Publishing to the Feather source: once a GitHub token is saved in Codemagic (Environment variables,
-# group "github", name GITHUB_TOKEN, Secure; never in this repository) and the group is listed under
-# environment below, the last step hands the IPA to GitHub as a temporary "codemagic-…" pre-release
+# group "github", name GITHUB_TOKEN, Secure; never in this repository), listed under environment
+# below, the last step hands the IPA to GitHub as a temporary "codemagic-…" pre-release
 # and starts "Publish IPA for Feather", which makes the real release, updates source.json and
 # deletes the temporary one. Without the token that step says so and stops; the build still passes.
 workflows:
@@ -17,6 +17,8 @@ workflows:
     max_build_duration: 60
     environment:
       xcode: latest
+      groups:
+        - github   # GITHUB_TOKEN, saved in Codemagic by the owner (never in this repository)
     triggering:
       events:
         - push
