@@ -31,6 +31,10 @@ on:
         description: Temporary codemagic-<sha7>-<build> release holding a Codemagic IPA (Codemagic fills this in)
         required: false
         type: string
+      codemagic_branch:
+        description: The codemagic/ branch that started that Codemagic build, deleted once published (Codemagic fills this in)
+        required: false
+        type: string
 
 permissions:
   contents: write
@@ -279,8 +283,16 @@ jobs:
             echo "- Feather source: https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/${SOURCE_BRANCH}/source.json"
           } >> "${GITHUB_STEP_SUMMARY}"
 
-      - name: Delete the temporary Codemagic release
+      - name: Delete the temporary Codemagic release and branch
         if: ${{ success() && inputs.staging_tag != '' }}
+        env:
+          CM_BRANCH: ${{ inputs.codemagic_branch }}
         run: |
           gh release delete "${STAGING_TAG}" --repo "${GITHUB_REPOSITORY}" --cleanup-tag --yes
           echo "Deleted the temporary release ${STAGING_TAG}"
+          # Only the fallback's own branches, never a working branch.
+          if [[ "${CM_BRANCH}" =~ ^codemagic/[0-9a-f]{7}-run[0-9]+$ ]]; then
+            gh api -X DELETE "repos/${GITHUB_REPOSITORY}/git/refs/heads/${CM_BRANCH}" && echo "Deleted the branch ${CM_BRANCH}"
+          elif [[ -n "${CM_BRANCH}" ]]; then
+            echo "Kept ${CM_BRANCH}: not a codemagic/<sha7>-run<id> branch"
+          fi

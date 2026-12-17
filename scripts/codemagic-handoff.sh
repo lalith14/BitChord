@@ -61,5 +61,5 @@ curl -sS --fail-with-body -X POST \
 echo "handoff: uploaded ${NAME} to ${TAG}"
 
 gh_api POST "${API}/actions/workflows/publish-ipa.yml/dispatches" \
-  "{\"ref\":\"main\",\"inputs\":{\"staging_tag\":\"${TAG}\"}}" >/dev/null
+  "{\"ref\":\"main\",\"inputs\":{\"staging_tag\":\"${TAG}\",\"codemagic_branch\":\"${CM_BRANCH:-}\"}}" >/dev/null
 echo "handoff: started Publish IPA for Feather for ${TAG}; it shows in GitHub's Actions list as \"Publish: Codemagic ${TAG}\""
