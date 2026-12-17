@@ -76,22 +76,11 @@ final class AudioSessionController {
         observe()
     }
 
-    /// The "Long-form audio mode" setting (`AppSettings.longFormAudio`), stored under this name in
-    /// `UserDefaults.standard`. Missing means on, as before the switch existed.
-    static let longFormAudioKey = "long_form_audio"
-
-    static var usesLongFormAudio: Bool {
-        UserDefaults.standard.object(forKey: longFormAudioKey) as? Bool ?? true
-    }
-
     func configure() {
-        let longForm = Self.usesLongFormAudio
         do {
-            try session.setCategory(.playback, mode: .default,
-                                    policy: longForm ? .longFormAudio : .default, options: [])
-            PlaybackLog.info("audio session: playback, \(longForm ? "long-form audio mode (setting on)" : "standard mode (Long-form audio mode off)"); policy now \(session.routeSharingPolicy.rawValue)")
+            try session.setCategory(.playback, mode: .default, policy: .longFormAudio, options: [])
         } catch {
-            PlaybackLog.warning("audio session category refused (long-form \(longForm ? "on" : "off")): \(error)")
+            PlaybackLog.warning("audio session category refused: \(error)")
         }
     }
 

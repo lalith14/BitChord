@@ -50,8 +50,7 @@ enum SettingsRowID: String, CaseIterable, Hashable {
     case downloadQuality, downloadWifiOnly, downloadCanvas, keepLikedDownloaded, autoSyncPlaylists, syncedPlaylists, syncNow
     // Playback
     case preferMusicOnly, loudnessNormalization, loudnessOffOnSpeaker, crossfade, automix,
-         automixPerformance, skipSilence, hapticFeedback, sleepTimerFadeOut, spatialAudio, equalizer,
-         longFormAudio
+         automixPerformance, skipSilence, hapticFeedback, sleepTimerFadeOut, spatialAudio, equalizer
     // Appearance
     case theme, appFont, reduceAnimation, reduceDynamicBlur, disableBlendEffects, showListenTogetherButton,
          fullScreenCoverArt, fullScreenDetailCover, showTotalDuration, playerTheme,
@@ -221,8 +220,6 @@ enum SettingsCatalog {
             row(.sleepTimerFadeOut, L10n.sleepTimerFadeOut, L10n.sleepTimer, "sleep timer", "fade out", "fade-out"),
             row(.spatialAudio, L10n.spatialAudio, "surround", "3d"),
             row(.equalizer, L10n.equalizer, "eq", "bass", "treble"),
-            row(.longFormAudio, "Long-form audio mode", "lock screen", "dynamic island", "now playing",
-                "open", "tap", "audio session", "airplay"),
         ]
 
         var appearance = [

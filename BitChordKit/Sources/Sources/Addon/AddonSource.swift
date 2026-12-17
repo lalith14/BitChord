@@ -23,6 +23,13 @@ public final class AddonSource: MusicSource, @unchecked Sendable {
     /// a substitute is cut into a playing track) and their own `streamURL` (the fallback when
     /// `/stream` has nothing). Bounded and cleared wholesale: a miss costs metadata, not a track.
     private let rowsLock = NSLock()
+    /// When a search or stream call last failed outright (not a miss). See ``lastFailure``.
+    private var failedAt: Date?
+
+    public var lastFailure: Date? { rowsLock.withLock { failedAt } }
+    public var restingUntil: Date? { client.restingUntil }
+
+    private func noteFailure() { rowsLock.withLock { failedAt = Date() } }
     private var rows: [String: AddonTrack] = [:]
     private var rowOrder: [String] = []
     private var cachedAllowDownloads = true
@@ -121,6 +128,7 @@ public final class AddonSource: MusicSource, @unchecked Sendable {
             return songs
         case .failure(let failure):
             if failure is CancellationError { throw failure }
+            noteFailure()
             SourcesLog.w("\(displayName): search failed — \(failure.localizedDescription)")
             return []
         }
@@ -183,6 +191,7 @@ public final class AddonSource: MusicSource, @unchecked Sendable {
             if failure is CancellationError { throw failure }
             // A 404 is the addon saying it does not hold this recording: a miss, no log line.
             if (failure as? AddonError) != .notFound {
+                noteFailure()
                 SourcesLog.w("\(displayName): stream failed for \(trackId) — \(failure.localizedDescription)")
             }
             return try await fromRow(trackId, tierName)

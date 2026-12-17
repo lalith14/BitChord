@@ -542,22 +542,23 @@ final class AddonSourceTests: XCTestCase {
 
     // MARK: Rate limiting
 
-    /// A 429 must not read as "this addon doesn't have the track".
-    func testARateLimitedRequestIsWaitedOutAndRetried() async throws {
+    /// A 429 must not read as "this addon doesn't have the track", and must not be asked again while
+    /// a song waits: the addon rests, every call in the rest fails at once without a request, and
+    /// the source reports the failure so the resolver moves on to the next source.
+    func testARateLimitedAddonRestsAndReportsTheFailure() async throws {
         server.route("/manifest.json", manifest())
-        let answers = LockedBox<[URLProtocolStub.Response]>([
-            .init(statusCode: 429, headers: ["Retry-After": "0"]),
-            .json(#"{"url":"https://cdn.test/a.flac","codec":"flac"}"#),
-        ])
+        let calls = LockedBox<Int>(0)
         server.route("/stream/t1") { _ in
-            var queue = answers.value
-            let next = queue.removeFirst()
-            answers.value = queue
-            return next
+            calls.value += 1
+            return .init(statusCode: 429, headers: ["Retry-After": "0"])
         }
-        let stream = try await source().stream(trackId: "t1", tier: .lossless)
-        XCTAssertNotNil(stream, "a 429 should be retried, not reported as a miss")
-        XCTAssertTrue(answers.value.isEmpty)
+        let addon = source()
+        let first = try await addon.stream(trackId: "t1", tier: .lossless)
+        XCTAssertNil(first)
+        XCTAssertNotNil(addon.restingUntil, "a 429 rests the addon")
+        XCTAssertNotNil(addon.lastFailure, "a 429 is a failure, not a miss")
+        _ = try await addon.stream(trackId: "t1", tier: .lossless)
+        XCTAssertEqual(calls.value, 1, "a resting addon is not asked again")
     }
 
     func testRetryAfterIsBelievedAndBackoffIsCapped() {

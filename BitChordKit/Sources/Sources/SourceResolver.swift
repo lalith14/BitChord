@@ -624,11 +624,24 @@ public final class SourceResolver: StreamResolving, @unchecked Sendable {
         return "\(source.kind)|\(host ?? source.displayName.lowercased())"
     }
 
+    /// How long one source has, asked in turn, before the next is asked alongside it. A source that
+    /// answers slowly still counts if it finishes first; it just can't hold up the rest.
+    static let turnPatience: TimeInterval = 4
+
+    private enum TurnEvent: Sendable {
+        case answer(index: Int, stream: ResolvedStream?, failed: Bool)
+        case slow(index: Int)
+    }
+
     /// ``bestAcross``, one source at a time in order: the first that has the track, and whose copy
-    /// is accepted (and sends audio, with `provesFirstBytes`), wins and the rest aren't asked. A
-    /// source that fails (a limit, a server error, a timeout) passes the song to the next. One
-    /// that simply doesn't have the song also skips any later copy of the same add-on, which would
-    /// answer the same: a backup is asked only when the first copy fails.
+    /// is accepted (and sends audio, with `provesFirstBytes`), wins and the rest aren't asked.
+    /// - A source that fails (a limit, a server error, a timeout, or a refusal it reported through
+    ///   ``MusicSource/lastFailure``) passes the song to the next at once, a backup copy included.
+    /// - One that simply doesn't have the song also skips any later copy of the same add-on, which
+    ///   would answer the same.
+    /// - One resting after a rate limit (``MusicSource/restingUntil``) isn't asked at all.
+    /// - One that hasn't answered in ``turnPatience`` gets the next source asked alongside it; the
+    ///   first acceptable answer wins.
     private func bestInTurn(
         _ sources: [MusicSource],
         _ target: TrackMatcher.Target,
@@ -640,53 +653,104 @@ public final class SourceResolver: StreamResolving, @unchecked Sendable {
         atmos: Bool,
         accept: @escaping @Sendable (MusicSource, ResolvedStream) -> Bool
     ) async throws -> (MusicSource, ResolvedStream)? {
-        var hadNothing = Set<String>()
-        for (index, source) in sources.enumerated() {
-            try Task.checkCancellation()
-            let key = Self.sameAddOnKey(source)
-            if hadNothing.contains(key) {
-                SourcesLog.d("\(source.displayName) (backup) not asked for '\(target.title)': an earlier copy of the "
-                    + "same add-on doesn't have it")
-                continue
-            }
-            SourcesLog.d("asking \(source.displayName) for '\(target.title)' (\(index + 1) of \(sources.count), one at a time)")
-            let asked = ContinuousClock.now
-            do {
-                var stream = try await matchAndStream(
-                    source, target, tier,
-                    waitForAll: false, strictLength: strictLength,
-                    requireSharedArtist: requireSharedArtist, atmosWanted: atmos
-                )
-                SourcesLog.d("\(source.displayName) answered '\(target.title)' with \(stream?.format.summary ?? "nothing") "
-                    + "in \(TrackLog.ms(since: asked))ms")
-                if let found = stream, !accept(source, found) { stream = nil }
-                if provesFirstBytes, let found = stream {
-                    let sounded = await firstBytesArrive(found, timeout: firstBytesTimeout)
-                    try Task.checkCancellation()
-                    SourcesLog.d("\(source.displayName)'s copy of '\(target.title)' "
-                        + (sounded ? "sent its first bytes" : "sent no audio; passing over it")
-                        + " at \(TrackLog.ms(since: asked))ms")
-                    if !sounded { stream = nil }
-                }
-                if let stream {
-                    if index + 1 < sources.count {
-                        SourcesLog.d("\(source.displayName) had '\(target.title)'; the \(sources.count - index - 1) after it "
-                            + "weren't asked")
+        try await withThrowingTaskGroup(of: TurnEvent.self) { group in
+            var next = 0
+            var running = Set<Int>()
+            var hadNothing = Set<String>()
+
+            /// Starts the next source worth asking; false when none is left.
+            func askNext(_ group: inout ThrowingTaskGroup<TurnEvent, Error>) -> Bool {
+                while next < sources.count {
+                    let index = next
+                    next += 1
+                    let source = sources[index]
+                    if hadNothing.contains(Self.sameAddOnKey(source)) {
+                        SourcesLog.d("\(source.displayName) (backup) not asked for '\(target.title)': an earlier copy of the "
+                            + "same add-on doesn't have it")
+                        continue
                     }
-                    return (source, stream)
+                    if let until = source.restingUntil {
+                        SourcesLog.d("\(source.displayName) is resting after too many requests until "
+                            + "\(AddonClient.clock(until)); skipped for '\(target.title)'")
+                        continue
+                    }
+                    SourcesLog.d("asking \(source.displayName) for '\(target.title)' (\(index + 1) of \(sources.count), one at a time)")
+                    running.insert(index)
+                    group.addTask { [self] in
+                        let asked = ContinuousClock.now
+                        let askedAt = Date()
+                        do {
+                            var stream = try await self.matchAndStream(
+                                source, target, tier,
+                                waitForAll: false, strictLength: strictLength,
+                                requireSharedArtist: requireSharedArtist, atmosWanted: atmos
+                            )
+                            let failed = stream == nil && (source.lastFailure.map { $0 >= askedAt } ?? false)
+                            if failed {
+                                let resting = source.restingUntil.map { "; resting it until \(AddonClient.clock($0))" } ?? ""
+                                SourcesLog.w("\(source.displayName) couldn't answer for '\(target.title)' "
+                                    + "(refused or unreachable) in \(TrackLog.ms(since: asked))ms\(resting)")
+                            } else {
+                                SourcesLog.d("\(source.displayName) answered '\(target.title)' with "
+                                    + "\(stream?.format.summary ?? "nothing") in \(TrackLog.ms(since: asked))ms")
+                            }
+                            if let found = stream, !accept(source, found) { stream = nil }
+                            if provesFirstBytes, let found = stream {
+                                let sounded = await self.firstBytesArrive(found, timeout: firstBytesTimeout)
+                                try Task.checkCancellation()
+                                SourcesLog.d("\(source.displayName)'s copy of '\(target.title)' "
+                                    + (sounded ? "sent its first bytes" : "sent no audio; passing over it")
+                                    + " at \(TrackLog.ms(since: asked))ms")
+                                if !sounded { stream = nil }
+                            }
+                            return .answer(index: index, stream: stream, failed: failed)
+                        } catch is CancellationError {
+                            SourcesLog.d("\(source.displayName) stopped looking for '\(target.title)' after "
+                                + "\(TrackLog.ms(since: asked))ms (no longer needed)")
+                            throw CancellationError()
+                        } catch {
+                            SourcesLog.w("\(source.displayName) failed for '\(target.title)' after "
+                                + "\(TrackLog.ms(since: asked))ms (\(error.localizedDescription))")
+                            return .answer(index: index, stream: nil, failed: true)
+                        }
+                    }
+                    group.addTask {
+                        try? await Task.sleep(nanoseconds: UInt64(Self.turnPatience * 1_000_000_000))
+                        return .slow(index: index)
+                    }
+                    return true
                 }
-                hadNothing.insert(key)
-            } catch is CancellationError {
-                SourcesLog.d("\(source.displayName) stopped looking for '\(target.title)' after "
-                    + "\(TrackLog.ms(since: asked))ms (no longer needed)")
-                throw CancellationError()
-            } catch {
-                SourcesLog.w("\(source.displayName) failed for '\(target.title)' after \(TrackLog.ms(since: asked))ms "
-                    + "(\(error.localizedDescription)); "
-                    + (index + 1 < sources.count ? "asking the next source" : "no source left to ask"))
+                return false
             }
+
+            guard askNext(&group) else { return nil }
+            while let event = try await group.next() {
+                switch event {
+                case .slow(let index):
+                    guard running.contains(index), next < sources.count else { continue }
+                    SourcesLog.d("\(sources[index].displayName) hasn't answered '\(target.title)' in "
+                        + "\(Int(Self.turnPatience)) s; asking the next source alongside it")
+                    _ = askNext(&group)
+                case .answer(let index, let stream, let failed):
+                    running.remove(index)
+                    let source = sources[index]
+                    if let stream {
+                        let unasked = sources.count - next
+                        SourcesLog.d("\(source.displayName) had '\(target.title)'"
+                            + (running.isEmpty ? "" : "; stopped the \(running.count) still looking")
+                            + (unasked > 0 ? "; the \(unasked) after it weren't asked" : ""))
+                        group.cancelAll()
+                        return (source, stream)
+                    }
+                    if !failed { hadNothing.insert(Self.sameAddOnKey(source)) }
+                    if !askNext(&group), running.isEmpty {
+                        SourcesLog.d("no source left to ask for '\(target.title)'")
+                        return nil
+                    }
+                }
+            }
+            return nil
         }
-        return nil
     }
 
     /// Searches `source` for `target` and streams it if an answer really is that recording.

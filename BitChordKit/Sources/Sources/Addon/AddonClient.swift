@@ -306,14 +306,22 @@ final class AddonClient: @unchecked Sendable {
         return full.hasPrefix(baseUrl) ? String(full.dropFirst(baseUrl.count)) : ""
     }
 
-    /// One GET, with the addon's own back-pressure honoured. A 429 is waited out rather than
-    /// surfaced (every caller reads a failure as "doesn't have the track", which is wrong for a
-    /// busy addon); `Retry-After` is believed, otherwise the wait doubles, both capped.
+    /// Until when this addon asked to be left alone (its last 429), or nil once that has passed.
+    var restingUntil: Date? {
+        let until = quietLock.withLock { quietUntil }
+        return until > Date() ? until : nil
+    }
+
+    /// One GET, with the addon's own back-pressure honoured. A 429 is not waited out and asked
+    /// again: a song is waiting, and asking again only keeps the limit going. The addon rests for
+    /// as long as its `Retry-After` says (at least ``restAfterRateLimit``, at most
+    /// ``restAfterRateLimitCap``); every call in that time fails at once, without a request, so the
+    /// resolver moves on to the next source (a backup copy has its own client and its own rest).
     private func body(_ url: URL) async throws -> Data {
-        var attempt = 0
         while true {
-            let wait = quietLock.withLock { quietUntil.timeIntervalSinceNow }
-            if wait > 0 { try await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000)) }
+            if let until = restingUntil {
+                throw AddonError.unavailable("resting after a rate limit until \(Self.clock(until))")
+            }
 
             var request = URLRequest(url: url)
             request.setValue("application/json", forHTTPHeaderField: "Accept")
@@ -335,12 +343,14 @@ final class AddonClient: @unchecked Sendable {
             // something it will never be given. The Sources screen renders the two differently.
             case 500...:
                 throw AddonError.unavailable("HTTP \(status)")
-            case 429 where attempt < Self.maxRetries:
-                let header = (response as? HTTPURLResponse)?.value(forHTTPHeaderField: "Retry-After")
-                let delay = Self.retryAfter(header, attempt: attempt)
-                quietLock.withLock { quietUntil = Date().addingTimeInterval(delay) }
-                attempt += 1
             case 429:
+                let header = (response as? HTTPURLResponse)?.value(forHTTPHeaderField: "Retry-After")
+                let stated = header.flatMap { Double($0.trimmingCharacters(in: .whitespaces)) }
+                let rest = min(max(stated ?? 0, Self.restAfterRateLimit), Self.restAfterRateLimitCap)
+                let until = Date().addingTimeInterval(rest)
+                quietLock.withLock { quietUntil = until }
+                SourcesLog.w("addon \(endpoint(of: url)) said too many requests (Retry-After: \(header ?? "none")); "
+                    + "resting it until \(Self.clock(until)), so songs don't wait on it")
                 throw AddonError.unavailable("This addon is rate limiting BitChord")
             default:
                 let failure = Self.httpError(status: status, response: response as? HTTPURLResponse)
@@ -429,7 +439,9 @@ final class AddonClient: @unchecked Sendable {
     /// Short, because a stream URL's expiry is not ours to set; covers the two candidates one match
     /// tries in turn and the second look moments later.
     static let streamTTL: TimeInterval = 5 * 60
-    private static let maxRetries = 2
+    /// How long an addon that answered 429 is left alone, unless its Retry-After asks for longer.
+    static let restAfterRateLimit: TimeInterval = 3 * 60
+    static let restAfterRateLimitCap: TimeInterval = 15 * 60
     private static let backoffBase: TimeInterval = 0.5
     private static let backoffCap: TimeInterval = 8
     /// A ceiling on the whole call: a server dribbling a byte at a time never trips an idle timeout.
@@ -495,5 +507,14 @@ func withDeadline<T: Sendable>(_ seconds: TimeInterval, _ operation: @escaping @
         defer { group.cancelAll() }
         guard let first = try await group.next() else { throw URLError(.timedOut) }
         return first
+    }
+}
+
+extension AddonClient {
+    /// A time of day for log lines ("22:47"), in the phone's own time zone.
+    static func clock(_ date: Date) -> String {
+        let formatter = DateFormatter()
+        formatter.dateFormat = "HH:mm"
+        return formatter.string(from: date)
     }
 }

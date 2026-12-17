@@ -173,8 +173,6 @@ extension AppSettings {
         case localMusicMediaLibraryEnabled = "local_music_media_library_enabled"
         case pureYouTubeRecommendations = "pure_youtube_recommendations"
         case swipeSongsToQueue = "swipe_songs_to_queue"
-        /// Read by name by the audio session (Playback), which can't see this enum: keep the two in step.
-        case longFormAudio = "long_form_audio"
         case recommendationsCountry = "recommendations_country"
         case recommendationsLanguage = "recommendations_language"
 

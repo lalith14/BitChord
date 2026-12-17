@@ -931,12 +931,7 @@ final class AppModel {
             } ?? "root"
             let nowPlayingSet = MPNowPlayingInfoCenter.default().nowPlayingInfo != nil
             let outputs = AVAudioSession.sharedInstance().currentRoute.outputs.prefix(4).map(\.portType.rawValue)
-            let session = AVAudioSession.sharedInstance()
-            let audioMode = session.routeSharingPolicy == .longFormAudio ? "long-form" : "standard(\(session.routeSharingPolicy.rawValue))"
-            TrackLog.i("Activation", "bundle=\(Bundle.main.bundleIdentifier ?? "?") top=\(top) np=\(nowPlayingSet) route=\(outputs) audio=\(audioMode) longFormSetting=\(player.settings.longFormAudio)")
-            // A Lock Screen / Dynamic Island / Control Center tap on the system's player opens the app
-            // with no link, so it shows as an Activation line with no "Opened by link" next to it. Our
-            // own Live Activity and widgets add an "Opened by link: bitchord://player" line.
+            TrackLog.i("Activation", "bundle=\(Bundle.main.bundleIdentifier ?? "?") top=\(top) np=\(nowPlayingSet) route=\(outputs)")
 
             // Note: opening the player here on every foreground is intentionally NOT done.
             // Widgets and the Dynamic Island already send bitchord://player via widgetURL,
@@ -975,8 +970,6 @@ final class AppModel {
 
     /// A URL opened into the app (`onOpenURL`, a Universal Link, the Share Extension).
     func open(_ url: URL) {
-        // Scheme and host only (no ids): e.g. bitchord://player from the Live Activity or a widget.
-        TrackLog.i("Activation", "Opened by link: \(url.scheme ?? "?")://\(url.host ?? "")")
         guard let link = DeepLink.parse(url) else { return }
         handle(link)
     }
