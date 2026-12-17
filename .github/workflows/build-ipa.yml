@@ -8,6 +8,12 @@ name: Build IPA
 
 on:
   workflow_dispatch:
+    inputs:
+      mac:
+        description: "Mac type. xcode-27 is the usual one; macos-26 (GitHub's standard, fully released Mac type, Xcode 26.6) is the backup when no xcode-27 Mac turns up."
+        type: choice
+        options: [xcode-27, macos-26]
+        default: xcode-27
   # On every push to a working branch, so each change has an IPA to try on a phone. A push run is
   # named after its commit, so the Actions list says what each build holds (a pull-request run
   # was named after the pull request, the same title every time).
@@ -24,8 +30,9 @@ concurrency:
 jobs:
   ipa:
     name: Build sideload IPA
-    # The same Mac type the Nuvio project builds on, which does get Macs.
-    runs-on: xcode-27
+    # xcode-27 (the same Mac type the Nuvio project builds on) unless a manual run picks macos-26,
+    # the standard Mac type with far more Macs, for when xcode-27 Macs keep not turning up.
+    runs-on: ${{ inputs.mac || 'xcode-27' }}
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -41,6 +48,7 @@ jobs:
 
       - name: Show tools
         run: |
+          echo "Mac type: ${{ inputs.mac || 'xcode-27' }} (image $ImageOS $ImageVersion)"
           xcodebuild -version
           sysctl -n hw.ncpu
 
