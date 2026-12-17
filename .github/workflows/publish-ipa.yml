@@ -1,4 +1,6 @@
 name: Publish IPA for Feather
+# Named after the build it publishes, so each run in the Actions list says what it released.
+run-name: "Publish: ${{ github.event.workflow_run.display_title || format('build run {0}', inputs.run_id) }}"
 
 # Publishes the IPA of a successful "Build IPA" run as a GitHub Release, with what changed, and adds
 # it to the Feather/AltStore source on the "feather-source" branch:
