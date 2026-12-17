@@ -1,0 +1,239 @@
+name: Publish IPA for Feather
+
+# Publishes the IPA of a successful "Build IPA" run as a GitHub Release, with what changed, and adds
+# it to the Feather/AltStore source on the "feather-source" branch:
+#   https://raw.githubusercontent.com/<owner>/<repo>/feather-source/source.json
+# Add that address as a source in Feather once; each publish then shows up there.
+#
+# Run it from the Actions tab: "Publish IPA for Feather" > "Run workflow", with the ID of a
+# successful "Build IPA" run (the number at the end of the run's address).
+# It runs on a Linux machine, so it never waits for a Mac.
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: ID of a successful "Build IPA" run
+        required: true
+        type: string
+
+permissions:
+  contents: write
+  actions: read
+
+concurrency:
+  group: publish-ipa
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    name: Publish IPA
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      RUN_ID: ${{ inputs.run_id }}
+      SOURCE_BRANCH: feather-source
+      BUNDLE: com.music.bitchord
+    steps:
+      - name: Find the build's IPA
+        id: run
+        run: |
+          if [[ ! "${RUN_ID}" =~ ^[0-9]+$ ]]; then
+            echo "::error::The run ID must be a number."
+            exit 1
+          fi
+          run_json="$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${RUN_ID}")"
+          if [[ "$(jq -r .name <<<"${run_json}")" != "Build IPA" || "$(jq -r .conclusion <<<"${run_json}")" != "success" ]]; then
+            echo "::error::Run ${RUN_ID} is not a successful Build IPA run."
+            exit 1
+          fi
+          artifact="$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${RUN_ID}/artifacts" \
+            --jq '[.artifacts[] | select(.expired | not) | .name | select(startswith("BitChord-"))][0] // empty')"
+          if [[ -z "${artifact}" ]]; then
+            echo "::error::Run ${RUN_ID} has no IPA left to download (GitHub keeps them 30 days)."
+            exit 1
+          fi
+          echo "artifact=${artifact}" >> "${GITHUB_OUTPUT}"
+          echo "sha=$(jq -r .head_sha <<<"${run_json}")" >> "${GITHUB_OUTPUT}"
+
+      - name: Check out the built commit
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ steps.run.outputs.sha }}
+          path: src
+          fetch-depth: 0
+
+      - name: Download the IPA and read its version
+        id: ipa
+        env:
+          ARTIFACT: ${{ steps.run.outputs.artifact }}
+          SHA: ${{ steps.run.outputs.sha }}
+        run: |
+          gh run download "${RUN_ID}" --repo "${GITHUB_REPOSITORY}" -n "${ARTIFACT}" -D artifact
+          ipa="$(find artifact -name '*.ipa' -print -quit)"
+          [[ -n "${ipa}" ]] || { echo "::error::No IPA in ${ARTIFACT}"; exit 1; }
+          python3 - "${ipa}" > ipa-info.env <<'PY'
+          import plistlib, re, sys, zipfile
+          with zipfile.ZipFile(sys.argv[1]) as z:
+              name = next(n for n in z.namelist() if re.fullmatch(r"Payload/[^/]+\.app/Info\.plist", n))
+              info = plistlib.loads(z.read(name))
+          for key, value in (("version", info["CFBundleShortVersionString"]),
+                             ("build", info["CFBundleVersion"]),
+                             ("bundle", info["CFBundleIdentifier"]),
+                             ("min_os", info.get("MinimumOSVersion", "17.0"))):
+              if not re.fullmatch(r"[A-Za-z0-9._-]+", value):
+                  raise SystemExit(f"unexpected {key}: {value!r}")
+              print(f"{key}={value}")
+          PY
+          . ./ipa-info.env
+          if [[ "${bundle}" != "${BUNDLE}" ]]; then
+            echo "::error::Unexpected bundle ID ${bundle}"
+            exit 1
+          fi
+          cat ipa-info.env >> "${GITHUB_OUTPUT}"
+          mkdir -p out
+          final="out/BitChord-${version}-${build}-${SHA:0:7}.ipa"
+          mv "${ipa}" "${final}"
+          echo "file=${final}" >> "${GITHUB_OUTPUT}"
+          echo "tag=lalith-${version}-${build}-${SHA:0:7}" >> "${GITHUB_OUTPUT}"
+
+      - name: Write release notes
+        env:
+          VERSION: ${{ steps.ipa.outputs.version }}
+          BUILD: ${{ steps.ipa.outputs.build }}
+          SHA: ${{ steps.run.outputs.sha }}
+        run: |
+          # What changed since the last published build: the "Release-note:" lines of the commits.
+          # The first time, everything since this fork's main branch.
+          prev="$(gh api "repos/${GITHUB_REPOSITORY}/releases?per_page=10" \
+            --jq '[.[] | select(.prerelease | not)][0].body // ""' | grep -oE 'built-from: [0-9a-f]{40}' | head -n 1 | cut -d' ' -f2 || true)"
+          if [[ -z "${prev}" ]] || ! git -C src cat-file -e "${prev}^{commit}" 2>/dev/null; then
+            prev="$(git -C src merge-base origin/main HEAD 2>/dev/null || true)"
+          fi
+          range="${prev:+${prev}..}HEAD"
+          [[ -n "${prev}" ]] || range="HEAD~30..HEAD"
+          echo "Collecting notes from ${range}"
+          git -C src log --no-merges --reverse \
+            --format='%(trailers:key=Release-note,valueonly,separator=%x0A)' "${range}" \
+            | sed '/^[[:space:]]*$/d' > notes.txt || true
+          python3 - <<'PY'
+          import os
+          version, build, sha = os.environ["VERSION"], os.environ["BUILD"], os.environ["SHA"]
+          notes = list(dict.fromkeys(l.strip() for l in open("notes.txt", encoding="utf-8") if l.strip()))
+          if not notes:
+              notes = ["Rebuilt with no visible changes"]
+          parts = ["What's new in this build:", *[f"• {line}" for line in notes], "",
+                   f"Version {version} ({build}), the same number as the original BitChord {version}, "
+                   "so Feather won't show it as an update over that one: install it from this source "
+                   "to get these changes.", "",
+                   "Install: in Feather, sign it with the same certificate as your installed BitChord "
+                   "and install it over the existing app (don't delete the old one, or your downloads "
+                   "and settings go with it)."]
+          text = "\n".join(parts) + "\n"
+          open("release-notes.md", "w", encoding="utf-8").write(text)
+          open("release-body.md", "w", encoding="utf-8").write(text + f"\n<!-- built-from: {sha} -->\n")
+          print(text)
+          PY
+
+      - name: Publish GitHub release
+        env:
+          TAG: ${{ steps.ipa.outputs.tag }}
+          FILE: ${{ steps.ipa.outputs.file }}
+          SHA: ${{ steps.run.outputs.sha }}
+          VERSION: ${{ steps.ipa.outputs.version }}
+          BUILD: ${{ steps.ipa.outputs.build }}
+        run: |
+          if gh release view "${TAG}" --repo "${GITHUB_REPOSITORY}" >/dev/null 2>&1; then
+            gh release upload "${TAG}" "${FILE}" --repo "${GITHUB_REPOSITORY}" --clobber
+            gh release edit "${TAG}" --repo "${GITHUB_REPOSITORY}" --notes-file release-body.md --latest
+          else
+            gh release create "${TAG}" "${FILE}" --repo "${GITHUB_REPOSITORY}" \
+              --target "${SHA}" \
+              --title "BitChord ${VERSION} (${BUILD}) · ${SHA:0:7}" \
+              --notes-file release-body.md \
+              --latest
+          fi
+
+      - name: Update the Feather source
+        env:
+          TAG: ${{ steps.ipa.outputs.tag }}
+          FILE: ${{ steps.ipa.outputs.file }}
+          VERSION: ${{ steps.ipa.outputs.version }}
+          BUILD: ${{ steps.ipa.outputs.build }}
+          MIN_OS: ${{ steps.ipa.outputs.min_os }}
+        run: |
+          release_json="$(gh api "repos/${GITHUB_REPOSITORY}/releases/tags/${TAG}")"
+          asset="$(basename "${FILE}")"
+          export URL="$(jq -r --arg n "${asset}" '.assets[] | select(.name == $n) | .browser_download_url' <<<"${release_json}")"
+          export DATE="$(jq -r --arg n "${asset}" '(.assets[] | select(.name == $n) | .updated_at) // .published_at' <<<"${release_json}")"
+          [[ -n "${URL}" && "${URL}" != "null" ]] || { echo "::error::The release has no ${asset}"; exit 1; }
+
+          remote="https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          if git ls-remote --exit-code --heads "${remote}" "${SOURCE_BRANCH}" >/dev/null; then
+            git clone --depth 1 --branch "${SOURCE_BRANCH}" "${remote}" source
+          else
+            git init -b "${SOURCE_BRANCH}" source
+            git -C source remote add origin "${remote}"
+          fi
+
+          python3 - <<'PY'
+          import hashlib, json, os
+          repo = os.environ["GITHUB_REPOSITORY"]
+          owner = repo.split("/")[0]
+          raw = f"https://raw.githubusercontent.com/{repo}"
+          path = "source/source.json"
+          ipa = os.environ["FILE"]
+          if os.path.exists(path):
+              data = json.load(open(path, encoding="utf-8"))
+          else:
+              # First publish: start from the original app list, as this fork's own source.
+              data = json.load(open("src/docs/apps.json", encoding="utf-8"))
+              data["name"] = f"BitChord ({owner} build)"
+              data["subtitle"] = f"BitChord with {owner}'s fixes, for iPhone and iPad"
+              data["identifier"] = f"com.music.bitchord.{owner.lower()}.source"
+              data["website"] = f"https://github.com/{repo}"
+              data["iconURL"] = f"{raw}/main/docs/assets/bitchord-icon-192.png"
+              data["news"] = []
+              data["apps"] = [a for a in data["apps"] if a.get("bundleIdentifier") == os.environ["BUNDLE"]][:1]
+              data["apps"][0]["iconURL"] = data["iconURL"]
+              data["apps"][0]["developerName"] = f"Karthik (K007-K), fixes by {owner}"
+              data["apps"][0]["versions"] = []
+          data["sourceURL"] = f"{raw}/{os.environ['SOURCE_BRANCH']}/source.json"
+          app = data["apps"][0]
+          notes = open("release-notes.md", encoding="utf-8").read().strip()
+          entry = {
+              "version": os.environ["VERSION"],
+              "buildVersion": os.environ["BUILD"],
+              "date": os.environ["DATE"],
+              "localizedDescription": notes,
+              "downloadURL": os.environ["URL"],
+              "size": os.path.getsize(ipa),
+              "sha256": hashlib.sha256(open(ipa, "rb").read()).hexdigest(),
+              "minOSVersion": os.environ["MIN_OS"],
+          }
+          # A rebuild replaces the entry for the same download; the newest comes first; ten are kept.
+          app["versions"] = [entry] + [v for v in app.get("versions", []) if v.get("downloadURL") != entry["downloadURL"]]
+          app["versions"] = app["versions"][:10]
+          app.update({"version": entry["version"], "versionDate": entry["date"], "versionDescription": notes,
+                      "downloadURL": entry["downloadURL"], "size": entry["size"], "sha256": entry["sha256"],
+                      "minOSVersion": entry["minOSVersion"]})
+          json.dump(data, open(path, "w", encoding="utf-8"), ensure_ascii=False, indent=2)
+          open(path, "a", encoding="utf-8").write("\n")
+          PY
+
+          cd source
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add source.json
+          if git diff --cached --quiet; then
+            echo "Feather source already current."
+            exit 0
+          fi
+          git commit -m "Publish ${TAG}"
+          git push origin "HEAD:${SOURCE_BRANCH}"
+          {
+            echo "## Published ${TAG}"
+            echo
+            echo "- Release: https://github.com/${GITHUB_REPOSITORY}/releases/tag/${TAG}"
+            echo "- Feather source: https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/${SOURCE_BRANCH}/source.json"
+          } >> "${GITHUB_STEP_SUMMARY}"
