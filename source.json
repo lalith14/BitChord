@@ -15,13 +15,23 @@
       "localizedDescription": "Listen on iPhone and iPad with synced lyrics, offline downloads and Listen Together rooms. Import local tracks from Files or connect to your SMB and WebDAV music libraries.",
       "iconURL": "https://raw.githubusercontent.com/lalith14/BitChord/main/docs/assets/bitchord-icon-192.png",
       "version": "1.4.0",
-      "versionDate": "2026-12-17T03:21:34Z",
-      "versionDescription": "What's new in this build:\n• The Lock Screen and Dynamic Island player now show the song's cover even when your signer blocks the shared folder (it may look slightly soft on the Lock Screen).\n• The small Dynamic Island shows a ring that empties as the song plays, in the cover's colour.\n• New \"Color\" player look: one solid colour from the cover behind the player and lyrics, shuffle and repeat beside the play controls, and the audio details line always shown (tap it for the full details). Switch back in Settings, Player theme.\n• Build number is now 21, so Feather can tell this build is newer.\n\nVersion 1.4.0 (21), the same number as the original BitChord 1.4.0, so Feather won't show it as an update over that one: install it from this source to get these changes.\n\nInstall: in Feather, sign it with the same certificate as your installed BitChord and install it over the existing app (don't delete the old one, or your downloads and settings go with it).",
-      "downloadURL": "https://github.com/lalith14/BitChord/releases/download/lalith-1.4.0-21-dc69283/BitChord-1.4.0-21-dc69283.ipa",
-      "size": 53363209,
-      "sha256": "bdf60e73067b1ef6e1981cef1b6594d39353e0973cb868772a24e9d421428da0",
+      "versionDate": "2026-12-17T03:51:00Z",
+      "versionDescription": "What's new in this build:\n• The audio details line now sits still just under the cover instead of on it.\n• The Color player looks closer to Apple Music: plain heart, lighter \"•••\", no lyric line above the bar, no phone name under the headphones.\n• The debug log now says why each song changed (you, the song ending, the song stopping early, a headphone/car button, or the song not playing), to find the cause of the skips.\n\nVersion 1.4.0 (22), the same number as the original BitChord 1.4.0, so Feather won't show it as an update over that one: install it from this source to get these changes.\n\nInstall: in Feather, sign it with the same certificate as your installed BitChord and install it over the existing app (don't delete the old one, or your downloads and settings go with it).",
+      "downloadURL": "https://github.com/lalith14/BitChord/releases/download/lalith-1.4.0-22-8303930/BitChord-1.4.0-22-8303930.ipa",
+      "size": 53385931,
+      "sha256": "88ea5abf85a077894f70f8ef0c7ad80686ce9e369d90fcb2af6e07d6ca24d9fe",
       "minOSVersion": "17.0",
       "versions": [
+        {
+          "version": "1.4.0",
+          "buildVersion": "22",
+          "date": "2026-12-17T03:51:00Z",
+          "localizedDescription": "What's new in this build:\n• The audio details line now sits still just under the cover instead of on it.\n• The Color player looks closer to Apple Music: plain heart, lighter \"•••\", no lyric line above the bar, no phone name under the headphones.\n• The debug log now says why each song changed (you, the song ending, the song stopping early, a headphone/car button, or the song not playing), to find the cause of the skips.\n\nVersion 1.4.0 (22), the same number as the original BitChord 1.4.0, so Feather won't show it as an update over that one: install it from this source to get these changes.\n\nInstall: in Feather, sign it with the same certificate as your installed BitChord and install it over the existing app (don't delete the old one, or your downloads and settings go with it).",
+          "downloadURL": "https://github.com/lalith14/BitChord/releases/download/lalith-1.4.0-22-8303930/BitChord-1.4.0-22-8303930.ipa",
+          "size": 53385931,
+          "sha256": "88ea5abf85a077894f70f8ef0c7ad80686ce9e369d90fcb2af6e07d6ca24d9fe",
+          "minOSVersion": "17.0"
+        },
         {
           "version": "1.4.0",
           "buildVersion": "21",
