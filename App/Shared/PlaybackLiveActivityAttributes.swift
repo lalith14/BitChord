@@ -28,6 +28,11 @@ struct PlaybackLiveActivityAttributes: ActivityAttributes {
         var isExplicit: Bool? = nil
         /// The measured quality worth a tag ("Hi-Res Lossless", "Lossless", "Dolby Atmos"), nil otherwise.
         var qualityLabel: String? = nil
+        /// A small JPEG of the cover (at most 72 pixels a side), carried in the update itself for when
+        /// the shared App Group folder can't be used (a signer that strips the App Group): the Live
+        /// Activity reads ``artworkFileName`` from that folder, and with no folder it had no picture.
+        /// Sized by the app to keep the whole update under ActivityKit's 4 KB limit.
+        var thumbnail: Data? = nil
 
         /// Projects into ``NowPlayingSnapshot`` so Live Activity views reuse ``WidgetFace`` and ``WidgetArt``.
         func asSnapshot(artworkURL: String? = nil) -> NowPlayingSnapshot {

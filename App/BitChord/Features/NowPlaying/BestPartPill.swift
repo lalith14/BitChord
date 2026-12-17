@@ -14,21 +14,28 @@ struct ArtworkFootOverlay: View {
     @Environment(PlayerController.self) private var player
     @Environment(AppSettings.self) private var settings
 
+    /// The Color theme always shows the stats line, as the owner asked: the quality is part of the
+    /// look there, not a debug extra.
+    private var showsStats: Bool {
+        settings.showNerdStats || settings.playerTheme == .coverColor
+    }
+
     var body: some View {
-        if visible && (settings.showBestPart || settings.showNerdStats) {
+        if visible && (settings.showBestPart || showsStats) {
             VStack(spacing: 4) {
                 if settings.showBestPart {
                     BestPartPill(song: song, model: model)
-                        .padding(.bottom, settings.showNerdStats ? 0 : 12)
+                        .padding(.bottom, showsStats ? 0 : 12)
                 }
-                if settings.showNerdStats {
+                if showsStats {
                     PlayerNerdStatsOverlay(
                         statsLine: PlayerNerdStatsText.line(PlayerQuality.snapshot(player: player)),
                         automixLine: PlayerNerdStatsText.automixLine(
                             smartFadeEnabled: settings.smartFadeEnabled,
                             inParty: model.party.inParty,
                             song: song
-                        )
+                        ),
+                        onTap: { model.sheet = .pipeline }
                     )
                 }
             }

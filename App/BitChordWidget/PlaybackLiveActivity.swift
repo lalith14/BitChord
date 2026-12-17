@@ -4,6 +4,7 @@
 import ActivityKit
 import AppIntents
 import SwiftUI
+import UIKit
 import WidgetKit
 
 /// The Live Activity.
@@ -20,7 +21,7 @@ struct PlaybackLiveActivity: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: PlaybackLiveActivityAttributes.self) { context in
             let state = context.state
-            let art = WidgetArt.loadCompact(for: state.asSnapshot())
+            let art = liveArt(for: state)
             let palette = LivePalette(art: art)
             PlaybackLockScreenLiveActivityView(state: state, art: art, palette: palette)
                 .widgetURL(SharedConstants.openPlayerURL)
@@ -30,7 +31,7 @@ struct PlaybackLiveActivity: Widget {
             let state = context.state
             let snapshot = state.asSnapshot()
             let face = WidgetFace(snapshot, at: state.updatedAt)
-            let art = WidgetArt.loadCompact(for: snapshot)
+            let art = liveArt(for: state)
             let palette = LivePalette(art: art)
             let subtitle = liveSubtitle(for: face)
 
@@ -79,6 +80,15 @@ struct PlaybackLiveActivity: Widget {
             .keylineTint(palette.accent.opacity(0.5))
         }
     }
+}
+
+/// The cover: the file in the shared App Group folder when the app could save it there, otherwise
+/// the small copy carried in the update (``PlaybackLiveActivityAttributes/ContentState/thumbnail``).
+@available(iOS 17.0, *)
+private func liveArt(for state: PlaybackLiveActivityAttributes.ContentState) -> WidgetArt? {
+    if let art = WidgetArt.loadCompact(for: state.asSnapshot()) { return art }
+    guard let data = state.thumbnail, let image = UIImage(data: data) else { return nil }
+    return WidgetArt.makeCompact(from: image, maxPixels: 96)
 }
 
 // MARK: - Colours
@@ -210,8 +220,12 @@ private struct LiveQualityTag: View {
     }
 }
 
-/// The small island's right side: the time left, ticking on the phone's clock while it plays;
-/// otherwise what the player is doing.
+/// The small island's right side: a ring that empties as the song plays, in the cover's colour,
+/// as Spotify and Apple Music show it. While audio plays it is Apple's self-running ring
+/// (`ProgressView(timerInterval:)` drawn circular), which iOS moves on the phone's clock between
+/// the app's updates; paused, it is drawn by hand at where the song stopped. The straight
+/// self-running bar crashed in this app's Home Screen widgets (`LockProgressTrack`); the ring is
+/// a different style, and the Live Activity is not drawn by those widgets' renderer.
 @available(iOS 17.0, *)
 private struct LiveActivityCompactStatus: View {
     let face: WidgetFace
@@ -220,14 +234,14 @@ private struct LiveActivityCompactStatus: View {
     var body: some View {
         Group {
             if let interval = face.timerInterval {
-                Text(timerInterval: interval, countsDown: true)
-                    .font(.system(size: 13, weight: .semibold, design: .rounded))
-                    .monospacedDigit()
-                    .foregroundStyle(tint)
-                    .multilineTextAlignment(.trailing)
-                    // A timer reserves its widest reading, so it gets a fixed width rather than
-                    // stretching the island.
-                    .frame(width: timeWidth(face, fontSize: 13), alignment: .trailing)
+                ProgressView(timerInterval: interval, countsDown: true) {
+                    EmptyView()
+                } currentValueLabel: {
+                    EmptyView()
+                }
+                .progressViewStyle(.circular)
+                .tint(tint)
+                .frame(width: 20, height: 20)
             } else {
                 switch face.statusKind {
                 case .loading:
@@ -239,14 +253,33 @@ private struct LiveActivityCompactStatus: View {
                         .font(.system(size: 12, weight: .semibold))
                         .foregroundStyle(.orange)
                 default:
-                    Image(systemName: face.isPlaying ? "waveform" : "pause.fill")
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(face.isPlaying ? tint : .white.opacity(0.68))
+                    LiveActivityStillRing(left: 1 - min(max(face.progress, 0), 1), tint: tint)
                 }
             }
         }
         .frame(minWidth: 22, minHeight: 22)
         .accessibilityLabel(face.toggleLabel)
+    }
+}
+
+/// The ring while nothing plays: what was left of the song when it stopped, with a pause mark.
+private struct LiveActivityStillRing: View {
+    let left: Double
+    let tint: Color
+
+    var body: some View {
+        ZStack {
+            Circle()
+                .stroke(tint.opacity(0.25), lineWidth: 3)
+            Circle()
+                .trim(from: 0, to: left)
+                .stroke(tint, style: StrokeStyle(lineWidth: 3, lineCap: .round))
+                .rotationEffect(.degrees(-90))
+            Image(systemName: "pause.fill")
+                .font(.system(size: 7, weight: .bold))
+                .foregroundStyle(tint)
+        }
+        .frame(width: 18, height: 18)
     }
 }
 

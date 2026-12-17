@@ -131,10 +131,11 @@ struct NowPlayingScreen: View {
                 await model.legacyPalette.load(url)
             case .default:
                 await model.mesh.load(url, trackID: player.currentSong?.videoId, artPixels: ArtworkSize.player)
-            case .simple:
+            case .simple, .coverColor:
                 break
             }
             await model.tint.load(url, artPixels: ArtworkSize.player)
+            logBackground(url: url)
         }
         .task(id: canvasKey) {
             await model.canvas.load(
@@ -272,6 +273,32 @@ struct NowPlayingScreen: View {
         guard let song = player.currentSong else { return "" }
         return "\(song.id)|\(song.videoId)"
     }
+
+    /// One line per song and theme: which background the player drew, and for the Color theme
+    /// the colour it picked from the cover, so a log shows what was on screen.
+    private func logBackground(url: URL?) {
+        guard let song = player.currentSong else { return }
+        let theme = settings.playerTheme
+        let detail: String
+        switch theme {
+        case .coverColor:
+            guard let color = PlayerCoverColor.background(for: model.tint.currentSeed(for: url)) else {
+                detail = "Color, but the cover's colours couldn't be read: the default dark shows"
+                break
+            }
+            detail = "Color \(PlayerCoverColor.hex(color)) from the cover"
+        case .default: detail = "Default (cover's colours under the artwork)"
+        case .legacy: detail = "Legacy Mesh"
+        case .simple: detail = "Simple (blurred cover)"
+        }
+        let key = "\(song.videoId)|\(theme.rawValue)"
+        guard Self.loggedBackground != key else { return }
+        Self.loggedBackground = key
+        TrackLog.d("Player", "player background: \(detail) for '\(song.title)'", about: song.videoId)
+    }
+
+    /// The last song and theme ``logBackground(url:)`` wrote, across player openings.
+    @MainActor private static var loggedBackground: String?
 
     private var meshKey: String {
         "\(player.currentSong?.videoId ?? "")|\(player.currentSong?.thumbnailUrl ?? "")|\(settings.playerTheme.rawValue)"
@@ -528,14 +555,20 @@ private struct PortraitPlayer: View {
                     )
                 case .simple:
                     EmptyView()
+                case .coverColor:
+                    PlayerCoverColorBackdrop(
+                        color: PlayerCoverColor.background(for: model.tint.currentSeed(for: url)),
+                        reduceMotion: reduceAnimation
+                    )
                 }
             }
             // Wide portrait windows keep the same blur behind the centered sleeve, lyrics and queue.
+            // The Color theme is one colour on every pane, as in Apple Music: no blur behind it.
             PlayerArtworkBlurBackdrop(url: url, palettes: app.palettes)
-                .opacity(main && fillsWindow && settings.playerTheme != .simple ? 0 : 1)
+                .opacity(coverColorFills || (main && fillsWindow && settings.playerTheme != .simple) ? 0 : 1)
                 .animation(.easeInOut(duration: 0.36), value: main)
 
-            if !main, model.panes.lyricsOpen, let canvas = model.canvas.canvas, !settings.reduceDynamicBlur {
+            if !main, model.panes.lyricsOpen, !coverColorFills, let canvas = model.canvas.canvas, !settings.reduceDynamicBlur {
                 PlayerCanvasBlurBackdrop(
                     canvas: canvas.lyricsBackdropCanvas,
                     // The listener's intent, not whether audio is moving this instant: that flips
@@ -568,6 +601,9 @@ private struct PortraitPlayer: View {
     }
 
     private var reduceAnimation: Bool { reduceMotion || settings.reduceAnimation }
+
+    /// The Color theme fills the whole window with the cover's colour, panes included.
+    private var coverColorFills: Bool { fillsWindow && settings.playerTheme == .coverColor }
 
     // MARK: Main block
 

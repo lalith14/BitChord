@@ -123,6 +123,9 @@ public enum PlayerTheme: String, Codable, CaseIterable, Sendable {
     case `default` = "DEFAULT"
     case legacy = "LEGACY"
     case simple = "SIMPLE"
+    /// One solid colour from the cover behind the player, the lyrics and the queue, as Apple
+    /// Music (and Spotify with Vitrine) shows it.
+    case coverColor = "COVER_COLOR"
 }
 
 public enum ThemeMode: String, Codable, Hashable, Sendable, CaseIterable, Identifiable {

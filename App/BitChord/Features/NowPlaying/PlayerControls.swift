@@ -334,15 +334,27 @@ struct PlayerShimmerText: View {
 
 // MARK: - Transport
 
+/// Shuffle and repeat either side of the transport, as Apple Music lays them out: the Color player
+/// theme's. The other themes keep them in the capsule under the queue.
+struct PlayerTransportFlanks {
+    var shuffleEnabled: Bool
+    var repeatMode: RepeatMode
+    var onToggleShuffle: () -> Void
+    var onCycleRepeat: () -> Void
+}
+
 /// Previous, play/pause, next. `compact` is the landscape player on a phone.
 struct PlayerTransportRow: View {
     @Environment(\.playerControlScale) private var controlScale
+    @State private var shuffleTaps = PlayerTapThrottle(window: PlayerTapThrottle.shuffle)
     var isPlaying: Bool
     /// While the stream resolves and buffers, the play glyph would be a lie.
     var isLoading: Bool
     var previousEnabled: Bool
     var nextEnabled: Bool
     var compact = false
+    /// Shuffle and repeat on the outside ends, or nil for the three buttons alone.
+    var flanks: PlayerTransportFlanks? = nil
     var onPrevious: () -> Void
     var onPlayPause: () -> Void
     var onNext: () -> Void
@@ -352,6 +364,15 @@ struct PlayerTransportRow: View {
         let play: CGFloat = compact ? 40 : 50 * controlScale
         let touch: CGFloat = compact ? 64 : 84 * controlScale
         HStack {
+            if let flanks {
+                flankButton(symbol: AppSymbol.shuffle, on: flanks.shuffleEnabled,
+                            label: flanks.shuffleEnabled ? L10n.shuffleOn : L10n.shuffleOff,
+                            identifier: "nowPlaying.transportShuffle") {
+                    guard shuffleTaps.allow() else { return }
+                    Haptics.shared.play(flanks.shuffleEnabled ? .toggleOff : .toggleOn)
+                    flanks.onToggleShuffle()
+                }
+            }
             Spacer(minLength: 0)
             Button {
                 Haptics.shared.play(.skipPrevious)
@@ -394,12 +415,48 @@ struct PlayerTransportRow: View {
             .accessibilityLabel(L10n.widgetNext)
             .accessibilityIdentifier("nowPlaying.next")
             Spacer(minLength: 0)
+            if let flanks {
+                flankButton(symbol: flanks.repeatMode == .one ? AppSymbol.repeatOne : AppSymbol.repeatAll,
+                            on: flanks.repeatMode != .off, label: PlayerRepeatText.label(flanks.repeatMode),
+                            identifier: "nowPlaying.transportRepeat") {
+                    // Three states, so the buzz tracks the edges of the cycle.
+                    switch flanks.repeatMode {
+                    case .off: Haptics.shared.play(.toggleOn)
+                    case .one: Haptics.shared.play(.toggleOff)
+                    case .all: Haptics.shared.play(.select)
+                    }
+                    flanks.onCycleRepeat()
+                }
+            }
         }
         .buttonStyle(PlayerGlyphButtonStyle())
         .foregroundStyle(.white)
         .artworkInk()
         .animation(.easeOut(duration: 0.2), value: previousEnabled)
         .animation(.easeOut(duration: 0.2), value: nextEnabled)
+    }
+}
+
+extension PlayerTransportRow {
+    /// Shuffle or repeat at an end of the row: dimmed when off, lit on a soft rounded square when
+    /// on, as Apple Music marks them.
+    fileprivate func flankButton(symbol: String, on: Bool, label: String, identifier: String,
+                                 action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: 19 * controlScale, weight: .semibold))
+                .foregroundStyle(.white.opacity(on ? 1 : 0.6))
+                .frame(width: 34 * controlScale, height: 30 * controlScale)
+                .background {
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .fill(.white.opacity(on ? 0.2 : 0))
+                }
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+        }
+        .accessibilityLabel(label)
+        .accessibilityIdentifier(identifier)
+        .animation(.easeOut(duration: 0.2), value: on)
     }
 }
 

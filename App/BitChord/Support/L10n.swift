@@ -1354,6 +1354,10 @@ enum L10n {
     static var playerThemeSimple: String { tr("player_theme_simple") }
     /// Use a soft blur of the cover behind the player.
     static var playerThemeSimpleSubtitle: String { tr("player_theme_simple_subtitle") }
+    /// Color
+    static var playerThemeCoverColor: String { tr("player_theme_cover_color") }
+    /// One solid color from the cover behind the player, with shuffle and repeat beside the controls.
+    static var playerThemeCoverColorSubtitle: String { tr("player_theme_cover_color_subtitle") }
     /// Playing from %1$s
     static func playingFrom(_ a1: String) -> String { String(format: tr("playing_from"), locale: LanguageBundle.locale, a1) }
     /// Playing %1$s Radio

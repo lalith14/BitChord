@@ -5,6 +5,7 @@ import ActivityKit
 #endif
 import BitChordCore
 import Foundation
+import UIKit
 
 /// Coordinates Dynamic Island & Lock Screen Live Activities with ``WidgetSnapshotObserver``.
 @MainActor
@@ -19,6 +20,13 @@ final class LiveActivityController {
     /// The last cover status logged ("<song>|sent|<size>" or "<song>|none|<reason>"), so the log
     /// gets a line when it changes rather than on every update.
     private var lastCoverReport: String?
+    /// Small copies of the playing song's cover, largest first, for the update to carry when the
+    /// shared folder can't (see ``PlaybackLiveActivityAttributes/ContentState/thumbnail``).
+    private var thumbnails: (url: String, copies: [Data])?
+    private var thumbnailURLInFlight: String?
+    private var thumbnailTask: Task<Void, Never>?
+    /// The latest sync's arguments, to send again once the small cover is made.
+    private var lastSync: (snapshot: NowPlayingSnapshot, hasVerifiedArtwork: Bool)?
     private var dismissedVideoId: String?
 
     private enum Desired: Equatable {
@@ -41,35 +49,98 @@ final class LiveActivityController {
         #endif
     }
 
-    /// Logs whether this update carries the cover, and if not why, once per change: the Live
-    /// Activity reads the cover from the shared App Group folder, so a missing picture is either a
-    /// cover the app hasn't saved there yet or a folder it can't reach (a signer that blocks it).
-    private func reportCover(of snapshot: NowPlayingSnapshot, sending file: String?) {
+    /// ActivityKit drops an update whose data passes 4 KB; the update's JSON is held under this,
+    /// leaving room for however ActivityKit encodes it on its side.
+    static let updateBudgetBytes = 3_300
+
+    /// What the update carries for the cover, for the log.
+    private enum CoverPlan {
+        case file(String)
+        case copy(pixels: Int, bytes: Int, updateBytes: Int)
+        case tooBig(updateBytes: Int)
+        case making
+        case missing(String)
+    }
+
+    /// Logs how this update carries the cover, and if not why, once per change: the file in the
+    /// shared App Group folder when the app could save it there, otherwise a small copy inside the
+    /// update itself (a signer that strips the App Group leaves no folder).
+    private func reportCover(of snapshot: NowPlayingSnapshot, _ plan: CoverPlan) {
+        let group = SharedConstants.appGroup
+        let folder = NowPlayingSnapshot.containerURL == nil
+            ? "the shared folder \(group) can't be opened (a signer may have blocked it)"
+            : "the cover isn't saved in the shared folder \(group) yet"
         let report: String
         let line: String
-        let group = SharedConstants.appGroup
-        if let file {
+        switch plan {
+        case .file(let file):
             let url = NowPlayingSnapshot.containerURL?.appending(path: file)
             let bytes = url.flatMap { try? $0.resourceValues(forKeys: [.fileSizeKey]).fileSize } ?? 0
-            report = "\(snapshot.videoId)|sent|\(bytes)"
+            report = "\(snapshot.videoId)|file|\(bytes)"
             line = bytes > 0
                 ? "cover sent with the update: \(file), \(bytes / 1_024) KB in the shared folder \(group)"
                 : "cover named in the update (\(file)) but the file isn't in the shared folder \(group)"
-        } else {
-            let reason: String
-            if snapshot.artworkURL == nil {
-                reason = "the song has no cover address"
-            } else if NowPlayingSnapshot.containerURL == nil {
-                reason = "the shared folder \(group) can't be opened (a signer may have blocked it)"
-            } else {
-                reason = "the cover isn't saved to the shared folder \(group) yet"
-            }
+        case .copy(let pixels, let bytes, let updateBytes):
+            report = "\(snapshot.videoId)|copy|\(pixels)"
+            line = "cover sent inside the update: \(pixels)×\(pixels) px, \(bytes) bytes; whole update "
+                + "\(updateBytes) bytes (kept under \(Self.updateBudgetBytes), Apple's limit is 4 KB). Why not the "
+                + "shared folder: \(folder)"
+        case .tooBig(let updateBytes):
+            report = "\(snapshot.videoId)|toobig"
+            line = "cover left out: even the smallest copy made the update \(updateBytes) bytes, over "
+                + "\(Self.updateBudgetBytes); sent without a picture rather than risk Apple dropping it"
+        case .making:
+            report = "\(snapshot.videoId)|making"
+            line = "no cover in the update yet: making the small copy (\(folder))"
+        case .missing(let reason):
             report = "\(snapshot.videoId)|none|\(reason)"
             line = "no cover in the update: \(reason)"
         }
         guard report != lastCoverReport else { return }
         lastCoverReport = report
         TrackLog.d("LiveActivity", line, about: snapshot.videoId)
+    }
+
+    /// Starts making the small copies of `raw`'s cover, then sends the latest update again with one.
+    private func makeThumbnails(for raw: String) {
+        guard thumbnailURLInFlight != raw else { return }
+        thumbnailURLInFlight = raw
+        thumbnailTask?.cancel()
+        thumbnailTask = Task { @MainActor [weak self] in
+            let copies = await Self.thumbnailCopies(of: raw)
+            guard let self, !Task.isCancelled, self.thumbnailURLInFlight == raw else { return }
+            self.thumbnailURLInFlight = nil
+            self.thumbnails = (raw, copies)
+            if copies.isEmpty {
+                TrackLog.w("LiveActivity", "couldn't make the small cover: it didn't download",
+                           about: self.lastSync?.snapshot.videoId)
+            }
+            if let last = self.lastSync, last.snapshot.artworkURL == raw {
+                self.sync(snapshot: last.snapshot, hasVerifiedArtwork: last.hasVerifiedArtwork, artworkJustSaved: false)
+            }
+        }
+    }
+
+    /// Square JPEGs of the cover, largest first: the update takes the largest that fits the budget.
+    private nonisolated static func thumbnailCopies(of raw: String) async -> [Data] {
+        guard let url = URL(string: raw), let image = await ArtworkImageCache.shared.image(for: url) else { return [] }
+        let ladder: [(side: Int, quality: CGFloat)] = [(72, 0.5), (64, 0.5), (56, 0.45), (48, 0.4), (40, 0.35)]
+        return ladder.compactMap { square(image, side: $0.side)?.jpegData(compressionQuality: $0.quality) }
+    }
+
+    private nonisolated static func square(_ image: UIImage, side: Int) -> UIImage? {
+        let width = image.size.width, height = image.size.height
+        guard width > 0, height > 0 else { return nil }
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        format.opaque = true
+        let edge = CGFloat(side)
+        let scale = max(edge / width, edge / height)
+        let drawn = CGSize(width: width * scale, height: height * scale)
+        return UIGraphicsImageRenderer(size: CGSize(width: edge, height: edge), format: format).image { _ in
+            image.draw(in: CGRect(x: (edge - drawn.width) / 2, y: (edge - drawn.height) / 2,
+                                  width: drawn.width, height: drawn.height))
+        }
     }
 
     /// Synchronizes the Live Activity with the latest widget snapshot (or ends it if nil/disabled).
@@ -91,8 +162,8 @@ final class LiveActivityController {
             return
         }
 
+        lastSync = (snapshot, hasVerifiedArtwork)
         let verifiedArtwork: String? = hasVerifiedArtwork ? snapshot.artworkFileName : nil
-        reportCover(of: snapshot, sending: verifiedArtwork)
         if artworkJustSaved || (verifiedArtwork != nil && snapshot.artworkURL != lastArtworkURL) {
             artworkRevision &+= 1
             lastArtworkURL = snapshot.artworkURL
@@ -100,7 +171,7 @@ final class LiveActivityController {
             lastArtworkURL = nil
         }
 
-        let candidate = PlaybackLiveActivityAttributes.ContentState(
+        var candidate = PlaybackLiveActivityAttributes.ContentState(
             videoId: snapshot.videoId,
             title: snapshot.title,
             artist: snapshot.artist,
@@ -120,6 +191,37 @@ final class LiveActivityController {
             isExplicit: snapshot.isExplicit,
             qualityLabel: snapshot.qualityLabel
         )
+
+        // The cover: the shared folder's file, or failing that the largest small copy that keeps the
+        // update under budget.
+        if let verifiedArtwork {
+            reportCover(of: snapshot, .file(verifiedArtwork))
+        } else if let raw = snapshot.artworkURL {
+            if let thumbnails, thumbnails.url == raw {
+                if thumbnails.copies.isEmpty {
+                    reportCover(of: snapshot, .missing("the small cover couldn't be made"))
+                } else {
+                    var smallest = 0
+                    for copy in thumbnails.copies {
+                        candidate.thumbnail = copy
+                        let bytes = (try? JSONEncoder().encode(candidate).count) ?? .max
+                        smallest = bytes
+                        if bytes <= Self.updateBudgetBytes {
+                            let side = UIImage(data: copy).map { Int($0.size.width) } ?? 0
+                            reportCover(of: snapshot, .copy(pixels: side, bytes: copy.count, updateBytes: bytes))
+                            break
+                        }
+                        candidate.thumbnail = nil
+                    }
+                    if candidate.thumbnail == nil { reportCover(of: snapshot, .tooBig(updateBytes: smallest)) }
+                }
+            } else {
+                reportCover(of: snapshot, .making)
+                makeThumbnails(for: raw)
+            }
+        } else {
+            reportCover(of: snapshot, .missing("the song has no cover address"))
+        }
 
         if let previous = lastPushedState, !shouldPush(next: candidate, over: previous), alreadyActive {
             return
@@ -174,7 +276,8 @@ final class LiveActivityController {
             || next.playbackStatus != previous.playbackStatus
             || next.statusMessage != previous.statusMessage
             || next.isExplicit != previous.isExplicit
-            || next.qualityLabel != previous.qualityLabel {
+            || next.qualityLabel != previous.qualityLabel
+            || next.thumbnail != previous.thumbnail {
             return true
         }
         let elapsed = previous.isPlaying ? max(0, next.updatedAt.timeIntervalSince(previous.updatedAt)) : 0
@@ -280,7 +383,9 @@ final class LiveActivityController {
         let clock = face.timerInterval != nil ? "clock runs on the phone" : "clock stopped (\(state.playbackStatus ?? "unknown"))"
         TrackLog.d("LiveActivity", (starting ? "started: " : "update: ")
             + "'\(state.title)' at \(face.elapsedText) of \(face.durationText), \(clock)"
-            + (state.qualityLabel.map { ", \($0)" } ?? ""), about: state.videoId)
+            + (state.qualityLabel.map { ", \($0)" } ?? "")
+            + (face.timerInterval != nil ? "; island ring running, \(face.remainingText) left"
+                : "; island ring still at \(face.remainingText) left"), about: state.videoId)
     }
 
     @available(iOS 17.0, *)

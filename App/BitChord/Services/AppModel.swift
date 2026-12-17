@@ -540,9 +540,27 @@ final class AppModel {
 
     /// Everything that can wait until the first frame: restoring the signed-in session and last
     /// session's queue, the cache following its size setting, playback observers.
+    /// Once per install, moves a player still on the Default theme to the new Color theme (one
+    /// colour from the cover, as Apple Music shows it); a theme picked by hand stays. Settings,
+    /// Player theme switches back.
+    private func introduceCoverColorTheme() {
+        let flag = "bitchord.coverColorThemeIntroduced"
+        let defaults = UserDefaults.standard
+        guard !defaults.bool(forKey: flag) else { return }
+        defaults.set(true, forKey: flag)
+        guard settings.playerTheme == .default else {
+            TrackLog.i("Player", "Color player theme not switched on: the player theme was set to "
+                + "\(settings.playerTheme.rawValue) by hand")
+            return
+        }
+        settings.playerTheme = .coverColor
+        TrackLog.i("Player", "player theme switched to Color (one colour from the cover); Settings, Player theme switches back")
+    }
+
     func start() {
         guard !started else { return }
         started = true
+        introduceCoverColorTheme()
         spotifyAccount.refreshIfNeeded()
         Self.atmosSetting.value = settings.dolbyAtmos
         trackers.append(ChangeTracker.track({ [settings] in settings.dolbyAtmos }) { on in Self.atmosSetting.value = on })

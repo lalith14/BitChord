@@ -335,6 +335,7 @@ struct PlayerTransport: View {
     var compact = false
 
     @Environment(PlayerController.self) private var player
+    @Environment(AppSettings.self) private var settings
     @State private var canRestartCurrent = false
 
     var body: some View {
@@ -345,6 +346,12 @@ struct PlayerTransport: View {
             previousEnabled: !locked && (player.hasPrevious || canRestartCurrent),
             nextEnabled: PlayerTransportState.nextEnabled(controlsLocked: locked, hasNext: player.hasNext),
             compact: compact,
+            flanks: compact || settings.playerTheme != .coverColor ? nil : PlayerTransportFlanks(
+                shuffleEnabled: player.shuffleEnabled,
+                repeatMode: player.repeatMode,
+                onToggleShuffle: { player.toggleShuffle() },
+                onCycleRepeat: { player.cycleRepeatMode() }
+            ),
             onPrevious: { player.previous() },
             onPlayPause: { player.togglePlayPause() },
             onNext: { player.next() }

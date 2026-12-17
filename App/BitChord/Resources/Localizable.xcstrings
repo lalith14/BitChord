@@ -68588,6 +68588,28 @@
         }
       }
     },
+    "player_theme_cover_color": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Color"
+          }
+        }
+      }
+    },
+    "player_theme_cover_color_subtitle": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "One solid color from the cover behind the player, with shuffle and repeat beside the controls."
+          }
+        }
+      }
+    },
     "playing_from": {
       "extractionState": "manual",
       "localizations": {

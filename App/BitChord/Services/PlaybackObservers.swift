@@ -535,6 +535,9 @@ final class WidgetSnapshotObserver: PlaybackEventObserver {
     private let reloadsWidgets: Bool
     private var lastArtworkURL: String?
     private var savedArtworkURL: String?
+    /// The last "cover not saved" reason logged, per song: the save is tried on every snapshot,
+    /// which put the same line in the log dozens of times a song.
+    private var lastCoverWarning: String?
     private(set) var lastWritten: NowPlayingSnapshot?
     private var queueShapeTracker: ChangeTracker?
     private var pipelineStatusTracker: ChangeTracker?
@@ -738,9 +741,11 @@ final class WidgetSnapshotObserver: PlaybackEventObserver {
         let videoId = lastWritten?.videoId
         guard let raw, let url = URL(string: raw), let container = NowPlayingSnapshot.containerURL else {
             savedArtworkURL = nil
-            if raw != nil, NowPlayingSnapshot.containerURL == nil {
-                TrackLog.w("Widgets", "cover not saved for the Live Activity and widgets: the shared folder "
-                    + "\(SharedConstants.appGroup) can't be opened (a signer may have blocked it)", about: videoId)
+            if raw != nil, NowPlayingSnapshot.containerURL == nil, lastCoverWarning != "\(videoId ?? "")|folder" {
+                lastCoverWarning = "\(videoId ?? "")|folder"
+                TrackLog.w("Widgets", "cover not saved for the Home Screen widgets: the shared folder "
+                    + "\(SharedConstants.appGroup) can't be opened (a signer may have blocked it); the Live "
+                    + "Activity gets a small copy inside its update instead", about: videoId)
             }
             return
         }

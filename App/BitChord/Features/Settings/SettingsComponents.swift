@@ -14,6 +14,7 @@ extension PlayerTheme {
         case .default: L10n.playerThemeDefault
         case .legacy: L10n.playerThemeLegacy
         case .simple: L10n.playerThemeSimple
+        case .coverColor: L10n.playerThemeCoverColor
         }
     }
 
@@ -22,6 +23,7 @@ extension PlayerTheme {
         case .default: L10n.playerThemeDefaultSubtitle
         case .legacy: L10n.playerThemeLegacySubtitle
         case .simple: L10n.playerThemeSimpleSubtitle
+        case .coverColor: L10n.playerThemeCoverColorSubtitle
         }
     }
 }

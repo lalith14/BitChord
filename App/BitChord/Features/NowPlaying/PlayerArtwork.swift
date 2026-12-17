@@ -265,8 +265,20 @@ struct PlayerHeroBanner: View {
 struct PlayerNerdStatsOverlay: View {
     let statsLine: String?
     let automixLine: String?
+    /// Opens the full stats (the audio pipeline sheet); nil leaves the line to the artwork's taps.
+    var onTap: (() -> Void)? = nil
 
     var body: some View {
+        if let onTap, statsLine != nil {
+            Button(action: onTap) { lines }
+                .buttonStyle(.plain)
+                .accessibilityHint("Shows the full audio details")
+        } else {
+            lines.allowsHitTesting(false)
+        }
+    }
+
+    private var lines: some View {
         VStack(spacing: 1) {
             if let statsLine {
                 Text(statsLine)
@@ -284,6 +296,6 @@ struct PlayerNerdStatsOverlay: View {
         .shadow(color: .black.opacity(0.65), radius: 3, y: 1)
         .padding(.horizontal, 10)
         .padding(.vertical, 8)
-        .allowsHitTesting(false)
+        .contentShape(Rectangle())
     }
 }
