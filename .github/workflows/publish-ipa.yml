@@ -158,7 +158,7 @@ jobs:
           range="${prev:+${prev}..}HEAD"
           [[ -n "${prev}" ]] || range="HEAD~30..HEAD"
           echo "Collecting notes from ${range}"
-          git -C src log --no-merges --reverse \
+          git -C src log --first-parent --reverse \
             --format='%(trailers:key=Release-note,valueonly,separator=%x0A)' "${range}" \
             | sed '/^[[:space:]]*$/d' > notes.txt || true
           python3 - <<'PY'
