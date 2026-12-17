@@ -124,7 +124,10 @@ final class LiveActivityController {
     /// Square JPEGs of the cover, largest first: the update takes the largest that fits the budget.
     private nonisolated static func thumbnailCopies(of raw: String) async -> [Data] {
         guard let url = URL(string: raw), let image = await ArtworkImageCache.shared.image(for: url) else { return [] }
-        let ladder: [(side: Int, quality: CGFloat)] = [(72, 0.5), (64, 0.5), (56, 0.45), (48, 0.4), (40, 0.35)]
+        // Larger rungs first for the bigger, iOS-sized cover (62 points): the update takes the
+        // largest that still fits Apple's limit, and the log line says which ("cover … px").
+        let ladder: [(side: Int, quality: CGFloat)] = [(120, 0.4), (104, 0.42), (88, 0.45), (72, 0.5), (64, 0.5),
+                                                        (56, 0.45), (48, 0.4), (40, 0.35)]
         return ladder.compactMap { square(image, side: $0.side)?.jpegData(compressionQuality: $0.quality) }
     }
 
@@ -363,6 +366,9 @@ final class LiveActivityController {
         )
         currentActivity = activity
         lastPushedState = state
+        TrackLog.i("LiveActivity", "Live Activity started with iOS's player layout (build 29): 62-point cover, "
+            + "17-point song and artist, wave mark, 6-point bar, big buttons; Lock Screen card on grey glass",
+                   about: state.videoId)
     }
 
     /// One line per change a listener would notice (a new song, play or pause, loading, a seek, the

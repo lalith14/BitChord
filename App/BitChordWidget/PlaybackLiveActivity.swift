@@ -25,7 +25,9 @@ struct PlaybackLiveActivity: Widget {
             let palette = LivePalette(art: art)
             PlaybackLockScreenLiveActivityView(state: state, art: art, palette: palette)
                 .widgetURL(SharedConstants.openPlayerURL)
-                .activityBackgroundTint(palette.card)
+                // iOS's own player card on the Lock Screen: grey glass over the wallpaper, not a
+                // solid colour. A see-through tint lets iOS's blur show through.
+                .activityBackgroundTint(Color(white: 0.16).opacity(0.55))
                 .activitySystemActionForegroundColor(.white)
         } dynamicIsland: { context in
             let state = context.state
@@ -36,18 +38,18 @@ struct PlaybackLiveActivity: Widget {
             let subtitle = liveSubtitle(for: face)
 
             return DynamicIsland {
+                // iOS's own opened player, measured from screenshots: a 62-point cover, song and
+                // artist both at 17, the sound-wave mark top right, a thick bar and big buttons.
                 DynamicIslandExpandedRegion(.leading) {
-                    LiveActivityArtworkView(art: art, revision: state.artworkRevision, size: 44, corner: 10)
-                        .padding(.leading, 2)
+                    LiveActivityArtworkView(art: art, revision: state.artworkRevision, size: 62, corner: 12)
+                        .padding(.leading, 4)
+                        .padding(.top, 4)
                 }
 
                 DynamicIslandExpandedRegion(.trailing) {
-                    Group {
-                        if let tag = state.qualityLabel {
-                            LiveQualityTag(label: shortQuality(tag), tint: palette.accent, filled: true)
-                        }
-                    }
-                    .padding(.trailing, 2)
+                    LiveActivityWaveMark(quality: state.qualityLabel.map(shortQuality), tint: palette.accent)
+                        .padding(.trailing, 4)
+                        .padding(.top, 6)
                 }
 
                 DynamicIslandExpandedRegion(.center) {
@@ -55,17 +57,20 @@ struct PlaybackLiveActivity: Widget {
                         face: face,
                         subtitle: subtitle,
                         alignment: .leading,
-                        titleSize: 15,
-                        subtitleOpacity: 0.66
+                        titleSize: 17,
+                        subtitleOpacity: 0.6,
+                        subtitleSize: 17
                     )
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .frame(maxWidth: .infinity, minHeight: 62, alignment: .leading)
+                    .padding(.top, 4)
                 }
 
-                // Kept short: the opened island stops at about 160 points and cuts off what is below.
+                // Kept within about 160 points: the opened island cuts off what is below that.
                 DynamicIslandExpandedRegion(.bottom) {
-                    VStack(spacing: 4) {
-                        LiveActivityProgressRow(face: face, tint: palette.accent, track: .white.opacity(0.2), secondary: .white.opacity(0.62))
-                        LiveActivityTransportRow(face: face, likeTint: palette.accent)
+                    VStack(spacing: 6) {
+                        LiveActivityProgressRow(face: face, tint: palette.accent, track: .white.opacity(0.22),
+                                                secondary: .white.opacity(0.62), fontSize: 13, barHeight: 6)
+                        LiveActivityTransportRow(face: face, likeTint: palette.accent, large: true)
                     }
                     .padding(.horizontal, 4)
                 }
@@ -88,7 +93,7 @@ struct PlaybackLiveActivity: Widget {
 private func liveArt(for state: PlaybackLiveActivityAttributes.ContentState) -> WidgetArt? {
     if let art = WidgetArt.loadCompact(for: state.asSnapshot()) { return art }
     guard let data = state.thumbnail, let image = UIImage(data: data) else { return nil }
-    return WidgetArt.makeCompact(from: image, maxPixels: 96)
+    return WidgetArt.makeCompact(from: image, maxPixels: 192)
 }
 
 // MARK: - Colours
@@ -129,30 +134,33 @@ private struct PlaybackLockScreenLiveActivityView: View {
     var body: some View {
         let face = WidgetFace(state.asSnapshot(), at: state.updatedAt)
 
-        VStack(spacing: 8) {
-            HStack(spacing: 12) {
-                LiveActivityArtworkView(art: art, revision: state.artworkRevision, size: 46, corner: 10)
+        // The same layout as the opened island, on iOS's grey glass.
+        VStack(spacing: 10) {
+            HStack(alignment: .center, spacing: 14) {
+                LiveActivityArtworkView(art: art, revision: state.artworkRevision, size: 62, corner: 12)
 
                 LiveActivityTrackLabels(
                     face: face,
                     subtitle: liveSubtitle(for: face),
                     alignment: .leading,
-                    titleSize: 15,
-                    subtitleOpacity: 0.72
+                    titleSize: 17,
+                    subtitleOpacity: 0.62,
+                    subtitleSize: 17
                 )
                 .frame(maxWidth: .infinity, alignment: .leading)
 
-                if let tag = state.qualityLabel {
-                    LiveQualityTag(label: shortQuality(tag), tint: palette.accent, filled: true)
-                }
+                LiveActivityWaveMark(quality: state.qualityLabel.map(shortQuality), tint: palette.accent)
+                    .frame(maxHeight: .infinity, alignment: .top)
             }
+            .fixedSize(horizontal: false, vertical: true)
 
-            LiveActivityProgressRow(face: face, tint: palette.accent, track: .white.opacity(0.22), secondary: .white.opacity(0.72))
+            LiveActivityProgressRow(face: face, tint: palette.accent, track: .white.opacity(0.22),
+                                    secondary: .white.opacity(0.72), fontSize: 13, barHeight: 6)
 
-            LiveActivityTransportRow(face: face, likeTint: palette.accent)
+            LiveActivityTransportRow(face: face, likeTint: palette.accent, large: true)
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 12)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 14)
     }
 }
 
@@ -294,6 +302,8 @@ private struct LiveActivityProgressRow: View {
     let tint: Color
     let track: Color
     let secondary: Color
+    var fontSize: CGFloat = 11
+    var barHeight: CGFloat = 5
 
     var body: some View {
         HStack(spacing: 8) {
@@ -305,9 +315,9 @@ private struct LiveActivityProgressRow: View {
                 }
             }
             .multilineTextAlignment(.leading)
-            .frame(width: timeWidth(face, fontSize: 11), alignment: .leading)
+            .frame(width: timeWidth(face, fontSize: fontSize), alignment: .leading)
 
-            LiveActivityProgressBar(progress: face.progress, tint: tint, track: track, height: 5)
+            LiveActivityProgressBar(progress: face.progress, tint: tint, track: track, height: barHeight)
 
             Group {
                 if let interval = face.timerInterval {
@@ -317,9 +327,9 @@ private struct LiveActivityProgressRow: View {
                 }
             }
             .multilineTextAlignment(.trailing)
-            .frame(width: timeWidth(face, fontSize: 11) + 6, alignment: .trailing)
+            .frame(width: timeWidth(face, fontSize: fontSize) + 6, alignment: .trailing)
         }
-        .font(.system(size: 11, weight: .medium, design: .rounded))
+        .font(.system(size: fontSize, weight: .medium, design: .rounded))
         .monospacedDigit()
         .foregroundStyle(secondary)
         .lineLimit(1)
@@ -389,14 +399,21 @@ private struct LiveActivityFillLayout: Layout {
 private struct LiveActivityTransportRow: View {
     let face: WidgetFace
     let likeTint: Color
+    /// iOS's own player sizes (the opened island and the Lock Screen card): bigger icons, taller row.
+    var large = false
+
+    private var rowHeight: CGFloat { large ? 44 : 36 }
+    private var skipSize: CGFloat { large ? 26 : 19 }
+    private var playSize: CGFloat { large ? 34 : 26 }
+    private var sideSize: CGFloat { large ? 19 : 16 }
 
     var body: some View {
         HStack(spacing: 0) {
             Button(intent: ToggleLikeIntent()) {
                 Image(systemName: face.likeSymbol)
-                    .font(.system(size: 16, weight: .semibold))
+                    .font(.system(size: sideSize, weight: .semibold))
                     .foregroundStyle(face.isLiked ? likeTint : .white.opacity(0.75))
-                    .frame(width: 44, height: 36)
+                    .frame(width: 44, height: rowHeight)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -406,9 +423,9 @@ private struct LiveActivityTransportRow: View {
 
             Button(intent: PreviousTrackIntent()) {
                 Image(systemName: "backward.fill")
-                    .font(.system(size: 19, weight: .semibold))
+                    .font(.system(size: skipSize, weight: .semibold))
                     .foregroundStyle(.white)
-                    .frame(width: 44, height: 36)
+                    .frame(width: 44, height: rowHeight)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -420,9 +437,9 @@ private struct LiveActivityTransportRow: View {
 
             Button(intent: TogglePlaybackIntent()) {
                 Image(systemName: face.toggleSymbol)
-                    .font(.system(size: 26, weight: .bold))
+                    .font(.system(size: playSize, weight: .bold))
                     .foregroundStyle(.white)
-                    .frame(width: 48, height: 36)
+                    .frame(width: 48, height: rowHeight)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -432,9 +449,9 @@ private struct LiveActivityTransportRow: View {
 
             Button(intent: NextTrackIntent()) {
                 Image(systemName: "forward.fill")
-                    .font(.system(size: 19, weight: .semibold))
+                    .font(.system(size: skipSize, weight: .semibold))
                     .foregroundStyle(.white)
-                    .frame(width: 44, height: 36)
+                    .frame(width: 44, height: rowHeight)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -445,9 +462,9 @@ private struct LiveActivityTransportRow: View {
             Spacer(minLength: 0)
 
             Image(systemName: outputSymbol(for: face.outputLabel))
-                .font(.system(size: 15, weight: .semibold))
+                .font(.system(size: sideSize - 1, weight: .semibold))
                 .foregroundStyle(.white.opacity(0.75))
-                .frame(width: 44, height: 36)
+                .frame(width: 44, height: rowHeight)
                 .accessibilityLabel(face.outputLabel)
         }
         .frame(maxWidth: .infinity)
@@ -460,6 +477,7 @@ private struct LiveActivityTrackLabels: View {
     let alignment: HorizontalAlignment
     let titleSize: CGFloat
     let subtitleOpacity: Double
+    var subtitleSize: CGFloat = 13
 
     var body: some View {
         VStack(alignment: alignment, spacing: 2) {
@@ -478,7 +496,7 @@ private struct LiveActivityTrackLabels: View {
             }
             if let subtitle {
                 Text(subtitle)
-                    .font(.system(size: 13))
+                    .font(.system(size: subtitleSize))
                     .foregroundStyle(face.statusKind == .failed ? Color.orange : .white.opacity(subtitleOpacity))
                     .lineLimit(1)
             }
@@ -500,6 +518,30 @@ private func liveSubtitle(for face: WidgetFace) -> String? {
     }
 }
 
+/// iOS's sound-wave mark at the top right of its player, in the cover's colour, with the stream's
+/// quality ("Hi-Res", "Lossless") small beneath it. Still: a Live Activity can't animate on its own.
+@available(iOS 17.0, *)
+private struct LiveActivityWaveMark: View {
+    let quality: String?
+    let tint: Color
+
+    var body: some View {
+        VStack(alignment: .trailing, spacing: 3) {
+            Image(systemName: "waveform")
+                .font(.system(size: 20, weight: .semibold))
+                .foregroundStyle(tint)
+                .accessibilityHidden(true)
+            if let quality {
+                Text(quality)
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(tint.opacity(0.85))
+                    .lineLimit(1)
+                    .fixedSize()
+            }
+        }
+    }
+}
+
 /// The island's tag, short: "Hi-Res", "Lossless", "Atmos".
 private func shortQuality(_ label: String) -> String {
     switch label {
@@ -515,7 +557,8 @@ private func outputSymbol(for outputName: String) -> String {
     if lower.contains("airplay") { return "airplayaudio" }
     if lower.contains("usb") || lower.contains("dac") || lower.contains("hdmi") { return "cable.connector" }
     if lower.contains("headphone") || lower.contains("car") || lower.contains("bluetooth") { return "headphones" }
-    if lower.contains("speaker") { return "speaker.wave.2.fill" }
+    // The phone's own speaker: iOS's player shows its AirPlay mark there.
+    if lower.contains("speaker") || lower.contains("iphone") { return "airplayaudio" }
     return "hifispeaker.fill"
 }
 #endif
