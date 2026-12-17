@@ -1,7 +1,14 @@
-# Backup builder for the sideload IPA, for when GitHub's Macs don't turn up. Same script as the
-# GitHub "Build IPA" workflow (scripts/make-ipa.sh). Manual only: in Codemagic, "Start new build",
-# pick the branch and the "BitChord IPA" workflow. The IPA appears under the build's Artifacts.
-# Runs on the free personal plan's Mac mini M2 (500 free macOS minutes a month).
+# Builds the sideload IPA on Codemagic (free personal plan: Mac mini M2, 500 macOS minutes a month),
+# because GitHub's Macs are often short. Same script as the GitHub "Build IPA" workflow.
+#
+# Starts by itself on every push to the working branch (or by hand: "Start new build", branch, the
+# "BitChord IPA" workflow). The IPA is always under the build's Artifacts.
+#
+# Publishing to the Feather source: once a GitHub token is saved in Codemagic (Environment variables,
+# group "github", name GITHUB_TOKEN, Secure; never in this repository) and the group is listed under
+# environment below, the last step hands the IPA to GitHub as a temporary "codemagic-…" pre-release
+# and starts "Publish IPA for Feather", which makes the real release, updates source.json and
+# deletes the temporary one. Without the token that step says so and stops; the build still passes.
 workflows:
   bitchord-ipa:
     name: BitChord IPA
@@ -9,6 +16,14 @@ workflows:
     max_build_duration: 60
     environment:
       xcode: latest
+    triggering:
+      events:
+        - push
+      branch_patterns:
+        - pattern: 'fix/playback-stutter-ipa-build'
+          include: true
+          source: true
+      cancel_previous_builds: true
     cache:
       cache_paths:
         - .derived-release/SourcePackages
@@ -24,5 +39,7 @@ workflows:
           export DEVELOPER_DIR="$(xcode-select -p)"
           JOBS=$(sysctl -n hw.ncpu) scripts/make-ipa.sh
           ls -l build/*.ipa
+      - name: Hand the IPA to GitHub for the Feather source
+        script: scripts/codemagic-handoff.sh
     artifacts:
       - build/*.ipa
