@@ -1,11 +1,15 @@
 name: Publish IPA for Feather
 # Named after the build it publishes, so each run in the Actions list says what it released.
-run-name: "Publish: ${{ github.event.workflow_run.display_title || format('build run {0}', inputs.run_id) }}"
+run-name: "Publish: ${{ github.event.workflow_run.display_title || (inputs.staging_tag && format('Codemagic {0}', inputs.staging_tag)) || format('build run {0}', inputs.run_id) }}"
 
 # Publishes the IPA of a successful "Build IPA" run as a GitHub Release, with what changed, and adds
 # it to the Feather/AltStore source on the "feather-source" branch:
 #   https://raw.githubusercontent.com/<owner>/<repo>/feather-source/source.json
 # Add that address as a source in Feather once; each publish then shows up there.
+#
+# Codemagic builds (codemagic.yaml, scripts/codemagic-handoff.sh) arrive as a temporary pre-release
+# "codemagic-<sha7>-<build>" holding the IPA; Codemagic starts this workflow with staging_tag set to
+# it, and the temporary release is deleted once the real one is published.
 #
 # It runs by itself after every successful "Build IPA" run of this repository. It can also be run
 # from the Actions tab: "Publish IPA for Feather" > "Run workflow", with the ID of a successful
@@ -20,8 +24,12 @@ on:
   workflow_dispatch:
     inputs:
       run_id:
-        description: ID of a successful "Build IPA" run
-        required: true
+        description: ID of a successful "Build IPA" run (leave empty for a Codemagic build)
+        required: false
+        type: string
+      staging_tag:
+        description: Temporary codemagic-<sha7>-<build> release holding a Codemagic IPA (Codemagic fills this in)
+        required: false
         type: string
 
 permissions:
@@ -45,12 +53,28 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       RUN_ID: ${{ inputs.run_id || github.event.workflow_run.id }}
+      STAGING_TAG: ${{ inputs.staging_tag }}
       SOURCE_BRANCH: feather-source
       BUNDLE: com.music.bitchord
     steps:
       - name: Find the build's IPA
         id: run
         run: |
+          if [[ -n "${STAGING_TAG}" ]]; then
+            if [[ ! "${STAGING_TAG}" =~ ^codemagic-[0-9a-f]{7}-[0-9]+$ ]]; then
+              echo "::error::Unexpected staging tag ${STAGING_TAG}."
+              exit 1
+            fi
+            if [[ "$(gh api "repos/${GITHUB_REPOSITORY}/releases/tags/${STAGING_TAG}" --jq .prerelease)" != "true" ]]; then
+              echo "::error::${STAGING_TAG} is not a temporary (pre-release) Codemagic release."
+              exit 1
+            fi
+            sha="$(gh api "repos/${GITHUB_REPOSITORY}/commits/${STAGING_TAG}" --jq .sha)"
+            echo "Publishing the Codemagic build in ${STAGING_TAG} (commit ${sha:0:7})"
+            echo "artifact=" >> "${GITHUB_OUTPUT}"
+            echo "sha=${sha}" >> "${GITHUB_OUTPUT}"
+            exit 0
+          fi
           if [[ ! "${RUN_ID}" =~ ^[0-9]+$ ]]; then
             echo "::error::The run ID must be a number."
             exit 1
@@ -82,7 +106,11 @@ jobs:
           ARTIFACT: ${{ steps.run.outputs.artifact }}
           SHA: ${{ steps.run.outputs.sha }}
         run: |
-          gh run download "${RUN_ID}" --repo "${GITHUB_REPOSITORY}" -n "${ARTIFACT}" -D artifact
+          if [[ -n "${STAGING_TAG}" ]]; then
+            gh release download "${STAGING_TAG}" --repo "${GITHUB_REPOSITORY}" -p '*.ipa' -D artifact
+          else
+            gh run download "${RUN_ID}" --repo "${GITHUB_REPOSITORY}" -n "${ARTIFACT}" -D artifact
+          fi
           ipa="$(find artifact -name '*.ipa' -print -quit)"
           [[ -n "${ipa}" ]] || { echo "::error::No IPA in ${ARTIFACT}"; exit 1; }
           python3 - "${ipa}" > ipa-info.env <<'PY'
@@ -250,3 +278,9 @@ jobs:
             echo "- Release: https://github.com/${GITHUB_REPOSITORY}/releases/tag/${TAG}"
             echo "- Feather source: https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/${SOURCE_BRANCH}/source.json"
           } >> "${GITHUB_STEP_SUMMARY}"
+
+      - name: Delete the temporary Codemagic release
+        if: ${{ success() && inputs.staging_tag != '' }}
+        run: |
+          gh release delete "${STAGING_TAG}" --repo "${GITHUB_REPOSITORY}" --cleanup-tag --yes
+          echo "Deleted the temporary release ${STAGING_TAG}"
