@@ -166,6 +166,7 @@ struct AlbumPlaylistScreen: View {
             .ignoresSafeArea(edges: .top)
             .detailHideTopScrollEdge()
             .scrollDismissesKeyboard(.interactively)
+            .modifier(ScrollJumpLogger(title: page.title, rows: tracks.rows.count))
             .task(id: searching) {
                 guard searching else {
                     searchFocused = false
@@ -610,6 +611,31 @@ private extension View {
             scrollEdgeEffectHidden(true, for: .top)
         } else {
             self
+        }
+    }
+}
+
+
+/// Logs the list jumping while it is being scrolled: one frame moving it further than a finger
+/// or a fling does. Rows are estimated at 64 points. Only where iOS reports scroll phases (18+).
+private struct ScrollJumpLogger: ViewModifier {
+    let title: String
+    let rows: Int
+    @State private var scrolling = false
+
+    func body(content: Content) -> some View {
+        if #available(iOS 18.0, *) {
+            content
+                .onScrollPhaseChange { _, phase in
+                    scrolling = phase == .interacting || phase == .decelerating
+                }
+                .onScrollGeometryChange(for: CGFloat.self, of: { $0.contentOffset.y }) { old, new in
+                    guard scrolling, abs(new - old) > 500 else { return }
+                    TrackLog.w("Playlist", "'\(title)': the list jumped while scrolling, from about song "
+                        + "\(max(0, Int(old / 64))) to song \(max(0, Int(new / 64))) of \(rows)", about: nil)
+                }
+        } else {
+            content
         }
     }
 }

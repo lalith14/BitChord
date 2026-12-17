@@ -879,6 +879,10 @@ final class CollectionsStore {
                 page.songs = .success(existing + added)
                 page.suggestedSongs += addedSuggested
             }
+            // The list grows under the listener while it is open: the suspect for the scroll that
+            // jumps back ("Playlist" log lines beside "list jumped" ones show if it is).
+            TrackLog.i("Playlist", "'\(page.title)': \(added.count) more songs arrived while the page is open "
+                + "(now \(existing.count + added.count))", about: nil)
             next = fetched.continuation
         }
     }

@@ -226,6 +226,19 @@ public enum InnerTubeParser {
         return out
     }
 
+    /// YouTube Music's mood buttons above Home: `sectionListRenderer.header.chipCloudRenderer`.
+    static func parseHomeChips(_ response: InnerTubeJSON) -> [HomeChip] {
+        let chips = response.o("contents").o("singleColumnBrowseResultsRenderer").a("tabs")?.first
+            .o("tabRenderer").o("content").o("sectionListRenderer").o("header").o("chipCloudRenderer").a("chips") ?? []
+        return chips.compactMap { chip in
+            let renderer = chip.o("chipCloudChipRenderer")
+            let title = renderer.o("text").runs()
+            guard !title.isBlankText else { return nil }
+            let endpoint = renderer.o("navigationEndpoint").o("browseEndpoint")
+            return HomeChip(title: title, params: endpoint.s("params"))
+        }
+    }
+
     /// `contents.singleColumnBrowseResultsRenderer.tabs[0].tabRenderer.content.sectionListRenderer.contents`.
     private static func sectionListContents(_ response: InnerTubeJSON) -> [InnerTubeJSON] {
         response.o("contents").o("singleColumnBrowseResultsRenderer").a("tabs")?.first
@@ -305,11 +318,18 @@ public enum InnerTubeParser {
         // Video charts can link to empty compilations. Only keep directly playable items.
         if videoChart { items.removeAll { $0.videoId == nil } }
         guard let first = items.first else { return nil }
-        let isList = (contents.first.o("musicResponsiveListItemRenderer") != nil && first.videoId != nil)
-            || title.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == "listen again"
+        // Cards stacked more than one high (Listen again, Speed dial) are YouTube's grid.
+        let rows = carousel.s("numItemsPerColumn").flatMap(Int.init) ?? 1
+        let twoRow = contents.first.o("musicTwoRowItemRenderer") != nil
+        let isGrid = rows > 1 && twoRow
+        let isList = !isGrid && ((contents.first.o("musicResponsiveListItemRenderer") != nil && first.videoId != nil)
+            || title.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == "listen again")
         let videoLayout = items.filter(\.isVideo).count * 2 > items.count
-        return HomeShelf(title: title.isBlankText ? "For you" : title, items: items, subtitle: strapline,
-                         layout: isList ? .list : (videoLayout ? .video : .cards))
+        var shelf = HomeShelf(title: title.isBlankText ? "For you" : title, items: items, subtitle: strapline,
+                              layout: isGrid ? .grid : (isList ? .list : (videoLayout ? .video : .cards)))
+        shelf.rowsPerColumn = isGrid ? min(rows, 3) : nil
+        shelf.headerThumbnailUrl = header.o("thumbnail").o("musicThumbnailRenderer").o("thumbnail").a("thumbnails").bestThumbnail()
+        return shelf
     }
 
     private static func plainShelf(_ shelf: InnerTubeJSON, includeVideos: Bool) -> HomeShelf? {

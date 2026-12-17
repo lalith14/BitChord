@@ -50,9 +50,17 @@ public final class YTMusicRepository: Sendable {
     /// Signed in, the continuation keeps paging into mood mixes and more personalised shelves;
     /// signed out it comes back empty.
     public func home() async throws -> HomeFeed {
-        try await call("home") {
-            let home = try await self.client.browse("FEmusic_home")
-            return HomeFeed(shelves: InnerTubeParser.parseHome(home, includeVideos: true), continuation: InnerTubeParser.continuationToken(home))
+        try await home(params: nil)
+    }
+
+    /// Home as one of its mood buttons asks for it (`params`), or the plain Home for nil; carries
+    /// the mood buttons YouTube offers with it.
+    public func home(params: String?) async throws -> HomeFeed {
+        try await call("home:\(params ?? "")") {
+            let home = try await self.client.browse("FEmusic_home", params: params)
+            return HomeFeed(shelves: InnerTubeParser.parseHome(home, includeVideos: true),
+                            continuation: InnerTubeParser.continuationToken(home),
+                            chips: InnerTubeParser.parseHomeChips(home))
         }
     }
 

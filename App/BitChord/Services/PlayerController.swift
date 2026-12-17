@@ -788,6 +788,8 @@ final class PlayerController {
                 guard self.settings.preferMusicOnly, !self.isInParty, now.songs.indices.contains(index), index != now.currentIndex,
                       now.songs[index].queueEntryId == video.queueEntryId, now.songs[index].videoId == video.videoId else { return }
                 self.queue.replaceItems(in: index..<(index + 1), with: [Self.inQueueSlot(of: video, audio)])
+                TrackLog.i("Player", "music video '\(video.title)' coming up swapped for its song '\(audio.title)' by "
+                    + "\(audio.artist) (\(audio.videoId)), so it plays at song quality", about: video.videoId)
             }
         }
     }
@@ -866,6 +868,8 @@ final class PlayerController {
         guard let other = found, other.videoId != song.videoId else {
             if automatic {
                 DebugLog.w("Player", "music-only switch found no distinct song")
+                TrackLog.i("Player", "kept the music video '\(song.title)': YouTube has no matching song version "
+                    + "(a fan upload, live clip or a different edit), so it plays at the video's quality", about: song.videoId)
                 if musicOnlyHold != nil { play() }
             } else {
                 notice = QueueNotice(message: L10n.couldntFind(song.title), symbol: AppSymbol.error)
@@ -897,6 +901,10 @@ final class PlayerController {
         // The playhead as it is now, not as it was before the measurement: the track played on.
         let positionMs = fromTheTop ? 0 : Self.alignedPosition(sourceMs: Int64(engine.position * 1_000), offsetMs: offsetMs,
                                                                targetDurationMs: Int64(other.durationMillis))
+        if automatic {
+            TrackLog.i("Player", "music video '\(song.title)' swapped for its song '\(other.title)' by \(other.artist) "
+                + "(\(other.videoId)), so it plays at song quality", about: song.videoId)
+        }
         swapCurrent(to: other, atMs: positionMs)
         if musicOnlyHold != nil { play() }
     }

@@ -31,6 +31,10 @@ final class HomeFeedModel {
     private var snapshots: [String: [HomeShelf]] = [:]
 
     private(set) var continuation: String?
+    /// YouTube Music's mood buttons, as the last Home answer offered them.
+    private(set) var chips: [HomeChip] = []
+    /// The mood button Home is showing (nil for plain Home); set before a load.
+    var selectedChip: HomeChip?
     private var pagingMore = false
     private(set) var pageFailed = false
     private var pendingShelves = 0
@@ -91,9 +95,10 @@ final class HomeFeedModel {
             group.addTask { @MainActor in
                 defer { self.shelfRequestSettled(mine) }
                 do {
-                    let feed = try await catalog.home()
+                    let feed = try await catalog.home(params: self.selectedChip?.params)
                     guard self.generation == mine else { return }
                     self.continuation = feed.continuation
+                    if let chips = feed.chips, !chips.isEmpty || self.selectedChip == nil { self.chips = chips }
                     self.logSections(feed.shelves, first: true)
                     self.publish(feed.shelves)
                 } catch {
@@ -163,11 +168,12 @@ final class HomeFeedModel {
         var freshRecents: HomeShelf?
         var recentsFinished = !signedIn
         var landedSupplements: [String: [HomeShelf]] = [:]
+        let chip = selectedChip
 
         await withTaskGroup(of: RefreshOutcome.self) { group in
             group.addTask {
                 do {
-                    return .core(.success(try await catalog.home()))
+                    return .core(.success(try await catalog.home(params: chip?.params)))
                 } catch {
                     if !(error is CancellationError) {
                         homeFeedLog.error("Home refresh core fetch failed: \(error.localizedDescription, privacy: .public)")
@@ -206,6 +212,8 @@ final class HomeFeedModel {
                 case .core(.success(let feed)):
                     coreLanded = true
                     continuation = feed.continuation
+                    if let fresh = feed.chips, !fresh.isEmpty || chip == nil { chips = fresh }
+                    logSections(feed.shelves, first: true)
                     seenTitles.removeAll()
                     var rebuilt: [HomeShelf] = []
                     // Keep Recents anchored at index 0 while homeRecentlyPlayed finishes to avoid layout jump.

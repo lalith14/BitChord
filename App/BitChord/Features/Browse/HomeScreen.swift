@@ -38,7 +38,8 @@ struct HomeScreen: View {
     private var showTopPicks: Bool { !settings.hideTopPicks && !pure }
     private var loadingRecents: Bool { !settings.hideRecents && !pure && feed.recentlyPlayedLoading }
     private var visibleShelves: [HomeShelf] {
-        feed.visibleShelves(hideRecents: settings.hideRecents || pure, hideVideos: settings.hideHomeVideos)
+        // Pure YouTube leaves out video sections ("Music videos for you") altogether.
+        feed.visibleShelves(hideRecents: settings.hideRecents || pure, hideVideos: settings.hideHomeVideos || pure)
     }
 
     var body: some View {
@@ -46,6 +47,13 @@ struct HomeScreen: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 homeHeader
+                if pure, !feed.chips.isEmpty {
+                    HomeChipRow(chips: feed.chips, selected: feed.selectedChip) { chip in
+                        feed.selectedChip = chip
+                        TrackLog.i("Recommendations", "Home mood button: \(chip?.title ?? "All")", about: nil)
+                        reload()
+                    }
+                }
                 if !model.accounts.isSignedIn {
                     SignInBanner { model.router.present(.googleSignIn) }
                         .padding(.bottom, 8)
@@ -64,7 +72,7 @@ struct HomeScreen: View {
                             // behind it starts with ordinary shelves rather than a hero.
                             FeedSkeleton(firstIsHero: false, width: contentWidth)
                         } else {
-                            FeedSkeleton(firstIsHero: !showTopPicks, width: contentWidth)
+                            FeedSkeleton(firstIsHero: !showTopPicks && !pure, width: contentWidth)
                         }
                     }
                     .transition(.opacity)
@@ -159,6 +167,36 @@ struct HomeScreen: View {
                 }
             }
             Spacer(minLength: 0)
+            if pure {
+                // YouTube Music's corner: search, then the account's picture.
+                Button {
+                    model.router.select(.search)
+                } label: {
+                    Image(systemName: "magnifyingglass")
+                        .font(.system(size: 20, weight: .medium))
+                        .foregroundStyle(.primary)
+                        .frame(width: 36, height: 36)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(L10n.search)
+                Button {
+                    model.router.present(.profileSwitcher)
+                } label: {
+                    Group {
+                        if let avatar = model.accounts.activeProfile?.avatar {
+                            ArtworkImage(avatar, pixels: ArtworkSize.row, cornerRadius: 15)
+                        } else {
+                            Image(systemName: "person.crop.circle.fill").resizable().foregroundStyle(.secondary)
+                        }
+                    }
+                    .frame(width: 30, height: 30)
+                    .clipShape(Circle())
+                    .contentShape(Circle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(model.accounts.activeProfile?.name ?? L10n.search)
+            }
         }
         .padding(.horizontal, BrowseMetrics.gutter)
         .padding(.top, 2)
@@ -284,7 +322,19 @@ struct HomeScreen: View {
     @ViewBuilder
     private func shelfView(index: Int, shelf: HomeShelf, width: CGFloat, topPicksVisible: Bool) -> some View {
         let open: (ShelfItem) -> Void = { item in openItem(item, shelfTitle: shelf.title) }
-        if index == 0 && shelf.title.caseInsensitiveCompare(Self.recentsTitle) == .orderedSame {
+        if pure {
+            // YouTube Music's own layouts: song lists, grids and card rows; no hero.
+            switch shelf.layout {
+            case .list:
+                YouTubeListShelf(shelf: shelf, width: width, onOpen: open, onMenu: openMenu) { songs in
+                    model.player.play(songs, startAt: 0, source: QueueSource(title: shelf.title, type: .home))
+                }
+            case .grid:
+                YouTubeGridShelf(shelf: shelf, width: width, onOpen: open, onMenu: openMenu)
+            default:
+                YouTubeCardShelf(shelf: shelf, onOpen: open, onMenu: openMenu)
+            }
+        } else if index == 0 && shelf.title.caseInsensitiveCompare(Self.recentsTitle) == .orderedSame {
             RecentShelf(shelf: shelf, width: width, onOpen: open, onMenu: openMenu)
         } else if index == 0 && !loadingRecents && !topPicksVisible {
             // The loading skeleton or Top Picks owns the hero slot when present.

@@ -158,8 +158,14 @@ public struct ShelfItem: Codable, Hashable, Sendable {
 
 /// One carousel of the Home feed, Library or an artist page.
 public struct HomeShelf: Codable, Hashable, Sendable {
-    public enum Layout: String, Codable, Sendable { case cards, list, video }
+    /// `grid`: small square cards stacked `rowsPerColumn` high, as YouTube Music lays out
+    /// Listen again and Speed dial.
+    public enum Layout: String, Codable, Sendable { case cards, list, video, grid }
     public var layout: Layout?
+    /// YouTube's `numItemsPerColumn` for a grid carousel; nil for a single row.
+    public var rowsPerColumn: Int?
+    /// The round picture YouTube puts beside some headings (an artist's, on "Similar to").
+    public var headerThumbnailUrl: String?
     public var title: String
     public var items: [ShelfItem]
     /// YouTube's "strapline": the grey line Apple Music runs under a heading.
@@ -188,10 +194,25 @@ public struct HomeShelf: Codable, Hashable, Sendable {
 public struct HomeFeed: Codable, Hashable, Sendable {
     public var shelves: [HomeShelf]
     public var continuation: String?
+    /// YouTube Music's mood buttons above Home (Work out, Energise, Relax…); nil where none came.
+    public var chips: [HomeChip]?
 
-    public init(shelves: [HomeShelf], continuation: String?) {
+    public init(shelves: [HomeShelf], continuation: String?, chips: [HomeChip]? = nil) {
         self.shelves = shelves
         self.continuation = continuation
+        self.chips = chips
+    }
+}
+
+/// One of YouTube Music's mood buttons above Home: the same Home asked with its `params`.
+public struct HomeChip: Codable, Hashable, Sendable, Identifiable {
+    public var title: String
+    public var params: String?
+    public var id: String { "\(title)|\(params ?? "")" }
+
+    public init(title: String, params: String?) {
+        self.title = title
+        self.params = params
     }
 }
 

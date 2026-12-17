@@ -572,6 +572,19 @@ final class AppModel {
         TrackLog.i("Player", "player theme switched to Color (one colour from the cover); Settings, Player theme switches back")
     }
 
+    /// Once per install: music videos play as their song version (so the lossless add-on can serve
+    /// them) and show square pictures like songs. Either can be switched back in Settings.
+    private func introduceSongsOverVideos() {
+        let flag = "bitchord.songsOverVideosIntroduced"
+        let defaults = UserDefaults.standard
+        guard !defaults.bool(forKey: flag) else { return }
+        defaults.set(true, forKey: flag)
+        settings.preferMusicOnly = true
+        settings.squareVideoThumbnails = true
+        TrackLog.i("Player", "turned on \"Prefer music-only version\" (music videos play as their song) and "
+            + "\"Square video thumbnails\"; both can be switched off in Settings")
+    }
+
     private func applyRecommendationsLocale(changed: Bool) {
         InnerTubeLocale.setRecommendations(region: settings.recommendationsCountry, language: settings.recommendationsLanguage)
         let language = InnerTubeLocale.currentLanguage()
@@ -585,6 +598,7 @@ final class AppModel {
         guard !started else { return }
         started = true
         introduceCoverColorTheme()
+        introduceSongsOverVideos()
         // YouTube's recommendations: the country and language picked in Settings, from the first
         // request on, and again whenever either changes (Home reloads on a pull).
         applyRecommendationsLocale(changed: false)
