@@ -427,6 +427,7 @@ final class PlaybackSourceFactory {
             // Let go of mid-wait: not settled on the playlist, which the engine would keep for this
             // item's next open.
             if SegmentedAudioSource.handles(stream) { try Task.checkCancellation() }
+            try Self.checkNativeFallback(stream, hasCache: cache != nil)
             if SourcePlaylistLoader.handles(stream.url) {
                 var options: [String: Any] = [:]
                 if !stream.headers.isEmpty { options["AVURLAssetHTTPHeaderFieldsKey"] = stream.headers }
@@ -848,6 +849,7 @@ final class PlaybackSourceFactory {
             // Let go of mid-wait: not settled on the playlist, which the engine would keep for this
             // item's next open.
             if SegmentedAudioSource.handles(stream) { try Task.checkCancellation() }
+            try Self.checkNativeFallback(stream, hasCache: cache != nil)
             if SourcePlaylistLoader.handles(stream.url) {
                 // A DASH manifest converted to HLS: AVFoundation refuses a file:// playlist with
                 // remote segments, so the loader answers the custom scheme (Sources report).
@@ -1065,6 +1067,13 @@ final class PlaybackSourceFactory {
     }
 
     nonisolated static let logCategory = "Playback"
+
+    /// AVFoundation's native network fallback does not use our routed URLSession.
+    private nonisolated static func checkNativeFallback(_ stream: ResolvedStream, hasCache: Bool) throws {
+        if !hasCache || SegmentedAudioSource.handles(stream), try stream.addonProxySession() != nil {
+            throw AddonProxy.Failure.unsupportedStream
+        }
+    }
 
     /// An asset for a stream played without the cache, headers and MIME hint attached.
     nonisolated static func plainAsset(for stream: ResolvedStream) -> AVURLAsset {

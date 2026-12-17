@@ -14,8 +14,6 @@ import SwiftUI
 /// repository over a stubbed `URLSession`.
 protocol BrowseCatalog: Sendable {
     func home() async throws -> HomeFeed
-    /// Home under one of YouTube's mood buttons (nil `params` for plain Home).
-    func home(params: String?) async throws -> HomeFeed
     func homeRecentlyPlayed() async throws -> HomeShelf?
     func homeSupplement(browseId: String) async throws -> [HomeShelf]
     func moreHome(token: String) async throws -> HomeFeed
@@ -29,10 +27,6 @@ protocol BrowseCatalog: Sendable {
 }
 
 extension BrowseCatalog {
-    func home(params: String?) async throws -> HomeFeed {
-        try await home()
-    }
-
     func recentHistory() async -> [Song] {
         guard let repo = self as? YTMusicRepository else { return [] }
         return await repo.recentHistory()

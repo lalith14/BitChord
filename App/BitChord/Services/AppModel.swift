@@ -65,6 +65,8 @@ final class AppModel {
     // MARK: Core state
 
     let settings: AppSettings
+    // Home and its layout editor use the same fetched shelves.
+    private(set) var homeFeed = HomeFeedModel()
     let appUsage = AppUsageReporter()
     let likeState: LikeState
     let searchHistory: SearchHistory
@@ -132,7 +134,13 @@ final class AppModel {
         preferences.enabledSources.remove(.spicyLyrics)
         let track = LyricsTrack(videoId: song.videoId, title: song.title, artist: song.artist, album: song.albumName, durationMs: song.durationMillis)
         guard let result = await lyrics.lyrics(for: track, preferences: preferences, onEvent: { _ in }) else { return nil }
-        return DownloadLyrics(plain: LRCFormat.lrc(from: result.lines), enhanced: result.isWordSynced ? LRCFormat.enhancedLRC(from: result.lines) : nil)
+        return AppModel.lyricTags(for: result)
+    }
+
+    /// Keep duet alignment in BitChord's private field and plain lyrics readable by other players.
+    private nonisolated static func lyricTags(for result: LyricsResult) -> DownloadLyrics {
+        let enhanced = LRCFormat.enhancedLRC(from: result.lines)
+        return DownloadLyrics(plain: LRCFormat.lrc(from: result.lines), enhanced: enhanced.isEmpty ? nil : enhanced)
     }
 
     /// Saving a cache hit needs no connection, including when preparing embedded metadata.
@@ -142,8 +150,7 @@ final class AppModel {
         var lyrics: DownloadLyrics?
         if preferences.syncedLyricsEnabled, let result = LyricsDiskStore.standard.load(song.videoId),
            result.source != .spicyLyrics, preferences.activeSources.contains(result.source) {
-            lyrics = DownloadLyrics(plain: LRCFormat.lrc(from: result.lines),
-                                    enhanced: result.isWordSynced ? LRCFormat.enhancedLRC(from: result.lines) : nil)
+            lyrics = lyricTags(for: result)
         }
         let images = ArtworkImageCache.shared
         for size in [ArtworkSize.player, ArtworkSize.header, ArtworkSize.lockScreen, ArtworkSize.card, ArtworkSize.row] {
@@ -956,6 +963,7 @@ final class AppModel {
     /// Changes the in-app language (nil follows the system) and rebuilds the UI in it.
     func setLanguage(_ code: String?) {
         LanguageBundle.override = code
+        homeFeed = HomeFeedModel()
         languageRevision += 1
     }
 

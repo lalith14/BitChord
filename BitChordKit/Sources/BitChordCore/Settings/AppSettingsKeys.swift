@@ -27,6 +27,7 @@ extension AppSettings {
         case skipSilence = "skip_silence"
         case hapticFeedbackEnabled = "haptic_feedback_enabled"
         case sleepTimerFadeOut = "sleep_timer_fade_out"
+        case bluetoothAutoPlay = "auto_play_on_bluetooth_connection"
         case loudnessNormalization = "loudness_normalization"
         case loudnessOffOnSpeaker = "loudness_off_on_speaker"
         case dolbyAtmos = "dolby_atmos"
@@ -73,6 +74,9 @@ extension AppSettings {
         case showQueueHistory = "show_queue_history"
         case hideSongStatus = "hide_song_status"
         case hideTopPicks = "hide_top_picks"
+        case homeLayout = "home_layout"
+        case homeSpeedDial = "home_speed_dial"
+        case hideHomeChips = "hide_home_chips"
         case hideRecents = "hide_recents"
         case hideHomeVideos = "hide_home_videos"
         case hideHomeMoods = "hide_home_moods"
@@ -86,6 +90,7 @@ extension AppSettings {
 
         // Canvas
         case animatedCanvas = "animated_canvas"
+        case disableArtistVideo = "disable_artist_video"
         case signatureAPIEnabled = "signature_api_enabled"
         case signatureAPIURL = "signature_api_url"
         case canvasOverCellular = "canvas_over_cellular"
@@ -198,7 +203,7 @@ extension AppSettings {
                  .lyricsSourceOrder, .localMusicSort, .downloadedMusicSort, .localMusicOrder,
                  .downloadedMusicOrder, .cachedMusicSort, .cachedMusicOrder, .cachedMusicViewType, .librarySort,
                  .detailSongSorts, .localMusicViewType, .downloadedMusicViewType,
-                 .homeRecentsViewType, .pinnedPlaylists, .syncedPlaylistIds, .searchHistory,
+                 .homeLayout, .homeRecentsViewType, .pinnedPlaylists, .syncedPlaylistIds, .searchHistory,
                  .searchVideoIDs, .addonSearchHistory, .webdavUrl, .signatureAPIURL,
                  .webdavUsername, .smbHost, .smbShare, .smbBasePath, .smbUsername, .lastfmUsername,
                  .lastfmEndpoint, .discordUsername, .discordName, .discordAvatar, .discordStatus,

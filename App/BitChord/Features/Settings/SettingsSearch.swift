@@ -50,15 +50,15 @@ enum SettingsRowID: String, CaseIterable, Hashable {
     case downloadQuality, downloadWifiOnly, downloadCanvas, keepLikedDownloaded, autoSyncPlaylists, syncedPlaylists, syncNow
     // Playback
     case preferMusicOnly, loudnessNormalization, loudnessOffOnSpeaker, crossfade, automix,
-         automixPerformance, skipSilence, hapticFeedback, sleepTimerFadeOut, spatialAudio, equalizer
+         automixPerformance, skipSilence, hapticFeedback, sleepTimerFadeOut, bluetoothAutoPlay, spatialAudio, equalizer
     // Appearance
     case theme, appFont, reduceAnimation, reduceDynamicBlur, disableBlendEffects, showListenTogetherButton,
          fullScreenCoverArt, fullScreenDetailCover, showTotalDuration, playerTheme,
-         animatedCoverArt, animatedCoverCellular, spotifyCanvas, lyricsCanvasBlur,
+         animatedCoverArt, animatedCoverCellular, spotifyCanvas, lyricsCanvasBlur, disableArtistVideo,
          artistSignatures, signatureAPIURL, syncedLyrics, hideLyricsPreview, lyricsBlur, lyricsSources, translationLanguage
     // Content Preferences
     case pureYouTube, recommendationsCountry, recommendationsLanguage
-    case hideRecents, hideHomeVideos, hideTopPicks, hideHomeMoods, squareVideoThumbnails
+    case customizeHome, homeSpeedDial, hideHomeChips, hideRecents, hideHomeVideos, hideTopPicks, hideHomeMoods, squareVideoThumbnails
     // Storage
     case cachedSongs, showCacheFolder, localMusicFolder, appleMusicLibrary, songCacheLimit, clearSongCache, clearImageCache
     // Your data
@@ -218,6 +218,8 @@ enum SettingsCatalog {
             row(.hapticFeedback, L10n.hapticFeedback, L10n.hapticFeedbackSubtitle,
                 "haptics", "vibration", "vibrate", "touch", "feedback", "buzz"),
             row(.sleepTimerFadeOut, L10n.sleepTimerFadeOut, L10n.sleepTimer, "sleep timer", "fade out", "fade-out"),
+            row(.bluetoothAutoPlay, L10n.bluetoothAutoPlay, L10n.bluetoothAutoPlaySubtitle,
+                "bluetooth", "autoplay", "auto play", "resume", "airpods", "headphones", "speaker"),
             row(.spatialAudio, L10n.spatialAudio, "surround", "3d"),
             row(.equalizer, L10n.equalizer, "eq", "bass", "treble"),
         ]
@@ -251,6 +253,8 @@ enum SettingsCatalog {
                 row(.lyricsCanvasBlur, L10n.lyricsCanvasBlur, "lyrics", "canvas", "blur", "background", sub: true),
             ]
         }
+        appearance.append(row(.disableArtistVideo, L10n.disableArtistVideo, L10n.disableArtistVideoSubtitle,
+                              "artist", "video", "motion", "loop", "top picks"))
         appearance.append(row(.artistSignatures, L10n.tr("artist_signatures"), "autograph", L10n.tr("artist_signatures_url")))
         if v.artistSignatures {
             appearance.append(row(.signatureAPIURL, L10n.tr("artist_signatures_url"), L10n.tr("artist_signatures"), sub: true))
@@ -273,7 +277,7 @@ enum SettingsCatalog {
                 row(.listenTogether, L10n.listenTogether, "jam", "party", "sync", "friends"),
             ]),
             SettingsGroupSpec(id: "audioQuality", header: L10n.audioQuality, rows: [
-                row(.source, L10n.source, L10n.sourcesSubtitle, "addon", "lossless"),
+                row(.source, L10n.source, L10n.sourcesSubtitle, L10n.tr("addon_proxy"), "addon", "lossless", "proxy", "http", "socks5"),
                 row(.onWifi, L10n.onWifi, "wi-fi", "streaming quality"),
                 row(.onMobileData, L10n.onMobileData, "cellular", "streaming quality"),
                 row(.dolbyAtmos, L10n.dolbyAtmos, "surround", "e-ac-3"),
@@ -297,6 +301,11 @@ enum SettingsCatalog {
                     "youtube", "recommendations"),
                 row(.recommendationsLanguage, RecommendationsText.languageTitle, "language", "tamil", "english",
                     "youtube", "recommendations"),
+                row(.customizeHome, L10n.customizeHome, L10n.customizeHomeSubtitle,
+                    "home", "feed", "sections", "reorder", "layout", "visibility"),
+                row(.homeSpeedDial, L10n.speedDial, L10n.speedDialSubtitle, L10n.shelfListenAgain,
+                    "speed dial", "listen again", "most played", "grid", "feed", "home"),
+                row(.hideHomeChips, L10n.hideHomeChips, "chips", "categories", "filters", "mood", "genre", "feed", "home"),
                 row(.hideRecents, L10n.hideRecents, "recent", "history", "feed", "home"),
                 row(.hideHomeVideos, L10n.hideHomeVideos, L10n.hideHomeVideosSubtitle, "video", "feed", "home"),
                 row(.hideTopPicks, BrowseStrings.hideTopPicks, "top picks", "recommendations", "feed", "home"),

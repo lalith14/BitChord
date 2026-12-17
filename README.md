@@ -36,9 +36,9 @@ Open-source YouTube Music client · Hi-Res Lossless add-ons · Home &amp; Lock S
 
 <div align="center">
 
-<a href="https://github.com/K007-K/BitChord/releases/latest"><img src="https://img.shields.io/badge/Download_IPA-v1.4.0-2F81F7?style=for-the-badge&logo=apple&logoColor=white" alt="Download IPA" height="52"></a>
+<a href="https://github.com/K007-K/BitChord/releases/latest"><img src="https://img.shields.io/badge/Download_IPA-v1.5.0-2F81F7?style=for-the-badge&logo=apple&logoColor=white" alt="Download IPA" height="52"></a>
 
-<sub><b>iPhone &amp; iPad:</b> sideload IPA for iOS 17 or later &nbsp;·&nbsp; Install via AltStore / SideStore (live widgets) or eSign &nbsp;·&nbsp; In-app updater included</sub>
+<sub><b>iPhone &amp; iPad:</b> sideload IPA for iOS 17 or later &nbsp;·&nbsp; Install via AltStore / SideStore (live widgets), FlareStore or eSign &nbsp;·&nbsp; In-app updater included</sub>
 
 </div>
 
@@ -81,7 +81,9 @@ The IPA is attached to the [latest release](https://github.com/K007-K/BitChord/r
 <h3>Experience</h3>
 
 <ul>
-  <li><b>Animated album canvas</b> — optional looping <b>Spotify Canvas</b> motion artwork on the Now Playing screen.</li>
+  <li><b>Customizable Home</b> — reorder or hide sections, filter by category and use Speed dial to revisit recent music.</li>
+  <li><b>Now Playing</b> — choose a font and player theme, then control Shuffle, Repeat, AutoPlay and AutoMix from the queue.</li>
+  <li><b>Animated album canvas</b> — play available Spotify Canvas animations in Now Playing and save them with downloads for offline listening.</li>
   <li><b>Word-synced lyrics</b> — word/syllable-level highlighting, line-synced fallback, real-time translation, timing offset control, <b>Best Part</b> jump, and shareable lyric cards.</li>
   <li><b>Lyrics providers</b> — <b>BiniLyrics</b>, <b>BetterLyrics</b>, <b>LyricsPlus</b>, <b>SimpMusic</b>, <b>Unison</b>, <b>YouTube Captions</b>, <b>YouTube Music</b>, <b>Megalobiz</b>, <b>KuGou</b>, <b>LRCLIB</b>, and <b>Genius</b> fallback.</li>
   <li><b>Dynamic, artwork-driven theming</b> — mesh gradients and adaptive colors extracted from album art.</li>
@@ -107,6 +109,8 @@ The IPA is attached to the [latest release](https://github.com/K007-K/BitChord/r
 </table>
 
 ## Install
+
+For automatic update checks in AltStore Classic, SideStore or FlareStore, add the [BitChord source](https://bitchord-ios.vercel.app/apps.json) in your sideloading app.
 
 ### AltStore / SideStore (Recommended for live widgets)
 

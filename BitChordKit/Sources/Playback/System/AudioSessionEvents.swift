@@ -12,6 +12,8 @@ public enum AudioSessionEvent: Hashable, Sendable {
     /// The output in use went away — headphones unplugged, a Bluetooth device disconnected. The
     /// iOS form of Android's "becoming noisy": pause rather than blare out of the speaker.
     case outputDeviceUnavailable
+    /// A Bluetooth audio output joined the active route after observation began.
+    case bluetoothOutputConnected
     /// The media server restarted; every player object is invalid and must be rebuilt.
     case mediaServicesReset
 }
@@ -58,6 +60,7 @@ final class AudioSessionController {
     private var observers: [NSObjectProtocol] = []
     private let onEvent: @MainActor (AudioSessionEvent) -> Void
     private var isActive = false
+    private var bluetoothOutputIDs: Set<String> = []
     /// What the session's preferred rate was before the engine asked for a track's rate, restored
     /// when the route stops being USB.
     private var originalPreferredSampleRate: Double?
@@ -73,6 +76,7 @@ final class AudioSessionController {
     init(onEvent: @escaping @MainActor (AudioSessionEvent) -> Void) {
         self.onEvent = onEvent
         configure()
+        bluetoothOutputIDs = currentBluetoothOutputs()
         observe()
     }
 
@@ -130,6 +134,7 @@ final class AudioSessionController {
     func mediaServicesWereReset() {
         isActive = false
         configure()
+        bluetoothOutputIDs = currentBluetoothOutputs()
         applyPreferredSampleRate()
     }
 
@@ -165,6 +170,25 @@ final class AudioSessionController {
         AudioRouting.currentPorts(session: session).compactMap { AudioRouting.kind(of: $0.type) }
     }
 
+    private func currentBluetoothOutputs() -> Set<String> {
+        Set(AudioRouting.currentPorts(session: session).compactMap { port in
+            AudioRouting.kind(of: port.type) == .bluetooth ? port.uid : nil
+        })
+    }
+
+    private func routeChanged(_ reason: AVAudioSession.RouteChangeReason?, previousOutputIDs: [String]) {
+        // Track every change, even while auto-play is off. Only a new output can start playback.
+        let previous = bluetoothOutputIDs.union(previousOutputIDs)
+        bluetoothOutputIDs = currentBluetoothOutputs()
+        // A DAC plugged in or out can change the preferred rate. Ignore our own rate changes.
+        if reason != .categoryChange, reason != .routeConfigurationChange { applyPreferredSampleRate() }
+        if reason == .oldDeviceUnavailable {
+            onEvent(.outputDeviceUnavailable)
+        } else if reason == .newDeviceAvailable, !bluetoothOutputIDs.isSubset(of: previous) {
+            onEvent(.bluetoothOutputConnected)
+        }
+    }
+
     private func observe() {
         let center = NotificationCenter.default
         observers.append(center.addObserver(forName: AVAudioSession.interruptionNotification, object: session, queue: .main) { [weak self] note in
@@ -180,19 +204,17 @@ final class AudioSessionController {
         observers.append(center.addObserver(forName: AVAudioSession.routeChangeNotification, object: session, queue: .main) { [weak self] note in
             let raw = note.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt
             let reason = raw.flatMap(AVAudioSession.RouteChangeReason.init(rawValue:))
-            let previous = (note.userInfo?[AVAudioSessionRouteChangePreviousRouteKey] as? AVAudioSessionRouteDescription)?
-                .outputs.map(\.portName).joined(separator: " + ")
+            let previous = note.userInfo?[AVAudioSessionRouteChangePreviousRouteKey] as? AVAudioSessionRouteDescription
+            let previousIDs = previous?.outputs.map(\.uid) ?? []
+            let previousNames = previous?.outputs.map(\.portName).joined(separator: " + ")
             MainActor.assumeIsolated {
                 if let self {
                     let now = self.session.currentRoute.outputs.map(\.portName).joined(separator: " + ")
-                    PlaybackLog.info("sound output changed: \(previous ?? "?") → \(now.isEmpty ? "none" : now) "
+                    PlaybackLog.info("sound output changed: \(previousNames ?? "?") → \(now.isEmpty ? "none" : now) "
                         + "(\(Self.describe(reason)); \(Int(self.session.sampleRate)) Hz, "
                         + "\(Int((self.session.outputLatency * 1_000).rounded())) ms output delay)")
                 }
-                // A DAC plugged in or out: follow it with the preferred rate. Not for the change our
-                // own rate request causes, which would only ask again for the same thing.
-                if reason != .categoryChange, reason != .routeConfigurationChange { self?.applyPreferredSampleRate() }
-                if reason == .oldDeviceUnavailable { self?.onEvent(.outputDeviceUnavailable) }
+                self?.routeChanged(reason, previousOutputIDs: previousIDs)
             }
         })
         observers.append(center.addObserver(forName: AVAudioSession.mediaServicesWereResetNotification, object: session, queue: .main) { [weak self] _ in

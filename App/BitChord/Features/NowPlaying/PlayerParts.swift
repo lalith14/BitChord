@@ -415,7 +415,8 @@ struct PlayerActions: View {
                 onCycleRepeat: { player.cycleRepeatMode() },
                 onToggleAutoplay: { player.toggleAutoplay() },
                 onOpenOutput: { model.sheet = .output },
-                onParty: openListenTogether
+                onParty: openListenTogether,
+                controlsLocked: player.controlsLocked
             )
             // The Color theme drops the output's name under the row, as Apple Music does; a party
             // still shows, since it says who else is listening.

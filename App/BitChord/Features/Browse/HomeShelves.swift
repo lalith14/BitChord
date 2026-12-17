@@ -36,6 +36,119 @@ struct BrowseSectionHeader: View {
     }
 }
 
+/// YouTube Music's Home filters. Tapping the selected category restores the full feed.
+struct HomeChipRow: View {
+    @Environment(AppSettings.self) private var settings
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let chips: [HomeChip]
+    let selected: HomeChip?
+    let onSelect: (HomeChip?) -> Void
+
+    var body: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(chips) { chip in
+                    let active = selected == chip
+                    Button {
+                        Haptics.shared.play(.select)
+                        onSelect(active ? nil : chip)
+                    } label: {
+                        Text(verbatim: chip.title)
+                            .font(BrowseFont.label)
+                            .lineLimit(1)
+                            .foregroundStyle(active ? Color(.systemBackground) : Color.primary)
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 8)
+                            .background(Color.primary.opacity(active ? 1 : 0.1),
+                                        in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                            .frame(minHeight: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(active ? .isSelected : [])
+                }
+            }
+            .animation(reduceMotion || settings.reduceAnimation ? nil : .easeInOut(duration: 0.18), value: selected)
+            .padding(.horizontal, BrowseMetrics.gutter)
+        }
+        .padding(.bottom, 10)
+        .accessibilityIdentifier("home.categories")
+    }
+}
+
+/// YouTube Music's Listen again picks, filled down each column in feed order.
+/// A nil shelf reserves the same grid while Home loads.
+struct SpeedDialShelf: View {
+    @Environment(PlayerController.self) private var player
+    let shelf: HomeShelf?
+    let width: CGFloat
+    let onOpen: (ShelfItem) -> Void
+    let onMenu: (ShelfItem) -> Void
+
+    private let gap: CGFloat = 8
+    private let corner: CGFloat = 10
+
+    var body: some View {
+        // Leave a peek of the next column on phones. Wider layouts reveal more columns.
+        let side = min(132, max(1, (width - BrowseMetrics.gutter) / 3.35 - gap))
+        let rowCount = min(3, max(1, shelf?.items.count ?? 3))
+        let rows = Array(repeating: GridItem(.fixed(side), spacing: gap), count: rowCount)
+        VStack(alignment: .leading, spacing: 0) {
+            if shelf == nil {
+                SectionHeaderSkeleton()
+            } else {
+                BrowseSectionHeader(title: L10n.speedDial)
+            }
+            ScrollView(.horizontal, showsIndicators: false) {
+                LazyHGrid(rows: rows, spacing: gap) {
+                    if let shelf {
+                        let playing = PlayingMatch.shelf(shelf.items, current: player.currentSong)
+                        ForEach(IndexedShelfItem.list(shelf.items)) { entry in
+                            tile(entry.item, side: side, isCurrent: playing.contains(entry.index))
+                                .cardGestures(item: entry.item, onOpen: onOpen, onMenu: onMenu)
+                                .prefetchingCovers(after: entry.index, in: shelf.items, ahead: 6,
+                                                   pixels: ArtworkSize.card) { [$0.thumbnailUrl] }
+                        }
+                    } else {
+                        let columns = Int(ceil(width / (side + gap)))
+                        ForEach(0..<(columns * rowCount), id: \.self) { _ in
+                            ShimmerBlock(cornerRadius: corner)
+                                .frame(width: side, height: side)
+                        }
+                    }
+                }
+                .padding(.horizontal, BrowseMetrics.gutter)
+            }
+            .frame(height: CGFloat(rowCount) * (side + gap) - gap)
+            .scrollDisabled(shelf == nil)
+        }
+        .padding(.bottom, BrowseMetrics.shelfBottom)
+        .accessibilityHidden(shelf == nil)
+    }
+
+    private func tile(_ item: ShelfItem, side: CGFloat, isCurrent: Bool) -> some View {
+        CroppedArtwork(raw: item.thumbnailUrl, pixels: ArtworkSize.card, width: side, cornerRadius: corner)
+            .overlay(alignment: .bottomLeading) {
+                Text(item.title)
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.white)
+                    .lineLimit(1)
+                    .padding(.horizontal, 7)
+                    .padding(.top, 12)
+                    .padding(.bottom, 5)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(LinearGradient(colors: [.clear, .black.opacity(0.6), .black.opacity(0.82)],
+                                               startPoint: .top, endPoint: .bottom))
+            }
+            .clipShape(RoundedRectangle(cornerRadius: corner, style: .continuous))
+            .playingOverlay(isCurrent)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(item.title)
+            .accessibilityValue(isCurrent ? L10n.nowPlaying : item.subtitle)
+            .accessibilityAddTraits(.isButton)
+    }
+}
+
 /// `Shelf`: a heading over a sideways row of square cards.
 struct HomeShelfRow: View {
     @Environment(PlayerController.self) private var player
@@ -522,44 +635,5 @@ struct YouTubeCardShelf: View {
             .scrollClipDisabled()
         }
         .padding(.bottom, BrowseMetrics.shelfBottom)
-    }
-}
-
-/// YouTube Music's mood buttons above Home. "All" is plain Home.
-struct HomeChipRow: View {
-    let chips: [HomeChip]
-    let selected: HomeChip?
-    let onSelect: (HomeChip?) -> Void
-
-    var body: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
-                chip("All", on: selected == nil) { onSelect(nil) }
-                ForEach(chips) { item in
-                    chip(item.title, on: selected == item) { onSelect(selected == item ? nil : item) }
-                }
-            }
-            .padding(.horizontal, BrowseMetrics.gutter)
-        }
-        .scrollClipDisabled()
-        .padding(.bottom, 8)
-        .accessibilityIdentifier("home.moods")
-    }
-
-    private func chip(_ title: String, on: Bool, action: @escaping () -> Void) -> some View {
-        Button {
-            Haptics.shared.play(.select)
-            action()
-        } label: {
-            Text(title)
-                .font(.subheadline.weight(.medium))
-                .foregroundStyle(on ? Color.black : Color.primary)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 7)
-                .background(RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .fill(on ? Color.white : Color.primary.opacity(0.12)))
-        }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(on ? .isSelected : [])
     }
 }

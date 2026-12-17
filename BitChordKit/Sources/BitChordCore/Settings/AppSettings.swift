@@ -169,6 +169,11 @@ public final class AppSettings {
         didSet { write(.sleepTimerFadeOut, sleepTimerFadeOut) }
     }
 
+    /// Allow a newly connected Bluetooth output to resume a paused queue.
+    public var bluetoothAutoPlay: Bool = false {
+        didSet { write(.bluetoothAutoPlay, bluetoothAutoPlay) }
+    }
+
     /// Level every track to the same loudness using YouTube's per-track loudness figure
     /// (``ResolvedStream/loudnessDb``). On by default: a queue drawn from several sources spans
     /// mastering eras fifteen decibels apart. It is still a gain, so the audio pipeline readout
@@ -407,20 +412,32 @@ public final class AppSettings {
         didSet { write(.hideSongStatus, hideSongStatus) }
     }
 
+    public var homeLayout = HomeLayout() {
+        didSet {
+            guard !isLoading else { return }
+            do {
+                let data = try JSONEncoder().encode(homeLayout)
+                write(.homeLayout, String(decoding: data, as: UTF8.self))
+            } catch {
+                appSettingsLog.error("Could not save Home layout: \(error.localizedDescription, privacy: .public)")
+            }
+        }
+    }
+
     /// Hides the personalized "Top Picks for You" shelf on Home.
     public var hideTopPicks: Bool = false {
         didSet { write(.hideTopPicks, hideTopPicks) }
     }
 
-    /// Home, AutoPlay and radio exactly as YouTube Music gives them for the signed-in account:
-    /// none of BitChord's own picks (Top Picks, Find Your Mood, Recents, the New releases and
-    /// Explore supplements), no shelves dropped for overlapping, and AutoPlay's list unfiltered.
     /// The sideways swipe on song rows that queues a song. Off: on iOS 18 the row's drag could
     /// take the finger from the list and stop it scrolling, and the song's menu queues it as well.
     public var swipeSongsToQueue: Bool = false {
         didSet { write(.swipeSongsToQueue, swipeSongsToQueue) }
     }
 
+    /// Home, AutoPlay and radio exactly as YouTube Music gives them for the signed-in account:
+    /// none of BitChord's own picks (Top Picks, Find Your Mood, Recents, the New releases and
+    /// Explore supplements), no shelves dropped for overlapping, and AutoPlay's list unfiltered.
     public var pureYouTubeRecommendations: Bool = true {
         didSet { write(.pureYouTubeRecommendations, pureYouTubeRecommendations) }
     }
@@ -433,6 +450,15 @@ public final class AppSettings {
     /// The language (`hl`) YouTube Music's answers come in; empty for the app's own language.
     public var recommendationsLanguage: String = "en-IN" {
         didSet { write(.recommendationsLanguage, recommendationsLanguage) }
+    }
+
+    /// Show YouTube Music's Listen again shelf as a grid at the top of Home.
+    public var homeSpeedDial = false {
+        didSet { write(.homeSpeedDial, homeSpeedDial) }
+    }
+
+    public var hideHomeChips = false {
+        didSet { write(.hideHomeChips, hideHomeChips) }
     }
 
     public var hideRecents = false {
@@ -516,6 +542,10 @@ public final class AppSettings {
     /// A looping video behind the cover when one is published for the track.
     public var animatedCanvas: Bool = true {
         didSet { write(.animatedCanvas, animatedCanvas) }
+    }
+
+    public var disableArtistVideo: Bool = false {
+        didSet { write(.disableArtistVideo, disableArtistVideo) }
     }
 
     /// Whether ``animatedCanvas`` may stream on a metered connection. Off by default: a clip loops
@@ -1216,6 +1246,7 @@ public final class AppSettings {
         skipSilence = readBool(.skipSilence, default: false)
         hapticFeedbackEnabled = readBool(.hapticFeedbackEnabled, default: true)
         sleepTimerFadeOut = readBool(.sleepTimerFadeOut, default: true)
+        bluetoothAutoPlay = readBool(.bluetoothAutoPlay, default: false)
         loudnessNormalization = readBool(.loudnessNormalization, default: true)
         loudnessOffOnSpeaker = readBool(.loudnessOffOnSpeaker, default: true)
         dolbyAtmos = readBool(.dolbyAtmos, default: true)
@@ -1258,11 +1289,20 @@ public final class AppSettings {
         hideStatusBarInPlayer = readBool(.hideStatusBarInPlayer, default: false)
         showQueueHistory = readBool(.showQueueHistory, default: false)
         hideSongStatus = readBool(.hideSongStatus, default: false)
+        do {
+            let json = readString(.homeLayout) ?? "{}"
+            homeLayout = try JSONDecoder().decode(HomeLayout.self, from: Data(json.utf8))
+        } catch {
+            appSettingsLog.error("Could not read Home layout: \(error.localizedDescription, privacy: .public)")
+            homeLayout = HomeLayout()
+        }
         hideTopPicks = readBool(.hideTopPicks, default: false)
         pureYouTubeRecommendations = readBool(.pureYouTubeRecommendations, default: true)
         swipeSongsToQueue = readBool(.swipeSongsToQueue, default: false)
         recommendationsCountry = readString(.recommendationsCountry) ?? "IN"
         recommendationsLanguage = readString(.recommendationsLanguage) ?? "en-IN"
+        homeSpeedDial = readBool(.homeSpeedDial, default: false)
+        hideHomeChips = readBool(.hideHomeChips, default: false)
         hideRecents = readBool(.hideRecents, default: false)
         hideHomeVideos = readBool(.hideHomeVideos, default: false)
         hideHomeMoods = readBool(.hideHomeMoods, default: false)
@@ -1278,6 +1318,7 @@ public final class AppSettings {
         liveActivityEnabled = readBool(.liveActivityEnabled, default: false)
 
         animatedCanvas = readBool(.animatedCanvas, default: true)
+        disableArtistVideo = readBool(.disableArtistVideo, default: false)
         signatureAPIEnabled = readBool(.signatureAPIEnabled, default: false)
         signatureAPIURL = readString(.signatureAPIURL) ?? ""
         canvasOverCellular = readBool(.canvasOverCellular, default: false)

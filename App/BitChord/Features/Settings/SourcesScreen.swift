@@ -63,6 +63,7 @@ struct SourcesList: View {
     let tester: RemoteLibraryTester
     @Environment(AppSettings.self) private var settings
     @State private var editMode: EditMode = .inactive
+    @State private var proxyTarget: ProxyTarget?
 
     var body: some View {
         @Bindable var settings = settings
@@ -85,6 +86,13 @@ struct SourcesList: View {
                             }
                         }
                         .contextMenu {
+                            if config.kind == .addon {
+                                Button {
+                                    proxyTarget = ProxyTarget(source: config, destination: config.baseUrl)
+                                } label: {
+                                    Label(L10n.tr("source_proxy_edit"), systemImage: "network")
+                                }
+                            }
                             if SourcesModel.isEditable(config) {
                                 Button {
                                     editing = config
@@ -120,6 +128,12 @@ struct SourcesList: View {
                 AddSourceRow { editing = SourceConfig(kind: .addon) }
                     .moveDisabled(true)
                     .deleteDisabled(true)
+                SettingsRow(symbol: "network", title: L10n.tr("addon_proxy"),
+                            subtitle: L10n.tr("addon_proxy_scope"), value: ProxyTarget.summary(nil)) {
+                    proxyTarget = defaultProxy
+                }
+                .moveDisabled(true)
+                .deleteDisabled(true)
             }
 
             // Personal libraries rather than catalogues: they hold the listener's own files and
@@ -142,6 +156,20 @@ struct SourcesList: View {
         }
         .settingsGroupList()
         .environment(\.editMode, $editMode)
+        .sheet(item: $proxyTarget) { target in
+            AddonProxyEditor(target: target) {
+                model.registry.reloadAddonRoutes()
+                Task { await model.refreshHealth() }
+            }
+        }
+        #if DEBUG
+        .onAppear {
+            if SettingsDebugLaunch.rawTarget == "addonProxy" { proxyTarget = defaultProxy }
+            if SettingsDebugLaunch.rawTarget == "sourceProxy", let addon = addons.first(where: { $0.kind == .addon }) {
+                proxyTarget = ProxyTarget(source: addon, destination: addon.baseUrl)
+            }
+        }
+        #endif
         .toolbar {
             if !addons.isEmpty {
                 ToolbarItem(placement: .topBarTrailing) {
@@ -158,6 +186,11 @@ struct SourcesList: View {
                 editMode = .inactive
             }
         }
+    }
+
+    private var defaultProxy: ProxyTarget {
+        let addon = model.addons.first { $0.kind == .addon && $0.enabled }
+        return ProxyTarget(source: nil, destination: addon?.baseUrl ?? "")
     }
 
     private func row(_ config: SourceConfig, position: Int, ceiling: AudioQuality) -> some View {
@@ -329,6 +362,8 @@ private struct RemoteLibrarySection: View {
 /// so the closest native control is a small form sheet with the same fields and actions.
 struct AddonEditorSheet: View {
     @State var model: AddonEditorModel
+    @State private var proxyTarget: ProxyTarget?
+    @State private var proxySummary: String?
     var onDone: () -> Void = {}
     @Environment(\.dismiss) private var dismiss
 
@@ -336,7 +371,7 @@ struct AddonEditorSheet: View {
         NavigationStack {
             Form {
                 Section {
-                    TextField("https://my-addon.example.com", text: $model.url)
+                    TextField(L10n.webdavServerUrl, text: $model.url)
                         .keyboardType(.URL)
                         .textContentType(.URL)
                         .textInputAutocapitalization(.never)
@@ -346,7 +381,18 @@ struct AddonEditorSheet: View {
                         .onSubmit { save() }
                         .accessibilityIdentifier("addonEditor.url")
                 } footer: {
-                    EditorStatus(status: model.status, isGood: model.statusIsGood, description: L10n.addonUrlDescription)
+                    EditorStatus(status: model.addressError ?? model.status,
+                                 isGood: model.addressError == nil && model.statusIsGood,
+                                 description: L10n.addonUrlDescription)
+                }
+                if model.original.kind == .addon {
+                    Section {
+                        SettingsRow(symbol: "network", title: L10n.tr("source_proxy"),
+                                    subtitle: proxySummary ?? ProxyTarget.summary(model.original.id)) {
+                            proxyTarget = ProxyTarget(source: model.original, destination: model.url)
+                        }
+                        .disabled(model.busy)
+                    }
                 }
                 Section {
                     Button(model.busy ? L10n.testing : L10n.test) {
@@ -364,6 +410,13 @@ struct AddonEditorSheet: View {
                 }
             }
             .navigationTitle(model.title)
+            .sheet(item: $proxyTarget) { target in
+                AddonProxyEditor(target: target) {
+                    proxySummary = ProxyTarget.summary(model.original.id)
+                    model.proxyChanged()
+                    if !model.isNew { onDone() }
+                }
+            }
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -376,6 +429,7 @@ struct AddonEditorSheet: View {
             .interactiveDismissDisabled(model.busy)
         }
         .presentationDetents([.medium, .large])
+        .onDisappear { model.discardUnusedProxy() }
     }
 
     private func save() {
@@ -506,6 +560,205 @@ extension AppModel {
         case .smb:
             let credentials = SmbCredentials(host: v[0], share: v[1], basePath: v[2], username: v[3], password: values[4])
             try await SmbClient(credentials: credentials, pool: smbPool(for: credentials)).testConnection()
+        }
+    }
+}
+
+// MARK: - Addon routing
+
+private struct ProxyTarget: Identifiable {
+    let source: SourceConfig?
+    let destination: String
+    var id: String { source?.id ?? "default" }
+
+    static func summary(_ id: String?) -> String {
+        do {
+            let route = try AddonProxyStore.shared.settings(for: id, includeCredentials: false)
+            switch route.mode {
+            case .inherit: return L10n.tr("addon_proxy_inherit")
+            case .direct: return id == nil ? L10n.off : L10n.tr("source_proxy_direct")
+            case .custom: return route.transport == .http ? "HTTP" : "SOCKS5"
+            }
+        } catch {
+            return L10n.tr("addon_proxy_storage")
+        }
+    }
+
+    // The editor and the connection check only need the server origin.
+    var origin: String {
+        guard var parts = URLComponents(string: destination.trimmingCharacters(in: .whitespacesAndNewlines)),
+              parts.host?.isEmpty == false else { return "" }
+        parts.user = nil
+        parts.password = nil
+        parts.path = ""
+        parts.query = nil
+        parts.fragment = nil
+        return parts.string ?? ""
+    }
+}
+
+private struct AddonProxyEditor: View {
+    let target: ProxyTarget
+    let onSave: () -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var draft = AddonProxy(mode: .direct)
+    @State private var address = ""
+    @State private var failure: String?
+    @State private var connected = false
+    @State private var testing = false
+    @State private var loaded = false
+    @State private var check: Task<Void, Never>?
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    if target.source == nil {
+                        Toggle(L10n.tr("proxy_enable"), isOn: Binding(
+                            get: { draft.mode == .custom },
+                            set: { draft.mode = $0 ? .custom : .direct }
+                        ))
+                        .tint(AppTheme.switchTint)
+                    } else {
+                        Picker(L10n.tr("proxy_mode"), selection: $draft.mode) {
+                            Text(L10n.tr("addon_proxy_inherit")).tag(AddonProxy.Mode.inherit)
+                            Text(L10n.tr("source_proxy_direct")).tag(AddonProxy.Mode.direct)
+                            Text(L10n.tr("source_proxy_custom")).tag(AddonProxy.Mode.custom)
+                        }
+                    }
+                } footer: {
+                    if let source = target.source {
+                        Text(source.label.isEmpty ? L10n.addAddon : source.displayName)
+                    } else {
+                        Text(L10n.tr("addon_proxy_scope"))
+                    }
+                }
+                if draft.mode == .custom {
+                    Section {
+                        Picker(L10n.tr("proxy_protocol"), selection: $draft.transport) {
+                            Text("HTTP").tag(AddonProxy.Transport.http)
+                            Text("SOCKS5").tag(AddonProxy.Transport.socks5)
+                        }
+                        .pickerStyle(.segmented)
+                        TextField(L10n.tr("proxy_host"), text: $draft.host)
+                            .keyboardType(.asciiCapable)
+                        TextField(L10n.tr("proxy_port"), text: $draft.port)
+                            .keyboardType(.numberPad)
+                    }
+                    Section {
+                        TextField(L10n.tr("proxy_username"), text: $draft.username)
+                            .textContentType(.username)
+                        SecureField(L10n.tr("proxy_password"), text: $draft.password)
+                            .textContentType(.password)
+                    } footer: {
+                        Text(L10n.tr("proxy_credentials_hint"))
+                    }
+                    Section {
+                        TextField(L10n.webdavServerUrl, text: $address)
+                            .keyboardType(.URL)
+                        Button(action: testConnection) {
+                            HStack {
+                                if testing { ProgressView() }
+                                Text(testing ? L10n.testing : L10n.tr("proxy_test"))
+                            }
+                        }
+                        .disabled(address.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    } header: {
+                        Text(L10n.webdavServerUrl)
+                    } footer: {
+                        if connected { Label(L10n.connected, systemImage: "checkmark.circle.fill").foregroundStyle(.green) }
+                    }
+                }
+                if let failure {
+                    Section {
+                        Label(failure, systemImage: "exclamationmark.triangle").foregroundStyle(.red)
+                        if !loaded {
+                            Button(L10n.resetToDefault) {
+                                draft = AddonProxy(mode: target.source == nil ? .direct : .inherit)
+                                loaded = true
+                                resetResult()
+                            }
+                        }
+                    }
+                }
+            }
+            .textInputAutocapitalization(.never)
+            .autocorrectionDisabled()
+            .scrollDismissesKeyboard(.interactively)
+            .disabled(testing)
+            .navigationTitle(target.source == nil ? L10n.tr("addon_proxy") : L10n.tr("source_proxy_edit"))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(L10n.cancel) { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(L10n.save, action: save).disabled(testing || !loaded)
+                }
+            }
+            .onChange(of: draft) { _, _ in resetResult() }
+            .onChange(of: address) { _, _ in resetResult() }
+            .onAppear {
+                guard !loaded else { return }
+                do {
+                    draft = try AddonProxyStore.shared.settings(for: target.source?.id)
+                    address = target.origin
+                    loaded = true
+                } catch {
+                    DebugLog.w("AddonProxy", "Could not read the saved route")
+                    failure = L10n.tr("addon_proxy_storage")
+                }
+            }
+            .onDisappear { check?.cancel() }
+        }
+    }
+
+    private func resetResult() {
+        guard loaded else { return }
+        failure = nil
+        connected = false
+    }
+
+    private func testConnection() {
+        resetResult()
+        guard let url = URL(string: address.trimmingCharacters(in: .whitespacesAndNewlines)),
+              ["https", "http"].contains(url.scheme?.lowercased()), url.host?.isEmpty == false else {
+            failure = L10n.listenTogetherInvalidServerUrl
+            return
+        }
+        testing = true
+        check = Task {
+            defer { testing = false }
+            do {
+                try await draft.checkConnection(to: url)
+                connected = true
+            } catch {
+                if !Task.isCancelled { failure = message(for: error) }
+            }
+        }
+    }
+
+    private func save() {
+        do {
+            try AddonProxyStore.shared.save(draft, for: target.source?.id)
+            onSave()
+            dismiss()
+        } catch {
+            DebugLog.w("AddonProxy", "Could not save the proxy settings")
+            connected = false
+            failure = message(for: error)
+        }
+    }
+
+    private func message(for error: Error) -> String {
+        if let failure = error as? AddonAddress.Failure { return failure.settingsMessage }
+        if error is KeychainError { return L10n.tr("addon_proxy_storage") }
+        switch error as? AddonProxy.Failure {
+        case .host: return L10n.tr("proxy_invalid_host")
+        case .port: return L10n.tr("proxy_invalid_port")
+        case .credentials: return L10n.tr("addon_proxy_pair")
+        case .rejected: return L10n.tr("proxy_auth_failed")
+        default: return L10n.tr("proxy_unavailable")
         }
     }
 }

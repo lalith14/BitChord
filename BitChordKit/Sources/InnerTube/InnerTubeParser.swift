@@ -226,23 +226,28 @@ public enum InnerTubeParser {
         return out
     }
 
-    /// YouTube Music's mood buttons above Home: `sectionListRenderer.header.chipCloudRenderer`.
-    static func parseHomeChips(_ response: InnerTubeJSON) -> [HomeChip] {
-        let chips = response.o("contents").o("singleColumnBrowseResultsRenderer").a("tabs")?.first
-            .o("tabRenderer").o("content").o("sectionListRenderer").o("header").o("chipCloudRenderer").a("chips") ?? []
-        return chips.compactMap { chip in
-            let renderer = chip.o("chipCloudChipRenderer")
-            let title = renderer.o("text").runs()
-            guard !title.isBlankText else { return nil }
-            let endpoint = renderer.o("navigationEndpoint").o("browseEndpoint")
-            return HomeChip(title: title, params: endpoint.s("params"))
-        }
+    private static func sectionList(_ response: InnerTubeJSON) -> InnerTubeJSON? {
+        response.o("contents").o("singleColumnBrowseResultsRenderer").a("tabs")?.first
+            .o("tabRenderer").o("content").o("sectionListRenderer")
     }
 
-    /// `contents.singleColumnBrowseResultsRenderer.tabs[0].tabRenderer.content.sectionListRenderer.contents`.
     private static func sectionListContents(_ response: InnerTubeJSON) -> [InnerTubeJSON] {
-        response.o("contents").o("singleColumnBrowseResultsRenderer").a("tabs")?.first
-            .o("tabRenderer").o("content").o("sectionListRenderer").a("contents") ?? []
+        sectionList(response).a("contents") ?? []
+    }
+
+    /// Ignore the unfiltered button and any chips that navigate away from Home.
+    static func parseHomeChips(_ response: InnerTubeJSON) -> [HomeChip] {
+        let chips = sectionList(response).o("header").o("chipCloudRenderer").a("chips") ?? []
+        var titles = Set<String>()
+        return chips.compactMap { chip in
+            guard let renderer = chip.o("chipCloudChipRenderer"),
+                  let endpoint = renderer.o("navigationEndpoint").o("browseEndpoint"),
+                  endpoint.s("browseId") == "FEmusic_home",
+                  let params = endpoint.s("params"), !params.isBlankText else { return nil }
+            let title = renderer.o("text").runs().trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !title.isEmpty, titles.insert(title).inserted else { return nil }
+            return HomeChip(title: title, params: params)
+        }
     }
 
     /// The Moods & genres browse page is a set of navigation-button grids, not a normal carousel.
@@ -743,6 +748,8 @@ public enum InnerTubeParser {
             // music-video upload gives itself away with widescreen art where a catalogue track has
             // square album cover art.
             isVideo: rowType == "video" || thumbnails.isNotSquare(),
+            isPodcast: rowType == "episode" || rowType == "podcast" || linksToPodcast(subtitleRuns)
+                || renderer.o("overlay").findString("musicVideoType") == "MUSIC_VIDEO_TYPE_PODCAST_EPISODE",
             // Only playlist rows carry one; on an album or a search hit this is simply absent, which
             // is what makes "remove from playlist" offer itself exactly where it means something.
             setVideoId: renderer.o("playlistItemData").s("playlistSetVideoId"),
@@ -1074,6 +1081,13 @@ public enum InnerTubeParser {
 
     // MARK: - Watch queue
 
+    private static func linksToPodcast(_ runs: [InnerTubeJSON]) -> Bool {
+        runs.contains {
+            $0.o("navigationEndpoint").o("browseEndpoint").o("browseEndpointContextSupportedConfigs")
+                .o("browseEndpointContextMusicConfig").s("pageType")?.contains("PODCAST_SHOW") == true
+        }
+    }
+
     /// Tracks of a watch queue (`next` response) — the AutoPlay radio mix or station queue.
     static func parseWatchQueue(_ root: InnerTubeJSON, preferAudio: Bool = false) -> [Song] {
         var replacements: [String: InnerTubeJSON] = [:]
@@ -1133,7 +1147,9 @@ public enum InnerTubeParser {
                 albumName: credits.albumName,
                 // A catalogue track is credited "Artist • Album • Year"; the matching music video is
                 // "Artist • 417M views • 2.4M likes".
-                isVideo: byline.contains { $0.range(of: "views", options: .caseInsensitive) != nil },
+                isVideo: byline.contains { $0.range(of: "views", options: .caseInsensitive) != nil }
+                    || ["MUSIC_VIDEO_TYPE_OMV", "MUSIC_VIDEO_TYPE_UGC"].contains(panelVideoType(renderer) ?? ""),
+                isPodcast: panelVideoType(renderer) == "MUSIC_VIDEO_TYPE_PODCAST_EPISODE" || linksToPodcast(bylineRuns),
                 isExplicit: hasExplicitBadge(renderer)
             )
             if byId.updateValue(song, forKey: videoId) == nil { order.append(videoId) }
@@ -1141,13 +1157,16 @@ public enum InnerTubeParser {
         return order.compactMap { byId[$0] }
     }
 
-    private static func isPanelAudioTrack(_ renderer: InnerTubeJSON) -> Bool {
-        let videoType = renderer.o("navigationEndpoint")
+    private static func panelVideoType(_ renderer: InnerTubeJSON) -> String? {
+        renderer.o("navigationEndpoint")
             .o("watchEndpoint")
             .o("watchEndpointMusicSupportedConfigs")
             .o("watchEndpointMusicConfig")
             .s("musicVideoType")
-        if let videoType {
+    }
+
+    private static func isPanelAudioTrack(_ renderer: InnerTubeJSON) -> Bool {
+        if let videoType = panelVideoType(renderer) {
             return videoType == "MUSIC_VIDEO_TYPE_ATV"
         }
         let byline = (renderer.o("longBylineText").a("runs") ?? []).map { $0.s("text") ?? "" }

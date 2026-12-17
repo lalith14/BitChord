@@ -209,6 +209,8 @@ public final class AudioPlayerEngine {
     /// Told of every audio-session event after the engine has acted on it, so a host that follows
     /// something else (Listen Together) can tell a pause the user asked for from one the system did.
     @ObservationIgnored public var onAudioSessionEvent: ((AudioSessionEvent) -> Void)?
+    /// Ask the host for the current preference and party state at connection time.
+    @ObservationIgnored public var shouldResumeOnBluetooth: (@MainActor () -> Bool)?
 
     // MARK: - Internals
 
@@ -230,6 +232,8 @@ public final class AudioPlayerEngine {
     @ObservationIgnored var audioSession: AudioSessionControlling?
     #endif
     @ObservationIgnored var resumeAfterInterruption = false
+    /// Only queue restoration and losing an active output allow a Bluetooth resume.
+    @ObservationIgnored var canResumeOnBluetooth = false
 
     @ObservationIgnored public internal(set) var isLoadingItem = false
     /// The item opened last and when it was asked for, until its first audio is logged: the one
@@ -390,9 +394,6 @@ public final class AudioPlayerEngine {
 
     // MARK: - Transport
 
-    /// Makes `item` current, at `start` seconds. `playWhenReady` nil keeps the current intent; pass
-    /// false to restore a queue on launch without starting it. If `item` is the preloaded next
-    /// item, it starts at once from the preloaded copy.
     private func ensureRemoteCommandsActive() {
         guard !remoteCommandsActive, let remoteCommands else { return }
         remoteCommandsActive = true
@@ -401,6 +402,14 @@ public final class AudioPlayerEngine {
         }
     }
 
+    /// Restore the saved position without starting playback, even with headphones already connected.
+    public func restore(_ item: PlayableItem, startingAt start: TimeInterval) {
+        load(item, startingAt: start, playWhenReady: false)
+        canResumeOnBluetooth = true
+    }
+
+    /// Makes `item` current at `start` seconds. A nil play intent keeps the current transport
+    /// state. If the item is already preloaded, it starts from that copy.
     public func load(_ item: PlayableItem, startingAt start: TimeInterval = 0, playWhenReady play: Bool? = nil) {
         if play == true || playWhenReady {
             ensureRemoteCommandsActive()
@@ -707,6 +716,7 @@ public final class AudioPlayerEngine {
     }
 
     func setPlayWhenReady(_ value: Bool) {
+        canResumeOnBluetooth = false
         playWhenReady = value
         #if os(iOS)
         if value { audioSession?.activate() }

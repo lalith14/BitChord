@@ -772,9 +772,7 @@ struct PlayerTapThrottle {
 
 // MARK: - Lyrics / output / queue row
 
-/// The row both layouts end on: lyrics, a capsule, the queue. The capsule is where the sound goes
-/// (output and party) normally, and how the queue plays (shuffle, repeat, AutoPlay) while the
-/// queue is up — that's when those are what you're about to reach for.
+/// Output stays available in both layouts while Queue shows the playback controls inline.
 struct PlayerActionRow: View {
     @Environment(AppSettings.self) private var settings
     let panes: PlayerPaneState
@@ -789,9 +787,24 @@ struct PlayerActionRow: View {
     var onToggleAutoplay: () -> Void
     var onOpenOutput: () -> Void
     var onParty: () -> Void
+    var controlsLocked = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    @State private var shuffleTaps = PlayerTapThrottle(window: PlayerTapThrottle.shuffle)
-    @State private var autoplayTaps = PlayerTapThrottle(window: PlayerTapThrottle.autoplay)
+    private var modeBadge: QueueModeIcon? {
+        if repeatMode == .one { return .repeatOne }
+        if shuffleEnabled { return .shuffle }
+        if repeatMode == .all { return .repeatAll }
+        return nil
+    }
+
+    private var queueStatus: String {
+        guard !panes.queueOpen else { return "" }
+        var labels: [String] = []
+        if shuffleEnabled { labels.append(L10n.shuffleOn) }
+        if repeatMode != .off { labels.append(PlayerRepeatText.label(repeatMode)) }
+        if autoplayEnabled { labels.append(L10n.autoplayOn) }
+        return labels.joined(separator: ", ")
+    }
 
     var body: some View {
         HStack {
@@ -802,59 +815,59 @@ struct PlayerActionRow: View {
             }
             .accessibilityIdentifier("nowPlaying.lyrics")
             Spacer(minLength: 8)
-            ZStack {
-                if panes.queueOpen {
-                    queueModes.transition(.opacity.combined(with: .scale(scale: 0.96)))
-                } else if settings.showListenTogetherButton || party.inParty {
-                    outputPill.transition(.opacity.combined(with: .scale(scale: 0.96)))
-                } else {
-                    BottomGlyph(symbol: "headphones", label: L10n.audioOutput) {
-                        Haptics.shared.play(.tap)
-                        onOpenOutput()
-                    }
-                    .accessibilityIdentifier("nowPlaying.output")
+            if settings.showListenTogetherButton || party.inParty {
+                outputPill
+            } else {
+                BottomGlyph(symbol: "headphones", label: L10n.audioOutput) {
+                    Haptics.shared.play(.tap)
+                    onOpenOutput()
                 }
+                .accessibilityIdentifier("nowPlaying.output")
             }
-            .animation(.spring(response: 0.3, dampingFraction: 0.82), value: panes.queueOpen)
             Spacer(minLength: 8)
             BottomGlyph(symbol: AppSymbol.queue, highlighted: panes.queueOpen, label: L10n.upNext) {
                 Haptics.shared.play(panes.queueOpen ? .tap : .expand)
                 onToggleQueue()
             }
+            .overlay {
+                ZStack {
+                    if !panes.queueOpen, let modeBadge { badge(modeBadge, bottom: false) }
+                    if !panes.queueOpen, autoplayEnabled { badge(.autoplay, bottom: true) }
+                }
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+                .animation(.easeInOut(duration: 0.18), value: panes.queueOpen)
+                .animation(.easeInOut(duration: 0.18), value: modeBadge)
+                .animation(.easeInOut(duration: 0.18), value: autoplayEnabled)
+                .transaction { transaction in
+                    if reduceMotion || settings.reduceAnimation {
+                        transaction.animation = nil
+                        transaction.disablesAnimations = true
+                    }
+                }
+            }
+            .accessibilityValue(queueStatus)
+            .accessibilityActions {
+                if !controlsLocked && !panes.queueOpen {
+                    Button(shuffleEnabled ? L10n.shuffleOff : L10n.shuffleOn, action: onToggleShuffle)
+                    Button(PlayerRepeatText.nextLabel(repeatMode), action: onCycleRepeat)
+                    Button(autoplayEnabled ? L10n.autoplayOff : L10n.autoplayOn, action: onToggleAutoplay)
+                }
+            }
             .accessibilityIdentifier("nowPlaying.queue")
         }
     }
 
-    private var queueModes: some View {
-        Pill {
-            PillSegment(symbol: AppSymbol.shuffle, highlighted: shuffleEnabled, width: 52,
-                        label: shuffleEnabled ? L10n.shuffleOn : L10n.shuffleOff) {
-                guard shuffleTaps.allow() else { return }
-                Haptics.shared.play(shuffleEnabled ? .toggleOff : .toggleOn)
-                onToggleShuffle()
-            }
-            .accessibilityIdentifier("nowPlaying.shuffle")
-            PillDivider()
-            PillSegment(symbol: repeatMode == .one ? AppSymbol.repeatOne : AppSymbol.repeatAll,
-                        highlighted: repeatMode != .off, width: 52, label: PlayerRepeatText.label(repeatMode)) {
-                // Three states, so the buzz tracks the edges of the cycle.
-                switch repeatMode {
-                case .off: Haptics.shared.play(.toggleOn)
-                case .one: Haptics.shared.play(.toggleOff)
-                case .all: Haptics.shared.play(.select)
-                }
-                onCycleRepeat()
-            }
-            .accessibilityIdentifier("nowPlaying.repeat")
-            PillDivider()
-            PillSegment(symbol: AppSymbol.infinity, highlighted: autoplayEnabled, width: 52,
-                        label: autoplayEnabled ? L10n.autoplayOn : L10n.autoplayOff) {
-                guard autoplayTaps.allow() else { return }
-                Haptics.shared.play(autoplayEnabled ? .toggleOff : .toggleOn)
-                onToggleAutoplay()
-            }
-            .accessibilityIdentifier("nowPlaying.autoplay")
-        }
+    private func badge(_ icon: QueueModeIcon, bottom: Bool) -> some View {
+        icon
+            .frame(width: 15, height: 15)
+            .foregroundStyle(.white)
+            .frame(width: 17, height: 17)
+            .background(Color.black.opacity(0.55), in: Circle())
+            .overlay(Circle().strokeBorder(.white.opacity(0.28), lineWidth: 0.5))
+            .id(icon)
+            .transition(.opacity.combined(with: .scale(scale: 0.8)))
+            .offset(x: 14, y: bottom ? 12 : -12)
     }
 
     private var outputPill: some View {
@@ -876,6 +889,14 @@ struct PlayerActionRow: View {
 }
 
 enum PlayerRepeatText {
+    static func nextLabel(_ mode: RepeatMode) -> String {
+        switch mode {
+        case .off: L10n.repeatAll
+        case .all: L10n.repeatOne
+        case .one: L10n.repeatOff
+        }
+    }
+
     static func label(_ mode: RepeatMode) -> String {
         switch mode {
         case .off: return L10n.repeatOff

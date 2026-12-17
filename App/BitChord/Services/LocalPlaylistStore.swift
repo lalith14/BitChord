@@ -161,6 +161,18 @@ final class LocalPlaylistStore {
         return playlist
     }
 
+    /// An imported playlist keeps its identity and position when a suggestion is added.
+    func appendSong(_ song: Song, to browseId: String) throws {
+        guard let index = playlists.firstIndex(where: { $0.browseId == browseId }) else {
+            throw CocoaError(.fileNoSuchFile)
+        }
+        guard !playlists[index].songs.contains(where: { $0.videoId == song.videoId }) else { return }
+        var updated = playlists
+        updated[index].songs.append(song)
+        try write(updated)
+        playlists = updated
+    }
+
     func deletePlaylist(_ idOrBrowseId: String) {
         let cleanId = stripPrefix(idOrBrowseId)
         let next = playlists.filter { $0.id != cleanId && $0.id != idOrBrowseId && $0.browseId != idOrBrowseId }
@@ -223,12 +235,14 @@ final class LocalPlaylistStore {
         }
     }
 
+    private func write(_ updated: [LocalPlaylist]) throws {
+        try FileManager.default.createDirectory(at: storageURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try JSONEncoder().encode(updated).write(to: storageURL, options: .atomic)
+    }
+
     private func persist() {
         do {
-            let folder = storageURL.deletingLastPathComponent()
-            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-            let data = try JSONEncoder().encode(playlists)
-            try data.write(to: storageURL, options: [.atomic])
+            try write(playlists)
         } catch {
             localPlaylistLog.error("Failed to save local playlists: \(error.localizedDescription, privacy: .public)")
         }

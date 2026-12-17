@@ -223,6 +223,11 @@ final class PlayerController {
         queue.queueLabel = L10n.queue
         queue.onCurrentItemChange = { [weak self] change in self?.queueDidChangeItem(change) }
         engine.delegate = self
+        engine.shouldResumeOnBluetooth = { [weak self] in
+            guard let self else { return false }
+            return self.settings.bluetoothAutoPlay && self.currentSong != nil &&
+                !self.isInParty && !self.isSwappingVersion
+        }
         engine.sourceRecovery = { [weak self, sources] item, reason in
             if let self, await self.fellBackToYouTube(item, reason: reason) { return nil }
             return await sources.recoveredSource(for: item, reason: reason)
@@ -1077,8 +1082,12 @@ final class PlayerController {
         }
         if engineBase != itemID { currentStream = nil }
         let start = TimeInterval(max(change.startPositionMs, 0)) / 1_000
-        let play = change.reason == .restored ? false : playWhenReady
-        engine.load(sources.item(for: song), startingAt: start, playWhenReady: play)
+        let item = sources.item(for: song)
+        if change.reason == .restored {
+            engine.restore(item, startingAt: start)
+        } else {
+            engine.load(item, startingAt: start, playWhenReady: playWhenReady)
+        }
     }
 
     private func bindQueue() {

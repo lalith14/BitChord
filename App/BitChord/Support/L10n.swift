@@ -168,6 +168,10 @@ enum L10n {
     static var autoLoginSubtitle: String { tr("auto_login_subtitle") }
     /// Sign in to YouTube on your phone
     static var autoLoginTitle: String { tr("auto_login_title") }
+    /// Auto-play on Bluetooth connection
+    static var bluetoothAutoPlay: String { tr("auto_play_on_bluetooth_connection") }
+    /// Resumes playback when Bluetooth headphones or a speaker connect, unless you paused it yourself
+    static var bluetoothAutoPlaySubtitle: String { tr("auto_play_on_bluetooth_connection_subtitle") }
     /// Quick picks
     static var autoQuickPicks: String { tr("auto_quick_picks") }
     /// Recent
@@ -264,6 +268,8 @@ enum L10n {
     static var checking: String { tr("checking") }
     /// Chinese (Simplified)
     static var chinese: String { tr("chinese") }
+    /// Chinese (Traditional)
+    static var chineseTraditional: String { tr("chinese_traditional") }
     /// Choose a channel
     static var chooseAChannel: String { tr("choose_a_channel") }
     /// Choose file
@@ -344,6 +350,8 @@ enum L10n {
     static var customizeCard: String { tr("customize_card") }
     /// Status, wording and both buttons
     static var customizeCardSubtitle: String { tr("customize_card_subtitle") }
+    static var customizeHome: String { tr("customize_home") }
+    static var customizeHomeSubtitle: String { tr("customize_home_subtitle") }
     /// Dark
     static var dark: String { tr("dark") }
     /// Data-Saver
@@ -380,6 +388,10 @@ enum L10n {
     static var directSourceStreamQueueOnlySubtitle: String { tr("direct_source_stream_queue_only_subtitle") }
     /// Start on a higher priority source; YouTube remains the fallback.
     static var directSourceStreamSubtitle: String { tr("direct_source_stream_subtitle") }
+    /// Disable artist’s looping video
+    static var disableArtistVideo: String { tr("disable_artist_video") }
+    /// Shows a still photo on artist pages and in Home Top Picks.
+    static var disableArtistVideoSubtitle: String { tr("disable_artist_video_subtitle") }
     /// Disable blend effects
     static var disableBlendEffects: String { tr("disable_blend_effects") }
     /// Keep player text, icons and dark menus neutral as artwork changes.
@@ -656,6 +668,8 @@ enum L10n {
     static var hebrew: String { tr("hebrew") }
     /// Hi-Res Lossless
     static var hiResLossless: String { tr("hi_res_lossless") }
+    /// Hide Category Chips
+    static var hideHomeChips: String { tr("hide_home_chips") }
     /// Hide Find Your Mood
     static var hideHomeMoods: String { tr("hide_home_moods") }
     /// Hide videos from Home
@@ -692,6 +706,8 @@ enum L10n {
     static var keepScreenOn: String { tr("keep_screen_on") }
     /// Prevents Auto-Lock while music plays with Now Playing open
     static var keepScreenOnSubtitle: String { tr("keep_screen_on_subtitle") }
+    /// Korean
+    static var korean: String { tr("korean") }
     /// Share diagnostic log
     static var shareDiagnosticLog: String { tr("share_diagnostic_log") }
     /// Send the log file when no Mac is around
@@ -728,6 +744,8 @@ enum L10n {
     static var historySignInRequired: String { tr("history_sign_in_required") }
     /// Home
     static var home: String { tr("home") }
+    /// Nothing here for this one right now.
+    static var homeChipEmpty: String { tr("home_chip_empty") }
     /// %1$d AM
     static func hourAm(_ a1: Int) -> String { String(format: tr("hour_am"), locale: LanguageBundle.locale, a1) }
     /// %1$d PM
@@ -1280,6 +1298,8 @@ enum L10n {
     static var paxsenixApiKeyMissing: String { tr("paxsenix_api_key_missing") }
     /// Performance
     static var performance: String { tr("performance") }
+    /// Persian
+    static var persian: String { tr("persian") }
     /// Personal
     static var personal: String { tr("personal") }
     /// %1$s’s Phone
@@ -1905,6 +1925,10 @@ enum L10n {
     static var spatialAudioSubtitle: String { tr("spatial_audio_subtitle") }
     /// sp_dc token
     static var spdcToken: String { tr("spdc_token") }
+    /// Speed dial
+    static var speedDial: String { tr("speed_dial") }
+    /// Show YouTube's Listen again as a grid at the top of Home
+    static var speedDialSubtitle: String { tr("speed_dial_subtitle") }
     static var betterLyricsConnect: String { tr("better_lyrics_connect") }
     static var betterLyricsConnectDetail: String { tr("better_lyrics_connect_detail") }
     static var betterLyricsHelp: String { tr("better_lyrics_help") }
@@ -2015,6 +2039,8 @@ enum L10n {
     static var subscriptions: String { tr("subscriptions") }
     /// Suggested
     static var suggested: String { tr("suggested") }
+    /// Swedish
+    static var swedish: String { tr("swedish") }
     /// When disabled, swiping adds the song to the end of the queue
     static var swipeAddsToQueue: String { tr("swipe_adds_to_queue") }
     /// Swiping a song plays it next

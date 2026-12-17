@@ -61,6 +61,8 @@ protocol CollectionsService: AnyObject {
         onProgress: @MainActor @Sendable (Int, Int) -> Void
     ) async -> (songs: [Song], unmatched: [SpotifyImportTrack])
     var localPlaylists: [LocalPlaylistStore.LocalPlaylist] { get }
+    func suggestionStations(for seeds: [String]) async -> [[Song]]
+    func appendLocalSong(_ song: Song, to browseId: String) throws
     func localPlaylist(_ browseId: String) -> LocalPlaylistStore.LocalPlaylist?
     func saveLocalPlaylist(title: String, thumbnailUrl: String?, songs: [Song]) -> LocalPlaylistStore.LocalPlaylist
     func deleteLocalPlaylist(_ browseId: String)
@@ -135,6 +137,8 @@ extension CollectionsService {
         ([], tracks)
     }
     var localPlaylists: [LocalPlaylistStore.LocalPlaylist] { [] }
+    func suggestionStations(for seeds: [String]) async -> [[Song]] { [] }
+    func appendLocalSong(_ song: Song, to browseId: String) throws { throw CocoaError(.fileNoSuchFile) }
     func localPlaylist(_ browseId: String) -> LocalPlaylistStore.LocalPlaylist? { nil }
     func saveLocalPlaylist(title: String, thumbnailUrl: String?, songs: [Song]) -> LocalPlaylistStore.LocalPlaylist {
         LocalPlaylistStore.LocalPlaylist(id: "sp_local_stub", title: title, thumbnailUrl: thumbnailUrl, songs: songs)
@@ -213,6 +217,41 @@ final class LiveCollectionsService: CollectionsService {
         await SpotifyTrackMatcher.resolveImportedTracks(tracks, language: language, using: repository, onProgress: onProgress)
     }
     var localPlaylists: [LocalPlaylistStore.LocalPlaylist] { localPlaylistStore().playlists }
+    /// Keep the newest seed first even when its station arrives last. A failed station is optional.
+    func suggestionStations(for seeds: [String]) async -> [[Song]] {
+        await withTaskGroup(of: (Int, [Song]).self) { group in
+            for (index, id) in seeds.enumerated() {
+                group.addTask { [repository] in
+                    do {
+                        try Task.checkCancellation()
+                        let tracks = try await repository.radio(videoId: id)
+                        // A music video can return an entirely video-only station. Try its
+                        // catalogue recording once, without ever recommending the video.
+                        guard tracks.allSatisfy(\.isVideo),
+                              let video = tracks.first(where: { $0.videoId == id && !$0.isPodcast }) else {
+                            return (index, tracks)
+                        }
+                        try Task.checkCancellation()
+                        let audio = await repository.resolveAudio(for: video, using: TrackMatcherVersions())
+                        guard !audio.isVideo, !audio.isPodcast, audio.videoId != id else { return (index, []) }
+                        try Task.checkCancellation()
+                        let songs = try await repository.radio(videoId: audio.videoId)
+                        return (index, songs.filter { $0.videoId != audio.videoId })
+                    } catch {
+                        if !Task.isCancelled { DebugLog.w("PlaylistSuggestions", "Radio unavailable: \(error.localizedDescription)") }
+                        return (index, [])
+                    }
+                }
+            }
+            var results = Array(repeating: [Song](), count: seeds.count)
+            for await (index, tracks) in group { results[index] = tracks }
+            return results
+        }
+    }
+
+    func appendLocalSong(_ song: Song, to browseId: String) throws {
+        try localPlaylistStore().appendSong(song, to: browseId)
+    }
     func localPlaylist(_ browseId: String) -> LocalPlaylistStore.LocalPlaylist? { localPlaylistStore().playlist(for: browseId) }
     func saveLocalPlaylist(title: String, thumbnailUrl: String?, songs: [Song]) -> LocalPlaylistStore.LocalPlaylist {
         localPlaylistStore().savePlaylist(title: title, thumbnailUrl: thumbnailUrl, songs: songs)

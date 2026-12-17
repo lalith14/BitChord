@@ -90,7 +90,8 @@ struct ArtistScreen: View {
     }
 
     private var canvasAllowed: Bool {
-        !systemReduceMotion && !settings.reduceAnimation && model.network.status.isOnline &&
+        !settings.disableArtistVideo && !systemReduceMotion && !settings.reduceAnimation &&
+            model.network.status.isOnline &&
             CanvasPolicy.isAllowed(animatedCanvas: settings.animatedCanvas,
                                    canvasOverCellular: settings.canvasOverCellular,
                                    network: model.network.status)

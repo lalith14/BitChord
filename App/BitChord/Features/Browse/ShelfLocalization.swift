@@ -12,6 +12,14 @@ enum ShelfLocalization {
         candidates.contains { text.caseInsensitiveCompare($0) == .orderedSame }
     }
 
+    /// YouTube marks this mixed shelf only by its title, which can differ from the UI language.
+    static func isSpeedDialSource(_ title: String) -> Bool {
+        let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        return matches(trimmed, "Speed dial", "Panggilan cepat", "Quay số nhanh", "スピードダイヤル",
+                       "스피드 다이얼", "Listen again", "Nghe lại", "もう一度聴く", "Dengarkan lagi",
+                       "Putar ulang", "다시 듣기", L10n.speedDial, L10n.shelfListenAgain)
+    }
+
     /// A shelf heading in the app's language.
     static func title(_ title: String) -> String {
         let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)

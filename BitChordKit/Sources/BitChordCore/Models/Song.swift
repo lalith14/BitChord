@@ -65,6 +65,8 @@ public struct Song: Codable, Hashable, Sendable, Identifiable {
     public var albumName: String?
     /// A music-video upload rather than the catalogue track.
     public var isVideo: Bool
+    /// Podcast episodes are playable, but shouldn't seed or appear in playlist recommendations.
+    public var isPodcast: Bool
     /// True for a video upload and for its manually selected catalogue match. The latter stays
     /// video-origin so playback policies such as Automix don't mistake a converted video for a
     /// normal music track. Defaults to ``isVideo``.
@@ -117,6 +119,7 @@ public struct Song: Codable, Hashable, Sendable, Identifiable {
         albumId: String? = nil,
         albumName: String? = nil,
         isVideo: Bool = false,
+        isPodcast: Bool = false,
         isVideoOrigin: Bool? = nil,
         setVideoId: String? = nil,
         queueTier: QueueTier = .context,
@@ -143,6 +146,7 @@ public struct Song: Codable, Hashable, Sendable, Identifiable {
         self.albumId = albumId
         self.albumName = albumName
         self.isVideo = isVideo
+        self.isPodcast = isPodcast
         self.isVideoOrigin = isVideoOrigin ?? isVideo
         self.setVideoId = setVideoId
         self.queueTier = queueTier
@@ -205,7 +209,7 @@ public struct Song: Codable, Hashable, Sendable, Identifiable {
 
     private enum CodingKeys: String, CodingKey {
         case videoId, title, artist, thumbnailUrl, durationText, artistId, artists, albumId, albumName
-        case isVideo, isVideoOrigin, setVideoId, queueTier, queueEntryId, radioName, localUri
+        case isVideo, isPodcast, isVideoOrigin, setVideoId, queueTier, queueEntryId, radioName, localUri
         case downloadFormat, localPath, localDateAddedSeconds, localDateModifiedSeconds
         case sourceQuality, isExplicit, playbackSource, playbackSourceType, playbackSourceId
         /// Written by builds that predate ``queueTier``; read only.
@@ -224,6 +228,7 @@ public struct Song: Codable, Hashable, Sendable, Identifiable {
         albumId = try c.decodeIfPresent(String.self, forKey: .albumId)
         albumName = try c.decodeIfPresent(String.self, forKey: .albumName)
         isVideo = try c.decodeIfPresent(Bool.self, forKey: .isVideo) ?? false
+        isPodcast = try c.decodeIfPresent(Bool.self, forKey: .isPodcast) ?? false
         isVideoOrigin = try c.decodeIfPresent(Bool.self, forKey: .isVideoOrigin) ?? isVideo
         setVideoId = try c.decodeIfPresent(String.self, forKey: .setVideoId)
         // Unknown tier names (a newer build) fall back rather than failing the whole queue.
@@ -260,6 +265,7 @@ public struct Song: Codable, Hashable, Sendable, Identifiable {
         try c.encodeIfPresent(albumId, forKey: .albumId)
         try c.encodeIfPresent(albumName, forKey: .albumName)
         try c.encode(isVideo, forKey: .isVideo)
+        if isPodcast { try c.encode(true, forKey: .isPodcast) }
         try c.encode(isVideoOrigin, forKey: .isVideoOrigin)
         try c.encodeIfPresent(setVideoId, forKey: .setVideoId)
         try c.encode(queueTier, forKey: .queueTier)

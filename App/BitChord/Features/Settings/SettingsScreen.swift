@@ -40,6 +40,7 @@ struct SettingsScreen: View {
     @State private var pickingLanguage = false
     @State private var openingSpotifyCanvas = false
     @State private var editingSignatureAPI = false
+    @State private var customizingHome = false
     @State private var openingWidgets = false
     @State private var openingUpdater = false
     @State private var openingDriveBackup = false
@@ -164,6 +165,7 @@ struct SettingsScreen: View {
         .sheet(item: $picking) { target in qualitySheet(target) }
         .sheet(isPresented: $pickingDownloadQuality) { downloadQualitySheet }
         .sheet(isPresented: $pickingSyncedPlaylists) { SyncedPlaylistsSheet() }
+        .sheet(isPresented: $customizingHome) { HomeLayoutSheet() }
         .sheet(isPresented: $editingSignatureAPI) { SignatureAPIEditor(address: settings.signatureAPIURL) }
         .sheet(isPresented: $pickingAutomixPerformance) { automixPerformanceSheet }
         .sheet(isPresented: $pickingFont) {
@@ -263,6 +265,16 @@ struct SettingsScreen: View {
     }
 
     // MARK: - Rows
+
+    private func hiddenSection(_ key: String, setting: Binding<Bool>) -> Binding<Bool> {
+        Binding(
+            get: { setting.wrappedValue || !settings.homeLayout.isVisible(key) },
+            set: { hidden in
+                if hidden { setting.wrappedValue = true }
+                else { settings.showHomeSection(key) }
+            }
+        )
+    }
 
     @ViewBuilder
     private func rowView(_ id: SettingsRowID) -> some View {
@@ -397,6 +409,9 @@ struct SettingsScreen: View {
         case .sleepTimerFadeOut:
             SettingsToggleRow(symbol: AppSymbol.sleepTimer, title: L10n.sleepTimerFadeOut,
                               subtitle: L10n.sleepTimerFadeOutSubtitle, isOn: $settings.sleepTimerFadeOut)
+        case .bluetoothAutoPlay:
+            SettingsToggleRow(symbol: SettingsIcon.bluetoothBroadcast, title: L10n.bluetoothAutoPlay,
+                              subtitle: L10n.bluetoothAutoPlaySubtitle, titleLineLimit: 2, isOn: $settings.bluetoothAutoPlay)
         case .spatialAudio:
             // Held off for the length of an Atmos track (the object mix is spatialized already);
             // said on the row because the switch stays where the listener left it.
@@ -471,13 +486,25 @@ struct SettingsScreen: View {
         case .showTotalDuration:
             SettingsToggleRow(symbol: "clock", title: L10n.showTotalDuration,
                               subtitle: L10n.showTotalDurationSubtitle, isOn: $settings.showTotalDuration)
+        case .customizeHome:
+            SettingsRow(symbol: "rectangle.3.group", title: L10n.customizeHome, subtitle: L10n.customizeHomeSubtitle) {
+                customizingHome = true
+            }
+        case .homeSpeedDial:
+            SettingsToggleRow(symbol: "square.grid.3x3.fill", title: L10n.speedDial,
+                              subtitle: L10n.speedDialSubtitle, titleLineLimit: 2, isOn: $settings.homeSpeedDial)
+        case .hideHomeChips:
+            SettingsToggleRow(symbol: "line.3.horizontal.decrease", title: L10n.hideHomeChips,
+                              titleLineLimit: 2, isOn: $settings.hideHomeChips)
         case .hideRecents:
-            SettingsToggleRow(symbol: "clock.arrow.circlepath", title: L10n.hideRecents, titleLineLimit: 2, isOn: $settings.hideRecents)
+            SettingsToggleRow(symbol: "clock.arrow.circlepath", title: L10n.hideRecents, titleLineLimit: 2,
+                              isOn: hiddenSection(HomeLayout.recents, setting: $settings.hideRecents))
         case .hideHomeVideos:
             SettingsToggleRow(symbol: "video.slash", title: L10n.hideHomeVideos,
                               subtitle: L10n.hideHomeVideosSubtitle, titleLineLimit: 2, isOn: $settings.hideHomeVideos)
         case .hideHomeMoods:
-            SettingsToggleRow(symbol: "face.smiling", title: L10n.hideHomeMoods, titleLineLimit: 2, isOn: $settings.hideHomeMoods)
+            SettingsToggleRow(symbol: "face.smiling", title: L10n.hideHomeMoods, titleLineLimit: 2,
+                              isOn: hiddenSection(HomeLayout.moods, setting: $settings.hideHomeMoods))
         case .squareVideoThumbnails:
             SettingsToggleRow(symbol: "square", title: L10n.squareVideoThumbnails,
                               subtitle: L10n.squareVideoThumbnailsSubtitle, titleLineLimit: 2, isOn: $settings.squareVideoThumbnails)
@@ -495,12 +522,16 @@ struct SettingsScreen: View {
                                      choices: RecommendationsText.languages, selection: $settings.recommendationsLanguage)
         case .hideTopPicks:
             SettingsToggleRow(symbol: "sparkles.rectangle.stack", title: BrowseStrings.hideTopPicks,
-                              subtitle: BrowseStrings.hideTopPicksSubtitle, isOn: $settings.hideTopPicks)
+                              subtitle: BrowseStrings.hideTopPicksSubtitle,
+                              isOn: hiddenSection(HomeLayout.topPicks, setting: $settings.hideTopPicks))
         case .animatedCoverArt:
             SettingsToggleRow(symbol: "play.square.stack", title: L10n.animatedCoverArt,
                               subtitle: L10n.animatedCoverArtSubtitle, isOn: $settings.animatedCanvas)
         case .animatedCoverCellular:
             SettingsSubToggleRow(title: L10n.animatedCoverCellular, isOn: $settings.canvasOverCellular)
+        case .disableArtistVideo:
+            SettingsToggleRow(symbol: "video.slash", title: L10n.disableArtistVideo,
+                              subtitle: L10n.disableArtistVideoSubtitle, titleLineLimit: 2, isOn: $settings.disableArtistVideo)
         case .artistSignatures:
             SettingsToggleRow(symbol: "signature", title: L10n.tr("artist_signatures"),
                               subtitle: L10n.tr("artist_signatures_subtitle"), isOn: $settings.signatureAPIEnabled)
