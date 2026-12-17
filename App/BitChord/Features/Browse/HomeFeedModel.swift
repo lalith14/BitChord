@@ -36,7 +36,11 @@ final class HomeFeedModel {
     private var pendingShelves = 0
     private var seenTitles: Set<String> = []
     private var generation = 0
-    private let supplementIds: [String]
+    private let allSupplementIds: [String]
+    /// Pure YouTube (Settings): only YouTube Music's own Home, its sections as sent — no Recents,
+    /// no New releases or Explore supplements, no section dropped for overlapping another.
+    var pureYouTube = false
+    private var supplementIds: [String] { pureYouTube ? [] : allSupplementIds }
     private static let recentsFeedKey = "recents"
 
     /// Keep the fetched shelves intact so changing preferences never needs a reload.
@@ -54,7 +58,7 @@ final class HomeFeedModel {
     }
 
     init(supplementIds: [String] = BrowseCatalogDefaults.homeSupplementBrowseIds) {
-        self.supplementIds = supplementIds
+        self.allSupplementIds = supplementIds
     }
 
     /// Whether the feed was loaded for `listener` (nil = signed out).
@@ -80,7 +84,7 @@ final class HomeFeedModel {
         seenTitles.removeAll()
         pagingMore = false
         // The snapshot's own Recents (or its lack of one) stands in for the skeleton.
-        recentlyPlayedLoading = signedIn && snapshot == nil
+        recentlyPlayedLoading = signedIn && !pureYouTube && snapshot == nil
         pendingShelves = 1 + supplementIds.count
 
         await withTaskGroup(of: Void.self) { group in
@@ -90,6 +94,7 @@ final class HomeFeedModel {
                     let feed = try await catalog.home()
                     guard self.generation == mine else { return }
                     self.continuation = feed.continuation
+                    self.logSections(feed.shelves, first: true)
                     self.publish(feed.shelves)
                 } catch {
                     guard self.generation == mine, self.state.value == nil else { return }
@@ -97,7 +102,7 @@ final class HomeFeedModel {
                     self.state = .error(BrowseErrorText.friendly(error))
                 }
             }
-            if signedIn {
+            if signedIn && !pureYouTube {
                 group.addTask { @MainActor in
                     let recent = try? await catalog.homeRecentlyPlayed()
                     guard self.generation == mine else { return }
@@ -170,7 +175,7 @@ final class HomeFeedModel {
                     return .core(.failure(error))
                 }
             }
-            if signedIn {
+            if signedIn && !pureYouTube {
                 group.addTask {
                     do {
                         return .recents(try await catalog.homeRecentlyPlayed())
@@ -273,6 +278,7 @@ final class HomeFeedModel {
             return
         }
         guard generation == mine else { return }
+        logSections(feed.shelves, first: false)
         let existing = (state.value ?? []).filter { seenTitles.contains($0.feedKey) }
         var published = existing
         var added: [HomeShelf] = []
@@ -336,7 +342,7 @@ final class HomeFeedModel {
         let cleaned = Self.dedupedItems(shelf)
         guard !cleaned.items.isEmpty else { return nil }
         guard !seenTitles.contains(cleaned.feedKey) else { return nil }
-        if cleaned.feedKey != Self.recentsFeedKey {
+        if cleaned.feedKey != Self.recentsFeedKey, !pureYouTube {
             let candidateKeys = Set(cleaned.items.map(Self.itemKey))
             let candidateTopic = Self.canonicalShelfTopic(cleaned.title)
             let overlapsExisting = existing.contains { prior in
@@ -364,6 +370,14 @@ final class HomeFeedModel {
             .lowercased()
             .replacingOccurrences(of: " and ", with: " & ")
         return lower.hasPrefix("new ") ? String(lower.dropFirst(4)) : lower
+    }
+
+    /// The section titles in the order YouTube sent them, to compare with YouTube Music's own Home.
+    private func logSections(_ shelves: [HomeShelf], first: Bool) {
+        guard !shelves.isEmpty else { return }
+        let titles = shelves.enumerated().map { "\($0.offset + 1). \($0.element.title)" }.joined(separator: "; ")
+        TrackLog.i("Recommendations", "\(first ? "YouTube Home" : "more YouTube Home sections") "
+            + "(\(pureYouTube ? "Pure YouTube" : "with BitChord's picks")): \(titles)", about: nil)
     }
 
     private static func dedupedItems(_ shelf: HomeShelf) -> HomeShelf {

@@ -98,6 +98,10 @@ struct InnerTubeSongSearch: YouTubeSongSearching {
 /// AutoPlay and "Start radio" from YouTube Music's `RDAMVM` watch queue.
 struct InnerTubeRadioSource: AutoplayRadioSource {
     let repository: YTMusicRepository
+    /// Pure YouTube (Settings), readable off the main thread.
+    var pure: @Sendable () -> Bool = { false }
+
+    var keepsYouTubeOrder: Bool { pure() }
 
     /// A source-backed row (`src:<config>::<track>`) has no YouTube id, so it is matched on YouTube
     /// first, as Android's `youtubeSeedFor` did; a file on this device has no station at all.
@@ -107,14 +111,56 @@ struct InnerTubeRadioSource: AutoplayRadioSource {
             return nil
         }
         guard SourceRegistry.parseTrackKey(song.videoId) != nil else { return song.videoId }
+        // The station is YouTube's radio for this match, so a wrong match is a wrong station.
+        return await Self.youtubeMatch(for: song, repository: repository, purpose: "AutoPlay seed")
+    }
+
+    /// The YouTube song an add-on song (`src:<config>::<track>`) stands for, found by searching
+    /// YouTube Music for its title and artist; nil for anything else or when nothing turns up.
+    /// Logs the match, so a wrong one can be seen.
+    static func youtubeMatch(for song: Song, repository: YTMusicRepository, purpose: String) async -> String? {
+        guard SourceRegistry.parseTrackKey(song.videoId) != nil else { return nil }
         let query = "\(song.title) \(song.primaryArtist)"
         let candidates = (try? await repository.search(query: query, filter: .songs).compactMap(\.song)) ?? []
         let target = TrackMatcher.targetOf(song)
-        return (TrackMatcher.best(candidates, target) ?? candidates.first)?.videoId
+        let best = TrackMatcher.best(candidates, target)
+        let picked = best ?? candidates.first
+        if let picked {
+            TrackLog.i("Recommendations", "\(purpose): add-on song '\(song.title)' by \(song.primaryArtist) "
+                + "matched to YouTube's '\(picked.title)' by \(picked.primaryArtist) (\(picked.videoId))"
+                + (best == nil ? ": no close match, YouTube's top search result used" : ""), about: song.videoId)
+        } else {
+            TrackLog.w("Recommendations", "\(purpose): no YouTube match for add-on song '\(song.title)' by "
+                + "\(song.primaryArtist)", about: song.videoId)
+        }
+        return picked?.videoId
     }
 
     func radio(seedVideoId: String) async throws -> [Song] {
         try await repository.radio(videoId: seedVideoId)
+    }
+
+    /// Played from a YouTube playlist, the station follows the playlist (its automix, as YouTube
+    /// Music's app continues one); otherwise, or if that comes back empty, the song's own radio.
+    func radio(seedVideoId: String, for seedSong: Song) async throws -> [Song] {
+        if let browseId = seedSong.playbackSourceId, browseId.hasPrefix("VL"), browseId.count > 4 {
+            let playlistId = String(browseId.dropFirst(2))
+            do {
+                let mix = try await repository.automix(playlistId: playlistId, videoId: seedVideoId)
+                if !mix.isEmpty {
+                    TrackLog.i("Recommendations", "AutoPlay asked YouTube for the automix of playlist \(playlistId) "
+                        + "after \(seedVideoId)", about: seedSong.videoId)
+                    return mix
+                }
+                TrackLog.i("Recommendations", "playlist \(playlistId)'s automix came back empty; using the song's radio",
+                           about: seedSong.videoId)
+            } catch {
+                TrackLog.w("Recommendations", "playlist \(playlistId)'s automix failed (\(error.localizedDescription)); "
+                    + "using the song's radio", about: seedSong.videoId)
+            }
+        }
+        TrackLog.i("Recommendations", "AutoPlay asked YouTube for the song radio of \(seedVideoId)", about: seedSong.videoId)
+        return try await repository.radio(videoId: seedVideoId)
     }
 }
 

@@ -57,6 +57,7 @@ enum SettingsRowID: String, CaseIterable, Hashable {
          animatedCoverArt, animatedCoverCellular, spotifyCanvas, lyricsCanvasBlur,
          artistSignatures, signatureAPIURL, syncedLyrics, hideLyricsPreview, lyricsBlur, lyricsSources, translationLanguage
     // Content Preferences
+    case pureYouTube, recommendationsCountry, recommendationsLanguage
     case hideRecents, hideHomeVideos, hideTopPicks, hideHomeMoods, squareVideoThumbnails
     // Storage
     case cachedSongs, showCacheFolder, localMusicFolder, appleMusicLibrary, songCacheLimit, clearSongCache, clearImageCache
@@ -286,6 +287,12 @@ enum SettingsCatalog {
             SettingsGroupSpec(id: "playback", header: L10n.playback, rows: playback),
             SettingsGroupSpec(id: "appearance", header: L10n.appearance, rows: appearance),
             SettingsGroupSpec(id: "contentPreferences", header: L10n.contentPreferences, rows: [
+                row(.pureYouTube, RecommendationsText.pureTitle, RecommendationsText.pureSubtitle,
+                    "youtube", "recommendations", "home", "autoplay", "radio", "feed"),
+                row(.recommendationsCountry, RecommendationsText.countryTitle, "country", "region", "india",
+                    "youtube", "recommendations"),
+                row(.recommendationsLanguage, RecommendationsText.languageTitle, "language", "tamil", "english",
+                    "youtube", "recommendations"),
                 row(.hideRecents, L10n.hideRecents, "recent", "history", "feed", "home"),
                 row(.hideHomeVideos, L10n.hideHomeVideos, L10n.hideHomeVideosSubtitle, "video", "feed", "home"),
                 row(.hideTopPicks, BrowseStrings.hideTopPicks, "top picks", "recommendations", "feed", "home"),

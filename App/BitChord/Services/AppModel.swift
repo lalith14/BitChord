@@ -336,6 +336,8 @@ final class AppModel {
         launch: AppLaunchOptions
     ) {
         self.settings = settings
+        // Before any request: the first Home load already asks in the picked country.
+        InnerTubeLocale.setRecommendations(region: settings.recommendationsCountry, language: settings.recommendationsLanguage)
         self.likeState = likeState
         self.searchHistory = searchHistory
         self.network = network
@@ -386,7 +388,7 @@ final class AppModel {
             settings: settings,
             lastPlayed: .standard(),
             partyStash: .standard(),
-            radioSource: InnerTubeRadioSource(repository: repository),
+            radioSource: InnerTubeRadioSource(repository: repository, pure: { Self.pureYouTubeSetting.value }),
             sleepTimer: SleepTimer()
         )
         let resolver = streamResolver
@@ -470,9 +472,22 @@ final class AppModel {
         sources.networkSource = { [weak self] song in self?.networkSource(for: song) }
         sources.canSubstitute = { [sourceResolver] request in sourceResolver.canSubstituteForYouTube(request) }
         player.localPlaylistStore = { [weak self] in self?.localPlaylists }
-        player.rate = { [weak self] videoId, status in
+        player.rate = { [weak self] song, status in
             guard let self, await self.innerTube.isSignedIn else { return }
+            var videoId = song.videoId
+            // An add-on song has no YouTube id: the like goes to its YouTube match, so YouTube
+            // learns from it too.
+            if SourceRegistry.parseTrackKey(videoId) != nil {
+                guard let matched = await InnerTubeRadioSource.youtubeMatch(for: song, repository: self.repository,
+                                                                             purpose: "Like") else {
+                    TrackLog.i("History", "\(status) not sent to YouTube: no YouTube match for '\(song.title)'",
+                               about: song.videoId)
+                    return
+                }
+                videoId = matched
+            }
             try await self.repository.rate(videoId: videoId, status: status)
+            TrackLog.i("History", "\(status) sent to YouTube for \(videoId)", about: song.videoId)
         }
         player.versionFinder = { [weak self] song in await self?.otherVersion(of: song) }
         engine.transitionPlanner = automix
@@ -557,11 +572,30 @@ final class AppModel {
         TrackLog.i("Player", "player theme switched to Color (one colour from the cover); Settings, Player theme switches back")
     }
 
+    private func applyRecommendationsLocale(changed: Bool) {
+        InnerTubeLocale.setRecommendations(region: settings.recommendationsCountry, language: settings.recommendationsLanguage)
+        let language = InnerTubeLocale.currentLanguage()
+        TrackLog.i("Recommendations", "YouTube Music is asked for country \(InnerTubeLocale.recommendationsRegion()), "
+            + "language \(language)\(settings.recommendationsLanguage.isEmpty ? " (the app's own)" : "")"
+            + "\(changed ? "; pull Home down to reload it" : ""); Pure YouTube "
+            + "\(settings.pureYouTubeRecommendations ? "on" : "off")")
+    }
+
     func start() {
         guard !started else { return }
         started = true
         introduceCoverColorTheme()
+        // YouTube's recommendations: the country and language picked in Settings, from the first
+        // request on, and again whenever either changes (Home reloads on a pull).
+        applyRecommendationsLocale(changed: false)
+        trackers.append(ChangeTracker.track({ [settings] in
+            "\(settings.recommendationsCountry)|\(settings.recommendationsLanguage)"
+        }, initial: false) { [weak self] _ in self?.applyRecommendationsLocale(changed: true) })
         spotifyAccount.refreshIfNeeded()
+        Self.pureYouTubeSetting.value = settings.pureYouTubeRecommendations
+        trackers.append(ChangeTracker.track({ [settings] in settings.pureYouTubeRecommendations }) { on in
+            Self.pureYouTubeSetting.value = on
+        })
         Self.atmosSetting.value = settings.dolbyAtmos
         trackers.append(ChangeTracker.track({ [settings] in settings.dolbyAtmos }) { on in Self.atmosSetting.value = on })
         Self.premiumAudioSetting.value = settings.youtubePremiumAudio && accounts.isSignedIn
@@ -709,7 +743,9 @@ final class AppModel {
                 }
             ),
             ReplayObserver(recorder: replayRecorder, enrichment: replayEnrichment),
-            YouTubeHistoryObserver(tracker: historyTracker),
+            YouTubeHistoryObserver(tracker: historyTracker, match: { [repository] song in
+                await InnerTubeRadioSource.youtubeMatch(for: song, repository: repository, purpose: "YouTube history")
+            }),
             widgetSnapshotObserver,
             OfflineBackupObserver(backup: offlineBackup, upcoming: { [weak self] in
                 Array((self?.player.queue.state.upcoming ?? []).prefix(AudioStreamCache.queueDepth))
@@ -978,6 +1014,8 @@ final class AppModel {
     nonisolated static let atmosSetting = AtomicFlag(true)
     /// Whether YouTube Premium audio is enabled while signed in, readable off the main actor.
     nonisolated static let premiumAudioSetting = AtomicFlag(false)
+    /// Settings' Pure YouTube, for AutoPlay off the main thread.
+    nonisolated static let pureYouTubeSetting = AtomicFlag(true)
     /// Preferred YouTube audio codec (`auto`, `opus`, or `aac`), readable off the main actor.
     nonisolated static let youtubeCodecSetting = LockedValue<YouTubeAudioCodec>(.auto)
 }

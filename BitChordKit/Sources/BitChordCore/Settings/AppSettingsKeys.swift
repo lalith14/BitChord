@@ -168,6 +168,9 @@ extension AppSettings {
         case localMusicFolderBookmark = "local_music_folder_bookmark"
         case localMusicFolderName = "local_music_folder_name"
         case localMusicMediaLibraryEnabled = "local_music_media_library_enabled"
+        case pureYouTubeRecommendations = "pure_youtube_recommendations"
+        case recommendationsCountry = "recommendations_country"
+        case recommendationsLanguage = "recommendations_language"
 
         enum Kind {
             case bool, int, long, float, string
@@ -196,7 +199,8 @@ extension AppSettings {
                  .webdavUsername, .smbHost, .smbShare, .smbBasePath, .smbUsername, .lastfmUsername,
                  .lastfmEndpoint, .discordUsername, .discordName, .discordAvatar, .discordStatus,
                  .discordActivityType, .discordActivityName, .discordButton1Text,
-                 .discordButton2Text, .localMusicFolderBookmark, .localMusicFolderName:
+                 .discordButton2Text, .localMusicFolderBookmark, .localMusicFolderName,
+                 .recommendationsCountry, .recommendationsLanguage:
                 return .string
             default:
                 return .bool

@@ -113,7 +113,9 @@ final class PlayerController {
     @ObservationIgnored var localPlaylistStore: () -> LocalPlaylistStore? = { nil }
     @ObservationIgnored let processors: [AudioDSPProcessor]
     /// Sends a rating to YouTube Music; nil keeps likes on the device (signed out, tests).
-    @ObservationIgnored var rate: (@Sendable (String, LikeStatus) async throws -> Void)?
+    /// Sends a like, dislike or neither to YouTube. Takes the song, so an add-on song (no
+    /// YouTube id of its own) can be rated under its YouTube match.
+    @ObservationIgnored var rate: (@Sendable (Song, LikeStatus) async throws -> Void)?
     /// Finds the song ↔ music video counterpart of a track (InnerTube's resolveAudio/resolveVideo).
     @ObservationIgnored var versionFinder: (@MainActor (Song) async -> Song?)?
     /// Measures the offset between two versions (Automix's VersionAudioAligner), in ms.
@@ -660,7 +662,7 @@ final class PlayerController {
         let videoId = song.videoId
         Task {
             do {
-                try await rate(videoId, status)
+                try await rate(song, status)
             } catch {
                 DebugLog.w("Player", "rating \(videoId) failed", error: error)
             }

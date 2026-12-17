@@ -397,6 +397,23 @@ public final class AppSettings {
         didSet { write(.hideTopPicks, hideTopPicks) }
     }
 
+    /// Home, AutoPlay and radio exactly as YouTube Music gives them for the signed-in account:
+    /// none of BitChord's own picks (Top Picks, Find Your Mood, Recents, the New releases and
+    /// Explore supplements), no shelves dropped for overlapping, and AutoPlay's list unfiltered.
+    public var pureYouTubeRecommendations: Bool = true {
+        didSet { write(.pureYouTubeRecommendations, pureYouTubeRecommendations) }
+    }
+
+    /// The country (`gl`) YouTube Music's recommendations are asked for in, as a two-letter code.
+    public var recommendationsCountry: String = "IN" {
+        didSet { write(.recommendationsCountry, recommendationsCountry) }
+    }
+
+    /// The language (`hl`) YouTube Music's answers come in; empty for the app's own language.
+    public var recommendationsLanguage: String = "en-IN" {
+        didSet { write(.recommendationsLanguage, recommendationsLanguage) }
+    }
+
     public var hideRecents = false {
         didSet { write(.hideRecents, hideRecents) }
     }
@@ -1217,6 +1234,9 @@ public final class AppSettings {
         showQueueHistory = readBool(.showQueueHistory, default: false)
         hideSongStatus = readBool(.hideSongStatus, default: false)
         hideTopPicks = readBool(.hideTopPicks, default: false)
+        pureYouTubeRecommendations = readBool(.pureYouTubeRecommendations, default: true)
+        recommendationsCountry = readString(.recommendationsCountry) ?? "IN"
+        recommendationsLanguage = readString(.recommendationsLanguage) ?? "en-IN"
         hideRecents = readBool(.hideRecents, default: false)
         hideHomeVideos = readBool(.hideHomeVideos, default: false)
         hideHomeMoods = readBool(.hideHomeMoods, default: false)

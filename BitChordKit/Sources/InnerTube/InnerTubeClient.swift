@@ -567,7 +567,9 @@ public actor InnerTubeClient {
             "clientName": .string(clientName),
             "clientVersion": .string(clientVersion),
             "hl": .string(language),
-            "gl": .string(Self.region),
+            // The listener's pick (Settings), not the pinned stream region: Home, "up next" and
+            // radio answer for the country asked.
+            "gl": .string(InnerTubeLocale.recommendationsRegion()),
         ])
         if let visitorData { client["visitorData"] = .string(visitorData) }
         var user = InnerTubeJSONObject(["lockedSafetyMode": false])

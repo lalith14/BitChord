@@ -781,6 +781,14 @@ public final class YTMusicRepository: Sendable {
         try await call("radio:\(videoId)") { InnerTubeParser.parseWatchQueue(try await self.client.next(videoId: videoId)) }
     }
 
+    /// What YouTube Music plays on after `videoId` when it came from playlist `playlistId`: the
+    /// playlist's automix (`RDAMPL<playlistId>`), as YouTube Music's app continues a playlist.
+    public func automix(playlistId: String, videoId: String) async throws -> [Song] {
+        try await call("automix:\(playlistId)") {
+            InnerTubeParser.parseWatchQueue(try await self.client.next(playlistId: "RDAMPL\(playlistId)", videoId: videoId))
+        }
+    }
+
     /// The artist and album pages a track links out to. Search rows carry them, but home cards and
     /// anything sitting in a queue often don't; a track's own watch queue entry always names both.
     public func trackLinks(videoId: String) async throws -> Song {

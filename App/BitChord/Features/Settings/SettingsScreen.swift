@@ -476,6 +476,18 @@ struct SettingsScreen: View {
         case .squareVideoThumbnails:
             SettingsToggleRow(symbol: "square", title: L10n.squareVideoThumbnails,
                               subtitle: L10n.squareVideoThumbnailsSubtitle, titleLineLimit: 2, isOn: $settings.squareVideoThumbnails)
+        case .pureYouTube:
+            SettingsToggleRow(symbol: "play.rectangle.on.rectangle", title: RecommendationsText.pureTitle,
+                              subtitle: RecommendationsText.pureSubtitle, titleLineLimit: 2,
+                              isOn: $settings.pureYouTubeRecommendations)
+        case .recommendationsCountry:
+            RecommendationsPickerRow(symbol: "globe.asia.australia", title: RecommendationsText.countryTitle,
+                                     subtitle: RecommendationsText.countrySubtitle,
+                                     choices: RecommendationsText.countries, selection: $settings.recommendationsCountry)
+        case .recommendationsLanguage:
+            RecommendationsPickerRow(symbol: "character.bubble", title: RecommendationsText.languageTitle,
+                                     subtitle: RecommendationsText.languageSubtitle,
+                                     choices: RecommendationsText.languages, selection: $settings.recommendationsLanguage)
         case .hideTopPicks:
             SettingsToggleRow(symbol: "sparkles.rectangle.stack", title: BrowseStrings.hideTopPicks,
                               subtitle: BrowseStrings.hideTopPicksSubtitle, isOn: $settings.hideTopPicks)

@@ -206,10 +206,42 @@ public enum SAPISIDAuth {
 
 /// The language Innertube is asked in (`hl`), and the header that goes with it.
 public enum InnerTubeLocale {
+    /// The country and language the listener picked for YouTube Music's answers (Settings,
+    /// Content preferences), set by the app. Home, "up next", radio and library requests carry
+    /// them as `gl` and `hl`; stream requests keep ``InnerTubeClient/region``, so where a song can
+    /// be played from doesn't move with a taste setting.
+    private final class Picks: @unchecked Sendable {
+        let lock = NSLock()
+        var region = InnerTubeClient.region
+        var language: String?
+    }
+    private static let picks = Picks()
+
+    /// Sets the country (`gl`, e.g. "IN") and language (`hl`, e.g. "en-IN"; nil or empty for the
+    /// app's own) YouTube's recommendations are asked for in.
+    public static func setRecommendations(region: String, language: String?) {
+        picks.lock.lock()
+        defer { picks.lock.unlock() }
+        let trimmed = region.trimmingCharacters(in: .whitespaces).uppercased()
+        picks.region = trimmed.count == 2 ? trimmed : InnerTubeClient.region
+        picks.language = language.flatMap { $0.isEmpty ? nil : $0 }
+    }
+
+    /// The `gl` YouTube Music's own answers are asked for in.
+    public static func recommendationsRegion() -> String {
+        picks.lock.lock()
+        defer { picks.lock.unlock() }
+        return picks.region
+    }
+
     /// The app's current language code, with Java's legacy ISO codes mapped to the ones Google
     /// expects (`iw`→`he`, `in`→`id`, `ji`→`yi`). iOS reports the per-app language chosen in
-    /// Settings through `Locale.preferredLanguages`.
+    /// Settings through `Locale.preferredLanguages`. A language picked for recommendations wins.
     public static func currentLanguage() -> String {
+        picks.lock.lock()
+        let picked = picks.language
+        picks.lock.unlock()
+        if let picked { return picked }
         let identifier = Locale.preferredLanguages.first ?? Locale.current.identifier
         let code = Locale(identifier: identifier).language.languageCode?.identifier ?? ""
         return normalize(code.isEmpty ? "en" : code)
@@ -226,6 +258,6 @@ public enum InnerTubeLocale {
 
     /// `Accept-Language` for `language`.
     public static func acceptLanguage(for language: String) -> String {
-        language == "en" ? "en-US,en;q=0.9" : "\(language),en-US;q=0.8,en;q=0.7"
+        language == "en" || language == "en-US" ? "en-US,en;q=0.9" : "\(language),en-US;q=0.8,en;q=0.7"
     }
 }

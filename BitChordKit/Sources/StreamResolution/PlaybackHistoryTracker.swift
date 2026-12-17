@@ -139,11 +139,17 @@ public actor PlaybackHistoryTracker {
     /// a second play.
     public func onPlaying(_ videoId: String) async {
         guard YouTubeVideoId.isValid(videoId) else { return }
+        if current?.videoId == videoId || opening == videoId { return }
         // A downloaded track plays perfectly well with the radio off; nothing here is urgent
         // enough to wait for connectivity, so an offline play is skipped outright.
-        guard isNetworkAvailable() else { return }
-        guard await auth.streamAuthSession() != nil else { return }
-        if current?.videoId == videoId || opening == videoId { return }
+        guard isNetworkAvailable() else {
+            TrackLog.i("History", "not added to your YouTube history: offline", about: videoId)
+            return
+        }
+        guard await auth.streamAuthSession() != nil else {
+            TrackLog.i("History", "not added to your YouTube history: not signed in to YouTube", about: videoId)
+            return
+        }
         opening = videoId
         spawn {
             await self.openWithRetries(videoId)
@@ -230,6 +236,8 @@ public actor PlaybackHistoryTracker {
                 return
             } catch {
                 streamLog.warning("history registration failed for \(videoId, privacy: .public) (attempt \(attempt + 1)/\(Self.openAttempts)): \(error.localizedDescription, privacy: .public)")
+                TrackLog.w("History", "adding to your YouTube history failed (try \(attempt + 1) of \(Self.openAttempts)): "
+                    + error.localizedDescription, about: videoId)
                 settled = false
             }
             if settled { return }
@@ -251,6 +259,8 @@ public actor PlaybackHistoryTracker {
             guard let tracking = try await self.fetchTracking(videoId: videoId, signatureTimestamp: sts, auth: auth, visitorData: visitor) else {
                 // A verdict, not a failure — asking again with the same timestamp gets the same answer.
                 streamLog.debug("no playback tracking for \(videoId, privacy: .public) (the player declined)")
+                TrackLog.i("History", "not added to your YouTube history: YouTube didn't offer to record this play "
+                    + "(the song may be unavailable in the picked country)", about: videoId)
                 return true
             }
             guard await self.opening == videoId else { return true }
@@ -258,6 +268,7 @@ public actor PlaybackHistoryTracker {
             let status = try await self.pingStats(tracking.playbackURL, cpn: fresh.cpn, auth: auth, visitorData: visitor, extras: [])
             await self.install(fresh)
             streamLog.debug("history entry created for \(videoId, privacy: .public) (HTTP \(status))")
+            TrackLog.i("History", "added to your YouTube history (\(videoId), HTTP \(status))", about: videoId)
             return true
         }
     }

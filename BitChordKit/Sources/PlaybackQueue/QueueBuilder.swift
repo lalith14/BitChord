@@ -24,7 +24,9 @@ public enum QueueBuilder {
 
     /// The subset of `candidates` worth appending after `existing`: nothing already queued, nothing
     /// repeated, at most `limit` tracks.
-    public static func extend(existing: [Song], candidates: [Song], limit: Int) -> [Song] {
+    /// `capArtists` false (Pure YouTube) keeps every candidate the station sent, in its order,
+    /// leaving out only recordings already taken.
+    public static func extend(existing: [Song], candidates: [Song], limit: Int, capArtists: Bool = true) -> [Song] {
         var taken = existing
         var perArtist: [String: Int] = [:]
         let seedArtists = existing.last.map { artistSet($0.artist) } ?? []
@@ -42,7 +44,7 @@ public enum QueueBuilder {
             if taken.contains(where: { isSameRecording($0, candidate) }) { continue }
 
             let artists = artistSet(candidate.artist)
-            if let key = artists.min() {
+            if capArtists, let key = artists.min() {
                 let cap = artists.contains(where: seedArtists.contains) ? seedArtistLimit : perArtistLimit
                 let played = perArtist[key] ?? 0
                 if played >= cap { continue }

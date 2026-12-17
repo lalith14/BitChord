@@ -33,10 +33,12 @@ struct HomeScreen: View {
     @State private var onScreen: Set<String> = []
     @State private var contentWidth: CGFloat = UIScreen.main.bounds.width
 
-    private var showTopPicks: Bool { !settings.hideTopPicks }
-    private var loadingRecents: Bool { !settings.hideRecents && feed.recentlyPlayedLoading }
+    /// Pure YouTube (Settings): YouTube Music's own Home only, none of BitChord's picks.
+    private var pure: Bool { settings.pureYouTubeRecommendations }
+    private var showTopPicks: Bool { !settings.hideTopPicks && !pure }
+    private var loadingRecents: Bool { !settings.hideRecents && !pure && feed.recentlyPlayedLoading }
     private var visibleShelves: [HomeShelf] {
-        feed.visibleShelves(hideRecents: settings.hideRecents, hideVideos: settings.hideHomeVideos)
+        feed.visibleShelves(hideRecents: settings.hideRecents || pure, hideVideos: settings.hideHomeVideos)
     }
 
     var body: some View {
@@ -88,6 +90,7 @@ struct HomeScreen: View {
         }
         .refreshable {
             topPicks.resetForRefresh()
+            feed.pureYouTube = pure
             await feed.refresh(model.repository, listener: model.accounts.listenerKey, signedIn: model.accounts.isSignedIn)
             refreshTopPicks()
         }
@@ -130,6 +133,8 @@ struct HomeScreen: View {
         .onChange(of: showTopPicks) { _, visible in
             if visible { refreshTopPicks() }
         }
+        // Switching Pure YouTube on or off changes which requests make the page: load it afresh.
+        .onChange(of: pure) { _, _ in reload() }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { refreshReplayBadge() }
         }
@@ -266,7 +271,7 @@ struct HomeScreen: View {
 
     @ViewBuilder
     private var moodShelf: some View {
-        if !settings.hideHomeMoods {
+        if !settings.hideHomeMoods && !pure {
             FindYourMoodShelf(
                 onMoodTap: { mood, title in
                     openTopPick(TopPicksModel.moodStation(for: mood), title: title)
@@ -297,6 +302,7 @@ struct HomeScreen: View {
         let listener = model.accounts.listenerKey
         let signedIn = model.accounts.isSignedIn
         onScreen.removeAll()
+        feed.pureYouTube = pure
         // Unstructured, like Android's viewModelScope: leaving the tab mid-load must not cancel
         // the requests and strand the page on its skeleton.
         Task { await feed.load(catalog, listener: listener, signedIn: signedIn) }

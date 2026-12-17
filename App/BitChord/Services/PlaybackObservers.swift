@@ -465,11 +465,20 @@ final class ReplayObserver: PlaybackEventObserver {
 @MainActor
 final class YouTubeHistoryObserver: PlaybackEventObserver {
     private let tracker: PlaybackHistoryTracker
+    /// The YouTube song an add-on song stands for (searched on YouTube), so its plays count in
+    /// the account's history too; nil when there is none.
+    private let match: @Sendable (Song) async -> String?
+    /// The YouTube id plays are reported under: the song's own, or its match.
     private var current: String?
+    /// The queue song `current` stands for (an add-on song's own key differs from its match).
+    private var currentSong: String?
+    private var matches: [String: String] = [:]
+    private var playing = false
     private var lastPositionSeconds = 0
 
-    init(tracker: PlaybackHistoryTracker) {
+    init(tracker: PlaybackHistoryTracker, match: @escaping @Sendable (Song) async -> String? = { _ in nil }) {
         self.tracker = tracker
+        self.match = match
     }
 
     private static func isCatalogue(_ song: Song) -> Bool {
@@ -480,7 +489,22 @@ final class YouTubeHistoryObserver: PlaybackEventObserver {
         let tracker = self.tracker
         let seconds = Int(previousPositionMs / 1_000)
         let hadPrevious = current != nil
-        current = Self.isCatalogue(song) ? song.videoId : nil
+        currentSong = song.videoId
+        playing = isPlaying
+        if Self.isCatalogue(song) {
+            current = song.videoId
+        } else if let known = matches[song.videoId] {
+            current = known
+        } else {
+            current = nil
+            if song.localUri != nil || song.videoId.hasPrefix("file:") || song.videoId.hasPrefix("ipod-library:")
+                || song.videoId.hasPrefix("content:") || song.videoId.hasPrefix("local:") {
+                TrackLog.i("History", "not added to your YouTube history: '\(song.title)' is a file on this phone",
+                           about: song.videoId)
+            } else {
+                lookUpMatch(for: song)
+            }
+        }
         lastPositionSeconds = 0
         let videoId = current
         Task {
@@ -495,14 +519,34 @@ final class YouTubeHistoryObserver: PlaybackEventObserver {
         }
     }
 
+    /// Finds an add-on song's YouTube match, then reports the play under it if the song is still
+    /// the one playing.
+    private func lookUpMatch(for song: Song) {
+        let match = self.match
+        let tracker = self.tracker
+        Task { @MainActor [weak self] in
+            guard let videoId = await match(song) else {
+                TrackLog.i("History", "not added to your YouTube history: no YouTube match for '\(song.title)'",
+                           about: song.videoId)
+                return
+            }
+            guard let self else { return }
+            self.matches[song.videoId] = videoId
+            guard self.currentSong == song.videoId, self.current == nil else { return }
+            self.current = videoId
+            if self.playing { await tracker.onPlaying(videoId) }
+        }
+    }
+
     func playback(didChangePlaying isPlaying: Bool, song: Song, positionMs: Int64, durationMs: Int64) {
-        guard isPlaying, let videoId = current, videoId == song.videoId else { return }
+        if currentSong == song.videoId { playing = isPlaying }
+        guard isPlaying, let videoId = current, currentSong == song.videoId else { return }
         let tracker = self.tracker
         Task { await tracker.onPlaying(videoId) }
     }
 
     func playback(progress song: Song, positionMs: Int64, durationMs: Int64, isPlaying: Bool) {
-        guard let videoId = current, videoId == song.videoId else { return }
+        guard let videoId = current, currentSong == song.videoId else { return }
         lastPositionSeconds = Int(positionMs / 1_000)
         guard isPlaying else { return }
         let tracker = self.tracker
