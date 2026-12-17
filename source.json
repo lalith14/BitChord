@@ -15,13 +15,23 @@
       "localizedDescription": "Listen on iPhone and iPad with synced lyrics, offline downloads and Listen Together rooms. Import local tracks from Files or connect to your SMB and WebDAV music libraries.",
       "iconURL": "https://raw.githubusercontent.com/lalith14/BitChord/main/docs/assets/bitchord-icon-192.png",
       "version": "1.4.0",
-      "versionDate": "2026-12-17T03:51:00Z",
-      "versionDescription": "What's new in this build:\n• The audio details line now sits still just under the cover instead of on it.\n• The Color player looks closer to Apple Music: plain heart, lighter \"•••\", no lyric line above the bar, no phone name under the headphones.\n• The debug log now says why each song changed (you, the song ending, the song stopping early, a headphone/car button, or the song not playing), to find the cause of the skips.\n\nVersion 1.4.0 (22), the same number as the original BitChord 1.4.0, so Feather won't show it as an update over that one: install it from this source to get these changes.\n\nInstall: in Feather, sign it with the same certificate as your installed BitChord and install it over the existing app (don't delete the old one, or your downloads and settings go with it).",
-      "downloadURL": "https://github.com/lalith14/BitChord/releases/download/lalith-1.4.0-22-8303930/BitChord-1.4.0-22-8303930.ipa",
-      "size": 53385931,
-      "sha256": "88ea5abf85a077894f70f8ef0c7ad80686ce9e369d90fcb2af6e07d6ca24d9fe",
+      "versionDate": "2026-12-17T04:12:17Z",
+      "versionDescription": "What's new in this build:\n• New \"Pure YouTube recommendations\" setting (on): Home, AutoPlay and radio come straight from YouTube Music for your account, with none of BitChord's own picks.\n• New \"Recommendations country\" and \"Recommendations language\" settings, set to India and English (India).\n• Songs played from the add-on now count in your YouTube history, and likes on them reach YouTube, so YouTube's suggestions keep learning your taste.\n• Playing from a YouTube playlist, AutoPlay continues with that playlist's mix, as YouTube Music does.\n\nVersion 1.4.0 (23), the same number as the original BitChord 1.4.0, so Feather won't show it as an update over that one: install it from this source to get these changes.\n\nInstall: in Feather, sign it with the same certificate as your installed BitChord and install it over the existing app (don't delete the old one, or your downloads and settings go with it).",
+      "downloadURL": "https://github.com/lalith14/BitChord/releases/download/lalith-1.4.0-23-3014a18/BitChord-1.4.0-23-3014a18.ipa",
+      "size": 53418242,
+      "sha256": "9587cf0562cc6938ed87a480effee8bc5a34676f5269cf133ed148e0d84a7801",
       "minOSVersion": "17.0",
       "versions": [
+        {
+          "version": "1.4.0",
+          "buildVersion": "23",
+          "date": "2026-12-17T04:12:17Z",
+          "localizedDescription": "What's new in this build:\n• New \"Pure YouTube recommendations\" setting (on): Home, AutoPlay and radio come straight from YouTube Music for your account, with none of BitChord's own picks.\n• New \"Recommendations country\" and \"Recommendations language\" settings, set to India and English (India).\n• Songs played from the add-on now count in your YouTube history, and likes on them reach YouTube, so YouTube's suggestions keep learning your taste.\n• Playing from a YouTube playlist, AutoPlay continues with that playlist's mix, as YouTube Music does.\n\nVersion 1.4.0 (23), the same number as the original BitChord 1.4.0, so Feather won't show it as an update over that one: install it from this source to get these changes.\n\nInstall: in Feather, sign it with the same certificate as your installed BitChord and install it over the existing app (don't delete the old one, or your downloads and settings go with it).",
+          "downloadURL": "https://github.com/lalith14/BitChord/releases/download/lalith-1.4.0-23-3014a18/BitChord-1.4.0-23-3014a18.ipa",
+          "size": 53418242,
+          "sha256": "9587cf0562cc6938ed87a480effee8bc5a34676f5269cf133ed148e0d84a7801",
+          "minOSVersion": "17.0"
+        },
         {
           "version": "1.4.0",
           "buildVersion": "22",
