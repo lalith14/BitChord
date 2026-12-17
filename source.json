@@ -15,13 +15,23 @@
       "localizedDescription": "Listen on iPhone and iPad with synced lyrics, offline downloads and Listen Together rooms. Import local tracks from Files or connect to your SMB and WebDAV music libraries.",
       "iconURL": "https://raw.githubusercontent.com/lalith14/BitChord/main/docs/assets/bitchord-icon-192.png",
       "version": "1.4.0",
-      "versionDate": "2026-12-17T08:25:44Z",
-      "versionDescription": "What's new in this build:\n• Add-ons are now tried one at a time in your Sources order; a backup copy of an add-on is only used when the first one fails or hits its limit.\n• Swiping a song to queue it is off (Settings, \"Swipe songs to queue\"), which should stop playlists from sticking while you scroll.\n• Removed the extra search button and picture from the top of Home.\n\nVersion 1.4.0 (25), the same number as the original BitChord 1.4.0, so Feather won't show it as an update over that one: install it from this source to get these changes.\n\nInstall: in Feather, sign it with the same certificate as your installed BitChord and install it over the existing app (don't delete the old one, or your downloads and settings go with it).",
-      "downloadURL": "https://github.com/lalith14/BitChord/releases/download/lalith-1.4.0-25-1aa65d7/BitChord-1.4.0-25-1aa65d7.ipa",
-      "size": 53468750,
-      "sha256": "4b0cd9d7922ef299c4da6dee8d976247ce0f9ecea52a9330935dcbfbbf026192",
+      "versionDate": "2026-12-17T11:30:25Z",
+      "versionDescription": "What's new in this build:\n• New test switch in Settings > Playback: \"Long-form audio mode\". Turn it off, close and reopen BitChord, and check whether tapping the Lock Screen or Dynamic Island player opens the app.\n• New builds can now also be made on Codemagic when GitHub has no free Macs.\n\nVersion 1.4.0 (26), the same number as the original BitChord 1.4.0, so Feather won't show it as an update over that one: install it from this source to get these changes.\n\nInstall: in Feather, sign it with the same certificate as your installed BitChord and install it over the existing app (don't delete the old one, or your downloads and settings go with it).",
+      "downloadURL": "https://github.com/lalith14/BitChord/releases/download/lalith-1.4.0-26-27b4f31/BitChord-1.4.0-26-27b4f31.ipa",
+      "size": 53603915,
+      "sha256": "9341c431bce718610a7288e5a183baa9d44920b4bdff21d15cec3d8f427f70ef",
       "minOSVersion": "17.0",
       "versions": [
+        {
+          "version": "1.4.0",
+          "buildVersion": "26",
+          "date": "2026-12-17T11:30:25Z",
+          "localizedDescription": "What's new in this build:\n• New test switch in Settings > Playback: \"Long-form audio mode\". Turn it off, close and reopen BitChord, and check whether tapping the Lock Screen or Dynamic Island player opens the app.\n• New builds can now also be made on Codemagic when GitHub has no free Macs.\n\nVersion 1.4.0 (26), the same number as the original BitChord 1.4.0, so Feather won't show it as an update over that one: install it from this source to get these changes.\n\nInstall: in Feather, sign it with the same certificate as your installed BitChord and install it over the existing app (don't delete the old one, or your downloads and settings go with it).",
+          "downloadURL": "https://github.com/lalith14/BitChord/releases/download/lalith-1.4.0-26-27b4f31/BitChord-1.4.0-26-27b4f31.ipa",
+          "size": 53603915,
+          "sha256": "9341c431bce718610a7288e5a183baa9d44920b4bdff21d15cec3d8f427f70ef",
+          "minOSVersion": "17.0"
+        },
         {
           "version": "1.4.0",
           "buildVersion": "25",
