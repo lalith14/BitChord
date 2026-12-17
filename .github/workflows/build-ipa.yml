@@ -8,8 +8,11 @@ name: Build IPA
 
 on:
   workflow_dispatch:
-  # Also on every pull request, so each one has an IPA to try on a phone before it is merged.
-  pull_request:
+  # On every push to a working branch, so each change has an IPA to try on a phone. A push run is
+  # named after its commit, so the Actions list says what each build holds (a pull-request run
+  # was named after the pull request, the same title every time).
+  push:
+    branches-ignore: [main, feather-source]
 
 permissions:
   contents: read

@@ -400,6 +400,12 @@ public final class AppSettings {
     /// Home, AutoPlay and radio exactly as YouTube Music gives them for the signed-in account:
     /// none of BitChord's own picks (Top Picks, Find Your Mood, Recents, the New releases and
     /// Explore supplements), no shelves dropped for overlapping, and AutoPlay's list unfiltered.
+    /// The sideways swipe on song rows that queues a song. Off: on iOS 18 the row's drag could
+    /// take the finger from the list and stop it scrolling, and the song's menu queues it as well.
+    public var swipeSongsToQueue: Bool = false {
+        didSet { write(.swipeSongsToQueue, swipeSongsToQueue) }
+    }
+
     public var pureYouTubeRecommendations: Bool = true {
         didSet { write(.pureYouTubeRecommendations, pureYouTubeRecommendations) }
     }
@@ -1235,6 +1241,7 @@ public final class AppSettings {
         hideSongStatus = readBool(.hideSongStatus, default: false)
         hideTopPicks = readBool(.hideTopPicks, default: false)
         pureYouTubeRecommendations = readBool(.pureYouTubeRecommendations, default: true)
+        swipeSongsToQueue = readBool(.swipeSongsToQueue, default: false)
         recommendationsCountry = readString(.recommendationsCountry) ?? "IN"
         recommendationsLanguage = readString(.recommendationsLanguage) ?? "en-IN"
         hideRecents = readBool(.hideRecents, default: false)

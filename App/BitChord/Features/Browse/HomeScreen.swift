@@ -167,36 +167,6 @@ struct HomeScreen: View {
                 }
             }
             Spacer(minLength: 0)
-            if pure {
-                // YouTube Music's corner: search, then the account's picture.
-                Button {
-                    model.router.select(.search)
-                } label: {
-                    Image(systemName: "magnifyingglass")
-                        .font(.system(size: 20, weight: .medium))
-                        .foregroundStyle(.primary)
-                        .frame(width: 36, height: 36)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(L10n.search)
-                Button {
-                    model.router.present(.profileSwitcher)
-                } label: {
-                    Group {
-                        if let avatar = model.accounts.activeProfile?.avatar {
-                            ArtworkImage(avatar, pixels: ArtworkSize.row, cornerRadius: 15)
-                        } else {
-                            Image(systemName: "person.crop.circle.fill").resizable().foregroundStyle(.secondary)
-                        }
-                    }
-                    .frame(width: 30, height: 30)
-                    .clipShape(Circle())
-                    .contentShape(Circle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(model.accounts.activeProfile?.name ?? L10n.search)
-            }
         }
         .padding(.horizontal, BrowseMetrics.gutter)
         .padding(.top, 2)

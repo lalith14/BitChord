@@ -177,7 +177,7 @@ struct LocalSongRow: View {
         .background((selecting ? selected : isCurrent) ? Color.accentColor.opacity(0.12) : .clear)
         .animation(.easeOut(duration: 0.2), value: selected)
         .modifier(TapAndHold(onTap: onTap, onHold: onHold))
-        .modifier(SwipeToQueue(enabled: !selecting, playNext: settings.swipeToPlayNext, action: onSwipe))
+        .modifier(SwipeToQueue(enabled: !selecting && settings.swipeSongsToQueue, playNext: settings.swipeToPlayNext, action: onSwipe))
         .accessibilityElement(children: .combine)
         .accessibilityValue([isCurrent ? L10n.nowPlaying : nil, effectiveSpecs.shortBadge].compactMap { $0 }.joined(separator: ", "))
         .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)

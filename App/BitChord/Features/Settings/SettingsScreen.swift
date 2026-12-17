@@ -644,6 +644,10 @@ struct SettingsScreen: View {
             SettingsRow(symbol: "square.and.arrow.down", title: L10n.importData,
                         subtitle: importStatus ?? L10n.importDataSubtitle) { confirmImport = true }
 
+        case .swipeSongsToQueue:
+            SettingsToggleRow(symbol: "hand.draw", title: "Swipe songs to queue",
+                              subtitle: "Off keeps song lists scrolling freely; the song's menu still adds to the queue",
+                              titleLineLimit: 2, isOn: $settings.swipeSongsToQueue)
         case .playNextOnSwipe:
             SettingsToggleRow(symbol: "text.line.first.and.arrowtriangle.forward", title: L10n.playNextOnSwipe,
                               subtitle: settings.swipeToPlayNext ? L10n.swipePlaysNext : L10n.swipeAddsToQueue,

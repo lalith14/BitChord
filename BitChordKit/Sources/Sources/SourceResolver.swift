@@ -539,11 +539,16 @@ public final class SourceResolver: StreamResolving, @unchecked Sendable {
         accept: @escaping @Sendable (MusicSource, ResolvedStream) -> Bool = { _, _ in true }
     ) async throws -> (MusicSource, ResolvedStream)? {
         guard !sources.isEmpty else { return nil }
+        let atmos = await environment.atmosWanted()
+        if Self.askOneAtATime {
+            return try await bestInTurn(sources, target, tier, strictLength: strictLength,
+                                        requireSharedArtist: requireSharedArtist, provesFirstBytes: provesFirstBytes,
+                                        firstBytesTimeout: firstBytesTimeout, atmos: atmos, accept: accept)
+        }
         enum Event: Sendable {
             case answer(Int, ResolvedStream?)
             case settle
         }
-        let atmos = await environment.atmosWanted()
         return try await withThrowingTaskGroup(of: Event.self) { group in
             for (index, source) in sources.enumerated() {
                 group.addTask {
@@ -606,6 +611,82 @@ public final class SourceResolver: StreamResolving, @unchecked Sendable {
             }
             return best.map { (sources[$0.index], $0.stream) }
         }
+    }
+
+    /// Sources are asked one at a time, in the listener's order, rather than all at once: a second
+    /// copy of the same add-on kept as a backup otherwise spends its own daily limit on every song
+    /// alongside the first.
+    static let askOneAtATime = true
+
+    /// Two entries that are the same add-on (the same server), however they are labelled.
+    private static func sameAddOnKey(_ source: MusicSource) -> String {
+        let host = source.config.flatMap { URL(string: $0.baseUrl)?.host }?.lowercased()
+        return "\(source.kind)|\(host ?? source.displayName.lowercased())"
+    }
+
+    /// ``bestAcross``, one source at a time in order: the first that has the track, and whose copy
+    /// is accepted (and sends audio, with `provesFirstBytes`), wins and the rest aren't asked. A
+    /// source that fails (a limit, a server error, a timeout) passes the song to the next. One
+    /// that simply doesn't have the song also skips any later copy of the same add-on, which would
+    /// answer the same: a backup is asked only when the first copy fails.
+    private func bestInTurn(
+        _ sources: [MusicSource],
+        _ target: TrackMatcher.Target,
+        _ tier: StreamRequest.Tier,
+        strictLength: Bool,
+        requireSharedArtist: Bool,
+        provesFirstBytes: Bool,
+        firstBytesTimeout: TimeInterval,
+        atmos: Bool,
+        accept: @escaping @Sendable (MusicSource, ResolvedStream) -> Bool
+    ) async throws -> (MusicSource, ResolvedStream)? {
+        var hadNothing = Set<String>()
+        for (index, source) in sources.enumerated() {
+            try Task.checkCancellation()
+            let key = Self.sameAddOnKey(source)
+            if hadNothing.contains(key) {
+                SourcesLog.d("\(source.displayName) (backup) not asked for '\(target.title)': an earlier copy of the "
+                    + "same add-on doesn't have it")
+                continue
+            }
+            SourcesLog.d("asking \(source.displayName) for '\(target.title)' (\(index + 1) of \(sources.count), one at a time)")
+            let asked = ContinuousClock.now
+            do {
+                var stream = try await matchAndStream(
+                    source, target, tier,
+                    waitForAll: false, strictLength: strictLength,
+                    requireSharedArtist: requireSharedArtist, atmosWanted: atmos
+                )
+                SourcesLog.d("\(source.displayName) answered '\(target.title)' with \(stream?.format.summary ?? "nothing") "
+                    + "in \(TrackLog.ms(since: asked))ms")
+                if let found = stream, !accept(source, found) { stream = nil }
+                if provesFirstBytes, let found = stream {
+                    let sounded = await firstBytesArrive(found, timeout: firstBytesTimeout)
+                    try Task.checkCancellation()
+                    SourcesLog.d("\(source.displayName)'s copy of '\(target.title)' "
+                        + (sounded ? "sent its first bytes" : "sent no audio; passing over it")
+                        + " at \(TrackLog.ms(since: asked))ms")
+                    if !sounded { stream = nil }
+                }
+                if let stream {
+                    if index + 1 < sources.count {
+                        SourcesLog.d("\(source.displayName) had '\(target.title)'; the \(sources.count - index - 1) after it "
+                            + "weren't asked")
+                    }
+                    return (source, stream)
+                }
+                hadNothing.insert(key)
+            } catch is CancellationError {
+                SourcesLog.d("\(source.displayName) stopped looking for '\(target.title)' after "
+                    + "\(TrackLog.ms(since: asked))ms (no longer needed)")
+                throw CancellationError()
+            } catch {
+                SourcesLog.w("\(source.displayName) failed for '\(target.title)' after \(TrackLog.ms(since: asked))ms "
+                    + "(\(error.localizedDescription)); "
+                    + (index + 1 < sources.count ? "asking the next source" : "no source left to ask"))
+            }
+        }
+        return nil
     }
 
     /// Searches `source` for `target` and streams it if an answer really is that recording.

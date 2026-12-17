@@ -622,14 +622,25 @@ private struct ScrollJumpLogger: ViewModifier {
     let title: String
     let rows: Int
     @State private var scrolling = false
+    @State private var offset: CGFloat = 0
+    @State private var startedAt: CGFloat?
 
     func body(content: Content) -> some View {
         if #available(iOS 18.0, *) {
             content
                 .onScrollPhaseChange { _, phase in
                     scrolling = phase == .interacting || phase == .decelerating
+                    // One line per scroll: where it started and where it came to rest, so a
+                    // swipe that didn't move the list shows as "from song 12 to song 12".
+                    if phase == .interacting, startedAt == nil { startedAt = offset }
+                    if phase == .idle, let from = startedAt {
+                        startedAt = nil
+                        TrackLog.d("Playlist", "'\(title)': scrolled from about song \(max(0, Int(from / 64))) to song "
+                            + "\(max(0, Int(offset / 64))) of \(rows)", about: nil)
+                    }
                 }
                 .onScrollGeometryChange(for: CGFloat.self, of: { $0.contentOffset.y }) { old, new in
+                    offset = new
                     guard scrolling, abs(new - old) > 500 else { return }
                     TrackLog.w("Playlist", "'\(title)': the list jumped while scrolling, from about song "
                         + "\(max(0, Int(old / 64))) to song \(max(0, Int(new / 64))) of \(rows)", about: nil)
