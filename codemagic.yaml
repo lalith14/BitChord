@@ -1,8 +1,9 @@
-# Builds the sideload IPA on Codemagic (free personal plan: Mac mini M2, 500 macOS minutes a month),
-# because GitHub's Macs are often short. Same script as the GitHub "Build IPA" workflow.
-#
-# Starts by itself on every push to the working branch (or by hand: "Start new build", branch, the
-# "BitChord IPA" workflow). The IPA is always under the build's Artifacts.
+# The backup builder for the sideload IPA (free personal plan: Mac mini M2, 500 macOS minutes a
+# month). GitHub's free Macs come first: when a "Build IPA" run fails twice for want of a Mac, the
+# "Codemagic fallback" workflow creates a branch codemagic/<sha7>-run<run id> at that commit, and a
+# push to any codemagic/ branch starts this build. Same script as the GitHub workflow. It can also
+# be started by hand ("Start new build", any branch, the "BitChord IPA" workflow). The IPA is always
+# under the build's Artifacts.
 #
 # Publishing to the Feather source: once a GitHub token is saved in Codemagic (Environment variables,
 # group "github", name GITHUB_TOKEN, Secure; never in this repository) and the group is listed under
@@ -20,7 +21,7 @@ workflows:
       events:
         - push
       branch_patterns:
-        - pattern: 'fix/playback-stutter-ipa-build'
+        - pattern: 'codemagic/*'
           include: true
           source: true
       cancel_previous_builds: true

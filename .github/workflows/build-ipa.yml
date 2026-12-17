@@ -18,7 +18,8 @@ on:
   # named after its commit, so the Actions list says what each build holds (a pull-request run
   # was named after the pull request, the same title every time).
   push:
-    branches-ignore: [main, feather-source]
+    # codemagic/ branches only exist to start a Codemagic build after GitHub found no Mac twice.
+    branches-ignore: [main, feather-source, 'codemagic/**']
 
 permissions:
   contents: read
