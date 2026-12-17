@@ -20,6 +20,7 @@ extension AudioPlayerEngine {
         loadTask?.cancel()
         preloadTask?.cancel()
         active.clear()
+        positionBeforeChange = reason == nil ? nil : position
         position = start
         isLoadingItem = true
         // Timed only when it is meant to play (a paused restore would time the listener), and a
@@ -28,6 +29,7 @@ extension AudioPlayerEngine {
             awaitingFirstAudio = nil
         } else if reason != nil || awaitingFirstAudio?.itemID != item.id {
             awaitingFirstAudio = (item.id, .now)
+            watchForSilence(item)
         }
         if let reason {
             itemBecameCurrent(item, reason: reason)
@@ -207,6 +209,62 @@ extension AudioPlayerEngine {
         }
     }
 
+    // MARK: - Moving on (log lines)
+
+    /// One plain line for every change of song, saying why: a tap or the queue, a song that
+    /// finished, one that stopped well before its end, or one that couldn't be played. Written for
+    /// the "it skips by itself" reports: the log shows which of these it was.
+    func logMove(from previous: PlayableItem?, at: TimeInterval, length: TimeInterval, to item: PlayableItem,
+                 reason: ItemChangeReason) {
+        guard let previous, previous.id != item.id else { return }
+        let was = "'\(previous.title)' at \(Self.clock(at)) of \(Self.clock(length))"
+        switch reason {
+        case .requested:
+            PlaybackLog.info("moved from \(was) to '\(item.title)': asked for (a tap in the app, the queue, "
+                + "or a Lock Screen, headphone or car button: a \"system asked for\" line just before says which)",
+                about: item.trackID)
+        case .ended, .crossfade:
+            if length > 0, at < length - 8 {
+                PlaybackLog.warning("'\(previous.title)' stopped early at \(Self.clock(at)) of \(Self.clock(length)), so "
+                    + "the player moved on to '\(item.title)' (\(reason == .crossfade ? "crossfaded" : "the stream ended") "
+                    + "before the song did)", about: item.trackID)
+            } else {
+                PlaybackLog.info("'\(previous.title)' finished; on to '\(item.title)'", about: item.trackID)
+            }
+        case .skippedUnplayable(let why):
+            PlaybackLog.warning("skipped \(was) because it couldn't be played (\(why)); on to '\(item.title)'",
+                                about: item.trackID)
+        case .repeated:
+            break
+        }
+    }
+
+    /// Twelve seconds after a song is asked for with no sound yet, says what it's stuck on.
+    func watchForSilence(_ item: PlayableItem) {
+        let asked = item.id
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(12))
+            guard let self, self.awaitingFirstAudio?.itemID == asked, self.currentItem?.id == asked,
+                  self.playWhenReady else { return }
+            let state: String
+            if let error = self.lastError, error.itemID == asked {
+                state = "it failed: \(error.message)\(error.willRetry ? " (retrying)" : "")"
+            } else if self.isLoadingItem {
+                state = "still finding or opening its stream"
+            } else {
+                state = "the stream is open but no sound has come yet (buffering)"
+            }
+            PlaybackLog.warning("'\(item.title)' is still silent 12 s after it was asked for: \(state)",
+                                about: item.trackID)
+        }
+    }
+
+    static func clock(_ seconds: TimeInterval) -> String {
+        guard seconds.isFinite, seconds >= 0 else { return "?:??" }
+        let whole = Int(seconds.rounded(.down))
+        return String(format: "%d:%02d", whole / 60, whole % 60)
+    }
+
     // MARK: - Becoming current
 
     /// Everything that happens when a different item becomes current, whichever way it got there:
@@ -214,6 +272,8 @@ extension AudioPlayerEngine {
     func itemBecameCurrent(_ item: PlayableItem, reason: ItemChangeReason) {
         endLiveSkip()
         shortEnd = nil
+        logMove(from: currentItem, at: positionBeforeChange ?? position, length: duration, to: item, reason: reason)
+        positionBeforeChange = nil
         let previousItemID = currentItem?.id
         currentItem = item
         duration = item.duration ?? 0

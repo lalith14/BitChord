@@ -96,6 +96,7 @@ struct PlayerCredits: View {
     @Environment(PlayerController.self) private var player
     @Environment(AppModel.self) private var app
     @Environment(AppRouter.self) private var router
+    @Environment(AppSettings.self) private var settings
     @State private var titleOverflowing = false
     @State private var pendingArtist: String?
 
@@ -141,7 +142,8 @@ struct PlayerCredits: View {
                     Haptics.shared.play(liked ? .toggleOff : .toggleOn)
                     player.toggleLike(song)
                 } label: {
-                    PlayerCircleGlyph(symbol: liked ? AppSymbol.heartFilled : AppSymbol.heart, active: liked)
+                    PlayerCircleGlyph(symbol: liked ? AppSymbol.heartFilled : AppSymbol.heart, active: liked,
+                                      style: settings.playerTheme == .coverColor ? .bare : .disc)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(liked ? L10n.removeFromLiked : L10n.like)
@@ -242,6 +244,7 @@ struct PlayerMenuEntry: Equatable {
 struct PlayerMenuButton: View {
     let model: NowPlayingModel
     @Environment(LyricsShareController.self) private var share: LyricsShareController?
+    @Environment(AppSettings.self) private var settings
 
     /// Android's `lyricsShareGlyphVisible`: the page has to be the lyrics, there has to be a card
     /// to make here, and the panel has to hold something to pick.
@@ -266,7 +269,7 @@ struct PlayerMenuButton: View {
             case .cancelPick: share?.cancel()
             }
         } label: {
-            PlayerCircleGlyph(symbol: entry.symbol)
+            PlayerCircleGlyph(symbol: entry.symbol, style: settings.playerTheme == .coverColor ? .soft : .disc)
         }
         .buttonStyle(.plain)
         // The identifier stays the same handle for the disc wherever it leads; the label is what
@@ -306,7 +309,9 @@ struct PlayerDeck: View {
                     .accessibilityIdentifier("nowPlaying.restriction")
             } else if model.panes.lyricsOpen {
                 PlayerLyricsStatus(session: model.lyrics) { model.sheet = .lyricsProvider }
-            } else {
+            } else if settings.playerTheme != .coverColor {
+                // The Color theme leaves the line out, as Apple Music does; lyrics are the button
+                // at the bottom left.
                 PlayerLyricStrip(session: model.lyrics) {
                     withAnimation(NowPlayingMotion.collapse) { model.panes.openLyrics() }
                 }
@@ -384,6 +389,7 @@ struct PlayerActions: View {
     @Environment(PlayerController.self) private var player
     @Environment(AppModel.self) private var app
     @Environment(AppRouter.self) private var router
+    @Environment(AppSettings.self) private var settings
 
     var body: some View {
         let output = AudioOutputStatus.shared.current
@@ -403,6 +409,9 @@ struct PlayerActions: View {
                 onOpenOutput: { model.sheet = .output },
                 onParty: openListenTogether
             )
+            // The Color theme drops the output's name under the row, as Apple Music does; a party
+            // still shows, since it says who else is listening.
+            if settings.playerTheme != .coverColor || model.party.inParty {
             PlayerOutputCaption(
                 outputName: PlayerOutputLabel.activeName(of: output.outputs, accountName: accountName),
                 party: model.party,
@@ -413,6 +422,7 @@ struct PlayerActions: View {
                 ),
                 action: { if model.party.inParty { openListenTogether() } else { model.sheet = .output } }
             )
+            }
         }
     }
 

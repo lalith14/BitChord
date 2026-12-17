@@ -677,7 +677,10 @@ private struct PortraitPlayer: View {
                         model: model,
                         rect: rect,
                         pose: pose,
-                        visible: main
+                        visible: main,
+                        // The square cover: the stats get their own line under it. The banner
+                        // (full-screen cover) keeps them on its foot.
+                        statsBelow: main && !hero
                     )
                 }
             }

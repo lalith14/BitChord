@@ -59,6 +59,18 @@ extension AudioPlayerEngine {
 
     /// Routes a remote command to the delegate, or performs the default when there is none.
     func dispatchRemoteCommand(_ command: RemoteCommand) -> RemoteCommandResult {
+        // Skips from outside the app: a common cause of "it skipped by itself" (an AirPods tap, a
+        // car, a headphone button), so they are named in the log.
+        switch command {
+        case .nextTrack:
+            PlaybackLog.info("the system asked for the next song (Lock Screen, Control Center, headphones, "
+                + "AirPods, a watch or a car)", about: currentItem?.trackID)
+        case .previousTrack:
+            PlaybackLog.info("the system asked for the previous song (Lock Screen, Control Center, headphones, "
+                + "AirPods, a watch or a car)", about: currentItem?.trackID)
+        default:
+            break
+        }
         if let delegate { return delegate.audioPlayerEngine(self, handle: command) }
         return performDefault(command)
     }

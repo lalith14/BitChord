@@ -235,6 +235,9 @@ public final class AudioPlayerEngine {
     /// The item opened last and when it was asked for, until its first audio is logged: the one
     /// figure a slow start or a swap's silence is measured by.
     @ObservationIgnored var awaitingFirstAudio: (itemID: String, since: ContinuousClock.Instant)?
+    /// Where the outgoing track was when ``openItem(_:at:reason:source:)`` began, before it set
+    /// the new start: the "moved on from … at m:ss" log line reads it.
+    @ObservationIgnored var positionBeforeChange: TimeInterval?
     /// The player said it was playing at `from` and its clock hasn't been seen to move since.
     @ObservationIgnored var clockWatch: (entry: DeckEntry, from: TimeInterval, since: ContinuousClock.Instant, after: String)?
     @ObservationIgnored var loadGeneration = 0

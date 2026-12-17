@@ -693,12 +693,38 @@ final class CentredVolumeView: MPVolumeView {
 /// than only the glyph: it sits on artwork of any colour, and a white icon on a white-ish sleeve
 /// has no tint change left to make.
 struct PlayerCircleGlyph: View {
+    /// `disc` is the glass disc; the Color theme draws the heart `bare` and the menu on a `soft`
+    /// see-through circle, as Apple Music and Vitrine do.
+    enum Style { case disc, bare, soft }
+
     let symbol: String
     var active = false
+    var style: Style = .disc
 
     var body: some View {
+        switch style {
+        case .disc: disc
+        case .bare:
+            Image(systemName: symbol)
+                .font(.system(size: 21, weight: .semibold))
+                .contentTransition(.symbolEffect(.replace))
+                .foregroundStyle(.white)
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+        case .soft:
+            Image(systemName: symbol)
+                .font(.system(size: 14, weight: .bold))
+                .foregroundStyle(.white)
+                .frame(width: 28, height: 28)
+                .background(Circle().fill(Color.white.opacity(0.16)))
+                .frame(width: 44, height: 44)
+                .contentShape(Circle())
+        }
+    }
+
+    private var disc: some View {
         let shape = Circle()
-        Image(systemName: symbol)
+        return Image(systemName: symbol)
             .font(.system(size: 16, weight: .semibold))
             .contentTransition(.symbolEffect(.replace))
             .foregroundStyle(.white)

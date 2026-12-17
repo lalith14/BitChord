@@ -4,12 +4,18 @@ import Playback
 import SwiftUI
 
 /// Bottom-center overlay on the player sleeve holding the Best Part pill and optional Nerd Stats.
+///
+/// With `statsBelow` (the square cover on a phone's player) the stats line leaves the cover for a
+/// fixed line just under it, which neither scales with the cover's play/pause pose nor comes and
+/// goes while a song loads: "Reading audio…" holds its place until the stream is measured. On the
+/// cover it sat over the picture and popped in and out, which looked unsettled.
 struct ArtworkFootOverlay: View {
     let song: Song
     let model: NowPlayingModel
     let rect: CGRect
     let pose: ArtworkPose
     let visible: Bool
+    var statsBelow = false
 
     @Environment(PlayerController.self) private var player
     @Environment(AppSettings.self) private var settings
@@ -20,16 +26,36 @@ struct ArtworkFootOverlay: View {
         settings.showNerdStats || settings.playerTheme == .coverColor
     }
 
+    private var statsLine: String? {
+        PlayerNerdStatsText.line(PlayerQuality.snapshot(player: player))
+    }
+
     var body: some View {
-        if visible && (settings.showBestPart || showsStats) {
+        if visible {
+            ZStack {
+                onCover
+                if statsBelow && showsStats {
+                    PlayerStatsLineBelow(song: song, line: statsLine) { model.sheet = .pipeline }
+                        .frame(width: rect.width + 40, height: PlayerStatsLineBelow.height)
+                        .position(x: rect.midX, y: rect.maxY + 2 + PlayerStatsLineBelow.height / 2)
+                }
+            }
+            .transition(.opacity)
+        }
+    }
+
+    @ViewBuilder
+    private var onCover: some View {
+        let statsOnCover = showsStats && !statsBelow
+        if settings.showBestPart || statsOnCover {
             VStack(spacing: 4) {
                 if settings.showBestPart {
                     BestPartPill(song: song, model: model)
-                        .padding(.bottom, showsStats ? 0 : 12)
+                        .padding(.bottom, statsOnCover ? 0 : 12)
                 }
-                if showsStats {
+                if statsOnCover {
                     PlayerNerdStatsOverlay(
-                        statsLine: PlayerNerdStatsText.line(PlayerQuality.snapshot(player: player)),
+                        statsLine: statsLine,
                         automixLine: PlayerNerdStatsText.automixLine(
                             smartFadeEnabled: settings.smartFadeEnabled,
                             inParty: model.party.inParty,
@@ -44,7 +70,44 @@ struct ArtworkFootOverlay: View {
             .offset(pose.offset)
             .position(x: rect.midX, y: rect.midY)
             .dockStats()
-            .transition(.opacity)
+        }
+    }
+}
+
+/// The stats line in its own fixed place under the cover. Logs, once per song, what it showed and
+/// how long after the song came up the measured figures replaced "Reading audio…".
+struct PlayerStatsLineBelow: View {
+    static let height: CGFloat = 16
+
+    let song: Song
+    let line: String?
+    let onTap: () -> Void
+
+    @State private var shownSince = Date()
+    @State private var loggedFor: String?
+
+    var body: some View {
+        Button(action: onTap) {
+            Text(line ?? "Reading audio…")
+                .font(.caption2.weight(.semibold))
+                .monospacedDigit()
+                .foregroundStyle(.white.opacity(line == nil ? 0.45 : 0.72))
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .contentShape(Rectangle())
+                .animation(.easeInOut(duration: 0.25), value: line)
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("nowPlaying.nerdStats")
+        .accessibilityHint("Shows the full audio details")
+        .onChange(of: song.videoId, initial: true) { _, _ in shownSince = Date() }
+        .onChange(of: line, initial: true) { _, now in
+            guard let now, loggedFor != song.videoId else { return }
+            loggedFor = song.videoId
+            let wait = Date().timeIntervalSince(shownSince)
+            TrackLog.d("Player", String(format: "stats line under the cover for '%@': %@ (measured %.1f s after the song came up)",
+                                        song.title, now, wait), about: song.videoId)
         }
     }
 }
