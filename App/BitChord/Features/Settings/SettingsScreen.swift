@@ -410,20 +410,20 @@ struct SettingsScreen: View {
         case .keepLikedDownloaded:
             SettingsToggleRow(symbol: "heart.fill",
                               title: "Keep liked songs downloaded",
-                              subtitle: app.accounts.isSignedIn ? "Automatically download songs you like for offline listening" : "Sign in to sync Liked Music offline",
+                              subtitle: app.accounts.isSignedIn ? "Songs you like download automatically, so they play offline" : "Sign in to keep your liked songs downloaded",
                               enabled: app.accounts.isSignedIn,
                               isOn: $settings.keepLikedDownloaded)
         case .autoSyncPlaylists:
             SettingsToggleRow(symbol: "arrow.triangle.2.circlepath",
-                              title: "Auto-sync playlists",
+                              title: "Keep playlists downloaded",
                               subtitle: settings.syncedPlaylistIds.isEmpty
-                                  ? "Automatically download new tracks added to selected playlists"
+                                  ? "New songs added to the playlists you choose download automatically"
                                   : "\(settings.syncedPlaylistIds.count) playlist\(settings.syncedPlaylistIds.count == 1 ? "" : "s") selected",
                               enabled: app.accounts.isSignedIn,
                               isOn: $settings.autoSyncPlaylists)
         case .syncedPlaylists:
-            SettingsRow(title: "Synced playlists",
-                        subtitle: settings.syncedPlaylistIds.isEmpty ? "Choose which playlists stay downloaded automatically" : nil,
+            SettingsRow(title: "Choose playlists",
+                        subtitle: settings.syncedPlaylistIds.isEmpty ? "Pick which playlists stay downloaded" : nil,
                         value: settings.syncedPlaylistIds.isEmpty ? "None" : "\(settings.syncedPlaylistIds.count)",
                         enabled: app.accounts.isSignedIn) {
                 pickingSyncedPlaylists = true
@@ -431,8 +431,8 @@ struct SettingsScreen: View {
             .padding(.leading, SettingsMetrics.textInset)
             .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 10, trailing: 16))
         case .syncNow:
-            SettingsRow(title: "Sync downloads now",
-                        subtitle: app.offlineSync.isSyncing ? "Checking liked songs and synced playlists..." : "Check for missing tracks now",
+            SettingsRow(title: "Check downloads now",
+                        subtitle: app.offlineSync.isSyncing ? "Checking your liked songs and playlists..." : "Downloads anything that's missing right now",
                         value: app.offlineSync.isSyncing ? "Syncing" : nil,
                         enabled: app.accounts.isSignedIn && !app.offlineSync.isSyncing) {
                 Task { await app.offlineSync.syncNow() }
@@ -561,15 +561,15 @@ struct SettingsScreen: View {
                               subtitle: L10n.speedDialSubtitle, titleLineLimit: 2, isOn: $settings.homeSpeedDial)
         case .hideHomeChips:
             SettingsToggleRow(symbol: "line.3.horizontal.decrease", title: L10n.hideHomeChips,
-                              titleLineLimit: 2, isOn: $settings.hideHomeChips)
+                              subtitle: SettingsWords.hideHomeChipsSubtitle, titleLineLimit: 2, isOn: $settings.hideHomeChips)
         case .hideRecents:
-            SettingsToggleRow(symbol: "clock.arrow.circlepath", title: L10n.hideRecents, titleLineLimit: 2,
+            SettingsToggleRow(symbol: "clock.arrow.circlepath", title: L10n.hideRecents, subtitle: SettingsWords.hideRecentsSubtitle, titleLineLimit: 2,
                               isOn: hiddenSection(HomeLayout.recents, setting: $settings.hideRecents))
         case .hideHomeVideos:
             SettingsToggleRow(symbol: "video.slash", title: L10n.hideHomeVideos,
                               subtitle: L10n.hideHomeVideosSubtitle, titleLineLimit: 2, isOn: $settings.hideHomeVideos)
         case .hideHomeMoods:
-            SettingsToggleRow(symbol: "face.smiling", title: L10n.hideHomeMoods, titleLineLimit: 2,
+            SettingsToggleRow(symbol: "face.smiling", title: L10n.hideHomeMoods, subtitle: SettingsWords.hideHomeMoodsSubtitle, titleLineLimit: 2,
                               isOn: hiddenSection(HomeLayout.moods, setting: $settings.hideHomeMoods))
         case .squareVideoThumbnails:
             SettingsToggleRow(symbol: "square", title: L10n.squareVideoThumbnails,
@@ -728,7 +728,7 @@ struct SettingsScreen: View {
 
         case .googleDriveBackup:
             SettingsRow(symbol: "icloud.and.arrow.up", title: "Back up to Google Drive",
-                        subtitle: DriveBackupManager.shared.accountEmail ?? "Back up Replay & Downloads to Google Drive") {
+                        subtitle: DriveBackupManager.shared.accountEmail ?? "Saves your Replay and downloads to Google Drive") {
                 openingDriveBackup = true
             }
         case .replay:
@@ -748,7 +748,7 @@ struct SettingsScreen: View {
 
         case .swipeSongsToQueue:
             SettingsToggleRow(symbol: "hand.draw", title: "Swipe songs to queue",
-                              subtitle: "Off keeps song lists scrolling freely; the song's menu still adds to the queue",
+                              subtitle: "Off lets song lists scroll freely. A song's menu can still add it to the queue.",
                               titleLineLimit: 2, isOn: $settings.swipeSongsToQueue)
         case .playNextOnSwipe:
             SettingsToggleRow(symbol: "text.line.first.and.arrowtriangle.forward", title: L10n.playNextOnSwipe,
@@ -818,12 +818,12 @@ struct SettingsScreen: View {
             }
         case .checkForUpdates:
             SettingsRow(symbol: "arrow.down.app.fill", title: "Updates",
-                        subtitle: "Download & install new versions without leaving the app") {
+                        subtitle: "Get and install new versions from inside the app") {
                 openingUpdater = true
             }
         case .about:
             SettingsRow(symbol: "info.circle.fill", title: "About",
-                        subtitle: "K Karthik (K007-K) · Version, links & info",
+                        subtitle: "Version, credits and links",
                         value: "v\(SettingsBackup.appVersion)") {
                 openingAbout = true
             }

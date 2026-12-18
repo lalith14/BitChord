@@ -230,3 +230,10 @@ enum SettingsLayoutLog {
         TrackLog.i("Settings", "Settings page '\(category.title)' opened (\(rows) settings shown)", about: nil)
     }
 }
+
+/// Descriptions written for the redesign for rows that had none. English only for now.
+enum SettingsWords {
+    static let hideHomeChipsSubtitle = "Hides the row of mood and genre buttons at the top of Home"
+    static let hideRecentsSubtitle = "Hides your recently played row on Home"
+    static let hideHomeMoodsSubtitle = "Hides the moods section on Home"
+}

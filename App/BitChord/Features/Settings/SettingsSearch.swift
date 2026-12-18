@@ -333,12 +333,12 @@ enum SettingsCatalog {
                     "home", "feed", "sections", "reorder", "layout", "visibility"),
                 row(.homeSpeedDial, L10n.speedDial, L10n.speedDialSubtitle, L10n.shelfListenAgain,
                     "speed dial", "listen again", "most played", "grid", "feed", "home"),
-                row(.hideHomeChips, L10n.hideHomeChips, "chips", "categories", "filters", "mood", "genre", "feed", "home"),
+                row(.hideHomeChips, L10n.hideHomeChips, SettingsWords.hideHomeChipsSubtitle, "chips", "categories", "filters", "mood", "genre", "feed", "home"),
             ]),
             group("homeShowHide", .home, "Show or hide", [
-                row(.hideRecents, L10n.hideRecents, "recent", "history", "feed", "home"),
+                row(.hideRecents, L10n.hideRecents, SettingsWords.hideRecentsSubtitle, "recent", "history", "feed", "home"),
                 row(.hideTopPicks, BrowseStrings.hideTopPicks, "top picks", "recommendations", "feed", "home"),
-                row(.hideHomeMoods, L10n.hideHomeMoods, "mood", "feed", "home"),
+                row(.hideHomeMoods, L10n.hideHomeMoods, SettingsWords.hideHomeMoodsSubtitle, "mood", "feed", "home"),
                 row(.hideHomeVideos, L10n.hideHomeVideos, L10n.hideHomeVideosSubtitle, "video", "feed", "home"),
                 row(.squareVideoThumbnails, L10n.squareVideoThumbnails, L10n.squareVideoThumbnailsSubtitle,
                     "video", "thumbnail", "cover", "artwork", "player"),
@@ -372,9 +372,9 @@ enum SettingsCatalog {
             ]),
             group("offlineSync", .downloads, "Keep in sync", [
                 row(.keepLikedDownloaded, "Keep liked songs downloaded", "liked", "hearts", "offline", "auto download"),
-                row(.autoSyncPlaylists, "Auto-sync playlists", "playlists", "sync", "offline", "auto download"),
-                row(.syncedPlaylists, "Synced playlists", "playlists", "auto sync", "offline", sub: true),
-            ] + (v.offlineSyncEnabled ? [row(.syncNow, "Sync downloads now", "sync", "liked", "playlists", sub: true)] : [])),
+                row(.autoSyncPlaylists, "Keep playlists downloaded", "auto-sync playlists", "playlists", "sync", "offline", "auto download"),
+                row(.syncedPlaylists, "Choose playlists", "synced playlists", "playlists", "auto sync", "offline", sub: true),
+            ] + (v.offlineSyncEnabled ? [row(.syncNow, "Check downloads now", "sync downloads now", "sync", "liked", "playlists", sub: true)] : [])),
 
             // Storage
             group("cache", .storage, "Song cache", [

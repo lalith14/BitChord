@@ -14,7 +14,7 @@
     "offline_backup_subtitle" : {
       "comment" : "Subtitle for the Cached songs row.",
       "localizations" : {
-        "en" : { "stringUnit" : { "state" : "translated", "value" : "Played songs kept in the song cache" } },
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Songs you've played, saved on this device" } },
         "fa" : { "stringUnit" : { "state" : "translated", "value" : "آهنگ‌های پخش‌شده که در کش مانده‌اند" } },
         "ko" : { "stringUnit" : { "state" : "translated", "value" : "재생한 곡 중 캐시에 보관된 곡" } },
         "sv" : { "stringUnit" : { "state" : "translated", "value" : "Spelade låtar som finns kvar i cachen" } },
@@ -34,7 +34,7 @@
     "show_cache_folder" : {
       "comment" : "Settings → Storage toggle to show Cached songs in Library.",
       "localizations" : {
-        "en" : { "stringUnit" : { "state" : "translated", "value" : "Show cached songs folder" } },
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Show cached songs in Library" } },
         "fa" : { "stringUnit" : { "state" : "translated", "value" : "نمایش پوشهٔ آهنگ‌های ذخیره‌شده در کش" } },
         "ko" : { "stringUnit" : { "state" : "translated", "value" : "캐시된 곡 폴더 표시" } },
         "sv" : { "stringUnit" : { "state" : "translated", "value" : "Visa mappen Cachade låtar" } },
@@ -44,7 +44,7 @@
     "show_cache_folder_subtitle" : {
       "comment" : "Subtitle for the Show cached songs folder toggle.",
       "localizations" : {
-        "en" : { "stringUnit" : { "state" : "translated", "value" : "Adds a Cached songs folder to Library" } },
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Adds a Cached songs folder to your Library" } },
         "fa" : { "stringUnit" : { "state" : "translated", "value" : "پوشهٔ آهنگ‌های ذخیره‌شده در کش را به کتابخانه اضافه می‌کند" } },
         "ko" : { "stringUnit" : { "state" : "translated", "value" : "보관함에 캐시된 곡 폴더를 추가합니다" } },
         "sv" : { "stringUnit" : { "state" : "translated", "value" : "Lägger till mappen Cachade låtar i biblioteket" } },
@@ -174,7 +174,7 @@
     "local_folder_subtitle" : {
       "comment" : "Subtitle describing folder auto-sync for Local Music.",
       "localizations" : {
-        "en" : { "stringUnit" : { "state" : "translated", "value" : "Auto-sync new audio files from a Files folder" } },
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Automatically adds new songs you put in a Files folder" } },
         "fa" : { "stringUnit" : { "state" : "translated", "value" : "همگام‌سازی خودکار فایل‌های صوتی جدید از یک پوشه در برنامهٔ فایل‌ها" } },
         "ko" : { "stringUnit" : { "state" : "translated", "value" : "파일 앱의 폴더에서 새 오디오 파일을 자동으로 동기화합니다" } },
         "sv" : { "stringUnit" : { "state" : "translated", "value" : "Synka nya ljudfiler automatiskt från en mapp i Filer" } },
@@ -194,7 +194,7 @@
     "apple_music_library_subtitle" : {
       "comment" : "Subtitle for the Apple Music library sync toggle.",
       "localizations" : {
-        "en" : { "stringUnit" : { "state" : "translated", "value" : "Include local tracks synced to the Music app" } },
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Includes songs you've synced to the Music app" } },
         "fa" : { "stringUnit" : { "state" : "translated", "value" : "آهنگ‌های محلی همگام‌شده با برنامهٔ موسیقی را هم اضافه کنید" } },
         "ko" : { "stringUnit" : { "state" : "translated", "value" : "음악 앱에 동기화한 로컬 곡 포함" } },
         "sv" : { "stringUnit" : { "state" : "translated", "value" : "Ta med lokala låtar som synkroniserats med appen Musik" } },

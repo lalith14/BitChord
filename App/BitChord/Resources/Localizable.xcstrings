@@ -265,7 +265,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Account & integrations"
+            "value": "Accounts and connected apps"
           }
         },
         "es": {
@@ -6482,7 +6482,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Plays the looping video some releases ship instead of a still sleeve"
+            "value": "Plays the short looping video some songs have instead of a still picture"
           }
         },
         "es": {
@@ -6607,7 +6607,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Play animated cover over cellular"
+            "value": "Also on mobile data"
           }
         },
         "es": {
@@ -6991,7 +6991,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Share open and close activity, a random installation ID, app version, and device type. Turning this off clears the ID on this device."
+            "value": "Sends when the app opens and closes, a random ID, the app version and device type. Turning it off deletes the ID."
           }
         },
         "fa": {
@@ -8542,7 +8542,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Sends artist names to your server to show handwritten signatures."
+            "value": "Shows handwritten signatures from your own server. Artist names are sent to it."
           }
         },
         "es": {
@@ -9042,7 +9042,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Signature API URL"
+            "value": "Signature server address"
           }
         },
         "es": {
@@ -11792,7 +11792,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Auto-play on Bluetooth connection"
+            "value": "Play when headphones connect"
           }
         },
         "es": {
@@ -11917,7 +11917,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Resumes playback when Bluetooth headphones or a speaker connect, unless you paused it yourself"
+            "value": "Carries on playing when Bluetooth headphones or a speaker connect, unless you paused it yourself"
           }
         },
         "es": {
@@ -12542,7 +12542,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Automix [BETA]"
+            "value": "Automix (beta)"
           }
         },
         "es": {
@@ -12792,7 +12792,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Times and blends transitions automatically, without a slider. Performance may vary on slower devices."
+            "value": "Blends each song into the next at the right moment, like a DJ. May not run smoothly on older phones."
           }
         },
         "es": {
@@ -12917,7 +12917,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Times and blends every transition from the tracks themselves. Turn it off if the phone gets hot or playback stutters."
+            "value": "Blends each song into the next at the right moment, like a DJ. Turn it off if your phone gets hot or music stutters."
           }
         },
         "es": {
@@ -13917,7 +13917,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Automix performance"
+            "value": "Automix speed"
           }
         },
         "es": {
@@ -14042,7 +14042,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Sets how much CPU background analysis may use"
+            "value": "How hard your phone works to prepare mixes. Faster uses more battery."
           }
         },
         "es": {
@@ -15792,7 +15792,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Blur unfocused lyrics"
+            "value": "Blur the other lines"
           }
         },
         "es": {
@@ -15917,7 +15917,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Keeps the spotlight on the current line"
+            "value": "Only the line being sung stays sharp"
           }
         },
         "es": {
@@ -18647,7 +18647,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Frees space used by album artwork"
+            "value": "Deletes saved cover pictures to free up space"
           }
         },
         "es": {
@@ -22272,7 +22272,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Blends one track into the next"
+            "value": "Fades the end of one song into the start of the next"
           }
         },
         "es": {
@@ -22897,7 +22897,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Customize Home"
+            "value": "Arrange Home"
           }
         },
         "es": {
@@ -23022,7 +23022,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Drag to reorder sections and choose which ones to show."
+            "value": "Drag to reorder sections and choose which ones show"
           }
         },
         "es": {
@@ -24516,7 +24516,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Direct source stream"
+            "value": "Start songs on your add-on"
           }
         },
         "fa": {
@@ -24726,7 +24726,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Start on a higher priority source; YouTube remains the fallback."
+            "value": "Waits for your add-on instead of starting on YouTube and switching partway. YouTube is still the backup."
           }
         },
         "fa": {
@@ -24767,7 +24767,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Disable artist’s looping video"
+            "value": "Still artist photos"
           }
         },
         "es": {
@@ -24892,7 +24892,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Shows a still photo instead of the looping video on artist pages and Home top picks"
+            "value": "Shows a photo instead of the looping video on artist pages and Home top picks"
           }
         },
         "es": {
@@ -25017,7 +25017,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Disable blend effects"
+            "value": "Plain player text and icons"
           }
         },
         "es": {
@@ -25142,7 +25142,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Keep player text, icons and dark menus neutral as artwork changes."
+            "value": "Stops the player's text, icons and menus changing tint with each cover"
           }
         },
         "es": {
@@ -27517,7 +27517,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Play the more immersive, surround version of a song when there is one."
+            "value": "Plays the surround-sound version of a song when there is one"
           }
         },
         "es": {
@@ -27642,7 +27642,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "This device can't play Atmos, so these songs play in their usual version"
+            "value": "This device can't play Dolby Atmos, so you'll hear the normal version"
           }
         },
         "es": {
@@ -27892,7 +27892,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Don’t repeat songs in current session"
+            "value": "No repeats in AutoPlay"
           }
         },
         "es": {
@@ -28017,7 +28017,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "AutoPlay won’t suggest a song already played or suggested this session"
+            "value": "AutoPlay won't suggest a song you've already heard or been offered this session"
           }
         },
         "es": {
@@ -28517,7 +28517,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Download animated Canvas"
+            "value": "Save animated covers too"
           }
         },
         "es": {
@@ -28642,7 +28642,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Save available animations with songs for offline playback."
+            "value": "Keeps the moving cover with each download so it plays offline"
           }
         },
         "es": {
@@ -30449,7 +30449,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "%1$@ per track, whatever the connection"
+            "value": "%1$@ per song, on any connection"
           }
         },
         "es": {
@@ -30915,7 +30915,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Download over Wi-Fi only"
+            "value": "Only download on Wi-Fi"
           }
         },
         "es": {
@@ -40841,7 +40841,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tone, seven bands and balance"
+            "value": "Adjust bass, treble, seven bands and left-right balance"
           }
         },
         "es": {
@@ -41466,7 +41466,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Export data"
+            "value": "Save a backup file"
           }
         },
         "es": {
@@ -41591,7 +41591,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Settings and listening history, as one JSON file"
+            "value": "Your settings and listening history in one file"
           }
         },
         "es": {
@@ -43591,7 +43591,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Full-screen cover art"
+            "value": "Big cover in player"
           }
         },
         "es": {
@@ -43716,7 +43716,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Fills the player and offers a portrait cover for the Lock Screen on supported iPhones"
+            "value": "The cover fills the player, and a tall cover can show on the Lock Screen on supported iPhones"
           }
         },
         "es": {
@@ -43841,7 +43841,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Full-screen album/playlist cover"
+            "value": "Big album and playlist covers"
           }
         },
         "es": {
@@ -43966,7 +43966,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Runs album and playlist covers to the edges of the page instead of a framed sleeve"
+            "value": "Covers reach the edges of album and playlist pages instead of sitting in a frame"
           }
         },
         "es": {
@@ -44591,7 +44591,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Haptic feedback"
+            "value": "Vibrate on taps"
           }
         },
         "es": {
@@ -44716,7 +44716,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Feel taps when you use controls, pause, resume or skip tracks"
+            "value": "A small buzz when you tap controls, pause, play or skip"
           }
         },
         "es": {
@@ -45216,7 +45216,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Hide Category Chips"
+            "value": "Hide category buttons"
           }
         },
         "es": {
@@ -45466,7 +45466,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Hide videos from Home"
+            "value": "Hide videos on Home"
           }
         },
         "es": {
@@ -45591,7 +45591,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Videos still appear in Search, on artist pages and in playlists."
+            "value": "You'll still see videos in Search, on artist pages and in playlists"
           }
         },
         "es": {
@@ -45716,7 +45716,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Hide Lyrics Preview"
+            "value": "Hide the lyrics line"
           }
         },
         "es": {
@@ -45841,7 +45841,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Hide the line above the progress bar. Tap the Lyrics button to see the full lyrics."
+            "value": "Hides the line above the progress bar. Tap Lyrics to see them all."
           }
         },
         "es": {
@@ -45966,7 +45966,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Hide player handle"
+            "value": "Hide the grab bar"
           }
         },
         "es": {
@@ -46091,7 +46091,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Removes the dash at the top of the main player"
+            "value": "Removes the small line at the top of the player"
           }
         },
         "es": {
@@ -46341,7 +46341,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Hide Song Status"
+            "value": "Hide “Playing from”"
           }
         },
         "es": {
@@ -46466,7 +46466,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Hides the “Playing from” or “Played by” text in the main player"
+            "value": "Hides the “Playing from” or “Played by” line in the player"
           }
         },
         "es": {
@@ -46591,7 +46591,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Hide status bar in player"
+            "value": "Hide clock and battery"
           }
         },
         "es": {
@@ -46716,7 +46716,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Hides the clock, battery and signal icons while the player is open"
+            "value": "Hides the time, battery and signal at the top while the player is open"
           }
         },
         "es": {
@@ -46966,7 +46966,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Removes the volume slider from the main player"
+            "value": "Removes the volume slider from the player"
           }
         },
         "es": {
@@ -49932,7 +49932,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Import data"
+            "value": "Restore from a backup file"
           }
         },
         "es": {
@@ -50057,7 +50057,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Replaces the settings and history on this device"
+            "value": "Replaces this device's settings and history with the file's"
           }
         },
         "es": {
@@ -51711,7 +51711,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Writes what BitChord does to a file on this device, to help find bugs. Turning it off deletes the file."
+            "value": "Saves a record of what BitChord does on this device, to help find bugs. Turning it off deletes it."
           }
         },
         "fa": {
@@ -51877,7 +51877,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Prevents Auto-Lock while music plays with Now Playing open"
+            "value": "Your screen won't lock while the player is open and music is playing"
           }
         },
         "es": {
@@ -67002,7 +67002,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Share a code and play the same music, in time"
+            "value": "Play the same music with friends, in sync, using a shared code"
           }
         },
         "es": {
@@ -70559,7 +70559,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Loudness normalization"
+            "value": "Even out volume"
           }
         },
         "es": {
@@ -70684,7 +70684,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Levels every track to the same loudness"
+            "value": "Makes every song play at about the same loudness"
           }
         },
         "es": {
@@ -70809,7 +70809,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Disable on Built-in Speaker"
+            "value": "Except on the phone's own speaker"
           }
         },
         "es": {
@@ -72178,7 +72178,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Lyrics canvas blur"
+            "value": "Blur behind lyrics"
           }
         },
         "fa": {
@@ -72213,7 +72213,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Blur applied to live Canvas behind fullscreen lyrics"
+            "value": "How blurry the moving cover is behind full-screen lyrics"
           }
         },
         "fa": {
@@ -79145,7 +79145,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "None. Lyrics will not be fetched."
+            "value": "None turned on, so no lyrics will show"
           }
         },
         "es": {
@@ -81270,7 +81270,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "On mobile data"
+            "value": "Quality on mobile data"
           }
         },
         "es": {
@@ -81395,7 +81395,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "On Wi-Fi"
+            "value": "Quality on Wi-Fi"
           }
         },
         "es": {
@@ -88395,7 +88395,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Play next on swipe"
+            "value": "Swipe plays next"
           }
         },
         "es": {
@@ -89520,7 +89520,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Player theme"
+            "value": "Player background"
           }
         },
         "es": {
@@ -92667,7 +92667,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Prefer music-only version"
+            "value": "Play the song, not the video"
           }
         },
         "es": {
@@ -92792,7 +92792,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "For music videos, show the video details while finding and loading the catalogue audio version"
+            "value": "When you pick a music video, BitChord shows its details but plays the normal song audio"
           }
         },
         "es": {
@@ -98174,7 +98174,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Reduce animation"
+            "value": "Reduce motion"
           }
         },
         "es": {
@@ -98299,7 +98299,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Freezes the main player's gradient instead of drifting"
+            "value": "The player's background stays still instead of slowly moving"
           }
         },
         "es": {
@@ -98424,7 +98424,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Reduce dynamic blur"
+            "value": "Reduce transparency"
           }
         },
         "es": {
@@ -98549,7 +98549,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Swaps frosted glass for solid fills across the app"
+            "value": "Uses solid backgrounds instead of frosted glass across the app"
           }
         },
         "es": {
@@ -102760,7 +102760,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "The Replay genre chart stays hidden while this is off"
+            "value": "The genres chart in Replay stays hidden while this is off"
           }
         },
         "es": {
@@ -102885,7 +102885,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Asks Last.fm for an artist’s genres. Only the artist name is sent."
+            "value": "Asks Last.fm for each artist's genres. Only the artist's name is sent."
           }
         },
         "es": {
@@ -113093,7 +113093,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Send the log file when no Mac is around"
+            "value": "Send the log file to whoever is helping you"
           }
         },
         "fa": {
@@ -118669,7 +118669,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Show Listen Together button"
+            "value": "Listen Together button in player"
           }
         },
         "es": {
@@ -118794,7 +118794,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Show the shortcut beside audio output. It stays visible during a session."
+            "value": "Shows a shortcut next to the audio output button. It always shows while you're in a session."
           }
         },
         "es": {
@@ -119044,7 +119044,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Codec, bitrate and sample rate on the player"
+            "value": "Shows the audio format, quality and sample rate on the player"
           }
         },
         "es": {
@@ -119288,7 +119288,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Show queue history"
+            "value": "Show played songs in queue"
           }
         },
         "fa": {
@@ -119323,7 +119323,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Show up to 25 previously played songs above Now playing in the queue"
+            "value": "Shows up to 25 songs you played earlier, above the current one"
           }
         },
         "fa": {
@@ -119364,7 +119364,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Show total duration"
+            "value": "Show song length"
           }
         },
         "es": {
@@ -119489,7 +119489,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Shows the song's full length instead of the time remaining"
+            "value": "Shows the song's full length instead of the time left"
           }
         },
         "es": {
@@ -121364,7 +121364,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Trim gaps longer than a second"
+            "value": "Skips quiet gaps longer than a second"
           }
         },
         "es": {
@@ -121864,7 +121864,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Lower playback volume during the last 10 seconds of the sleep timer."
+            "value": "Slowly lowers the volume in the last 10 seconds of the sleep timer"
           }
         },
         "es": {
@@ -121989,7 +121989,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Smart audio alignment"
+            "value": "Keep your place between versions"
           }
         },
         "es": {
@@ -122114,7 +122114,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Analyze audio waveforms to match the exact corresponding playback moment"
+            "value": "When you switch between a song and its video, it carries on from the same moment"
           }
         },
         "es": {
@@ -124364,7 +124364,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Song cache limit"
+            "value": "Cache size limit"
           }
         },
         "es": {
@@ -127951,7 +127951,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Sources"
+            "value": "Music sources"
           }
         },
         "es": {
@@ -129951,7 +129951,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Where audio comes from and the order used"
+            "value": "Where songs come from, and which one is tried first"
           }
         },
         "es": {
@@ -130326,7 +130326,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Paused for this track — Dolby Atmos is already spatial"
+            "value": "Off for this song: Dolby Atmos is already surround sound"
           }
         },
         "es": {
@@ -130451,7 +130451,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Widens stereo tracks for a more immersive feel"
+            "value": "Makes normal stereo songs sound wider, more like surround"
           }
         },
         "es": {
@@ -130826,7 +130826,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Show YouTube's Listen again as a grid at the top of Home"
+            "value": "Shows your Listen again songs as a grid at the top of Home"
           }
         },
         "es": {
@@ -133231,7 +133231,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Square video thumbnails"
+            "value": "Square video pictures"
           }
         },
         "es": {
@@ -133356,7 +133356,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Crop music video artwork to a square throughout the app, including the player."
+            "value": "Crops music video pictures to a square everywhere, including the player"
           }
         },
         "es": {
@@ -136356,7 +136356,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "When disabled, swiping adds the song to the end of the queue"
+            "value": "Off: swiping adds the song to the end of the queue"
           }
         },
         "es": {
@@ -136481,7 +136481,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Swiping a song plays it next"
+            "value": "Swiping a song plays it right after the current one"
           }
         },
         "es": {
@@ -137231,7 +137231,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Lights up the words on the player as they’re sung"
+            "value": "Highlights each line on the player as it's sung"
           }
         },
         "es": {
@@ -152115,7 +152115,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Work out genres"
+            "value": "Find song genres"
           }
         },
         "es": {
@@ -153389,7 +153389,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Preferred codec when streaming from YouTube"
+            "value": "The audio format used when a song plays from YouTube"
           }
         },
         "fa": {

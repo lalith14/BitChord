@@ -4,12 +4,12 @@ import SwiftUI
 /// Settings, Content preferences: where YouTube Music's recommendations come from.
 enum RecommendationsText {
     static let pureTitle = "Pure YouTube recommendations"
-    static let pureSubtitle = "Home, AutoPlay and radio exactly as YouTube Music gives them for your account, "
-        + "with none of BitChord's own picks"
+    static let pureSubtitle = "Home, AutoPlay and radio exactly as YouTube Music shows them for your account, "
+        + "with nothing added by BitChord"
     static let countryTitle = "Recommendations country"
-    static let countrySubtitle = "YouTube's charts, new releases and suggestions for this country"
+    static let countrySubtitle = "YouTube's charts, new songs and suggestions come from this country"
     static let languageTitle = "Recommendations language"
-    static let languageSubtitle = "The language YouTube's section titles come in"
+    static let languageSubtitle = "The language YouTube's section names are shown in"
 
     /// Two-letter codes YouTube takes as `gl`.
     static let countries: [(value: String, name: String)] = [

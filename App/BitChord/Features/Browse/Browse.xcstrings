@@ -24,7 +24,7 @@
     "hide_top_picks_subtitle" : {
       "comment" : "Subtitle for Hide Top Picks toggle.",
       "localizations" : {
-        "en" : { "stringUnit" : { "state" : "translated", "value" : "Hides the personalized Top Picks portrait shelf at the top of Home" } },
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Hides the Top Picks for You row at the top of Home" } },
         "fa" : { "stringUnit" : { "state" : "translated", "value" : "ردیف پیشنهادهای شخصی با تصاویر عمودی را در بالای صفحهٔ اصلی پنهان می‌کند" } },
         "ko" : { "stringUnit" : { "state" : "translated", "value" : "홈 상단에 표시되는 개인 맞춤 추천 세로형 카드를 숨깁니다" } },
         "sv" : { "stringUnit" : { "state" : "translated", "value" : "Döljer de personliga förslagen med stående bilder högst upp på startsidan" } },
