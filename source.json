@@ -15,13 +15,23 @@
       "localizedDescription": "Listen on iPhone and iPad with synced lyrics, offline downloads and Listen Together rooms. Import local tracks from Files or connect to your SMB and WebDAV music libraries.",
       "iconURL": "https://raw.githubusercontent.com/lalith14/BitChord/main/docs/assets/bitchord-icon-192.png",
       "version": "1.5.0",
-      "versionDate": "2026-12-17T22:24:54Z",
-      "versionDescription": "What's new in this build:\n• BitChord 1.5.0 from the original developer: Home category buttons (Relax, Energise…), Customize Home (reorder and hide sections), an optional Speed dial grid, Top Picks from your listening history, inline controls in the queue, suggested songs for your own playlists, resume playing when Bluetooth connects (optional), a looping artist videos switch, smoother lyrics, proxies for add-ons, and new languages (Korean, Traditional Chinese, Swedish, Persian).\n• Pure YouTube Home now uses the new category buttons.\n• The Live Activity now looks like iOS's own player: a bigger cover, bigger song name and buttons, a thicker progress bar and the sound-wave mark, on the Dynamic Island and the Lock Screen.\n• The Lock Screen card sits on grey glass like iOS's player instead of a solid colour.\n\nVersion 1.5.0 (29), the same number as the original BitChord 1.5.0, so Feather won't show it as an update over that one: install it from this source to get these changes.\n\nInstall: in Feather, sign it with the same certificate as your installed BitChord and install it over the existing app (don't delete the old one, or your downloads and settings go with it).",
-      "downloadURL": "https://github.com/lalith14/BitChord/releases/download/lalith-1.5.0-29-71ca641/BitChord-1.5.0-29-71ca641.ipa",
-      "size": 54156462,
-      "sha256": "291965a4b4e72e609c99508c54b2e49f4cb7ff83aa18660affd0de7f4c48e06c",
+      "versionDate": "2026-12-18T15:41:44Z",
+      "versionDescription": "What's new in this build:\n• Fixed the Dynamic Island player cutting off its buttons: everything now fits, still close to iOS's own player size.\n• From the original developer: playlists over 50 songs save completely, bulk actions and offline sync see the whole playlist, a failed playlist delete is reported and the playlist kept, imported playlist changes are saved first, download folders show their full length, and clearer errors for backup and download files.\n• Settings is redesigned like the iPhone's own Settings: your account at the top, then 15 clear pages in 5 groups, each showing its current setting. Every option is still there, just easier to find, and search shows which page each result is on.\n• Every setting now has a clearer name and a one-line description in plain English, so it's easier to tell what each one does.\n\nVersion 1.5.0 (31), the same number as the original BitChord 1.5.0, so Feather won't show it as an update over that one: install it from this source to get these changes.\n\nInstall: in Feather, sign it with the same certificate as your installed BitChord and install it over the existing app (don't delete the old one, or your downloads and settings go with it).",
+      "downloadURL": "https://github.com/lalith14/BitChord/releases/download/lalith-1.5.0-31-f999a9d/BitChord-1.5.0-31-f999a9d.ipa",
+      "size": 54240696,
+      "sha256": "4a71d6d5d6ed03dc59fe036748fe042d3765247775507e4f0e83f7e1e049c597",
       "minOSVersion": "17.0",
       "versions": [
+        {
+          "version": "1.5.0",
+          "buildVersion": "31",
+          "date": "2026-12-18T15:41:44Z",
+          "localizedDescription": "What's new in this build:\n• Fixed the Dynamic Island player cutting off its buttons: everything now fits, still close to iOS's own player size.\n• From the original developer: playlists over 50 songs save completely, bulk actions and offline sync see the whole playlist, a failed playlist delete is reported and the playlist kept, imported playlist changes are saved first, download folders show their full length, and clearer errors for backup and download files.\n• Settings is redesigned like the iPhone's own Settings: your account at the top, then 15 clear pages in 5 groups, each showing its current setting. Every option is still there, just easier to find, and search shows which page each result is on.\n• Every setting now has a clearer name and a one-line description in plain English, so it's easier to tell what each one does.\n\nVersion 1.5.0 (31), the same number as the original BitChord 1.5.0, so Feather won't show it as an update over that one: install it from this source to get these changes.\n\nInstall: in Feather, sign it with the same certificate as your installed BitChord and install it over the existing app (don't delete the old one, or your downloads and settings go with it).",
+          "downloadURL": "https://github.com/lalith14/BitChord/releases/download/lalith-1.5.0-31-f999a9d/BitChord-1.5.0-31-f999a9d.ipa",
+          "size": 54240696,
+          "sha256": "4a71d6d5d6ed03dc59fe036748fe042d3765247775507e4f0e83f7e1e049c597",
+          "minOSVersion": "17.0"
+        },
         {
           "version": "1.5.0",
           "buildVersion": "29",
@@ -110,16 +120,6 @@
           "downloadURL": "https://github.com/lalith14/BitChord/releases/download/lalith-1.4.0-20-5d3aaba/BitChord-1.4.0-20-5d3aaba.ipa",
           "size": 53330477,
           "sha256": "2fe2f3a48ee1308a0505bb005c5c54eb57fca63552c324a3dcc15940ccc45f27",
-          "minOSVersion": "17.0"
-        },
-        {
-          "version": "1.4.0",
-          "buildVersion": "20",
-          "date": "2026-12-17T02:14:49Z",
-          "localizedDescription": "What's new in this build:\n• Songs start without stuttering and no longer cut out for a moment a couple of seconds in.\n• The player stays smooth while a new song loads, including swiping it down and switching to lyrics.\n• An installable IPA can now be built from GitHub without a Mac.\n• The Live Activity's time now keeps pace with the song instead of freezing and jumping.\n• The Live Activity has a new look in the album's colours, with a bigger cover and a quality tag.\n• The diagnostic log now records stalls, interruptions, headphone and speaker changes, screen stutters and freezes, low memory and heat, to help track down problems.\n\nVersion 1.4.0 (20), the same number as the original BitChord 1.4.0, so Feather won't show it as an update over that one: install it from this source to get these changes.\n\nInstall: in Feather, sign it with the same certificate as your installed BitChord and install it over the existing app (don't delete the old one, or your downloads and settings go with it).",
-          "downloadURL": "https://github.com/lalith14/BitChord/releases/download/lalith-1.4.0-20-17cc380/BitChord-1.4.0-20-17cc380.ipa",
-          "size": 53339195,
-          "sha256": "1f3a57b3813faa983b542645ca81a987e5790efd53f73ce862da4e42bc09ecd4",
           "minOSVersion": "17.0"
         }
       ],
