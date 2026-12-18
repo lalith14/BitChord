@@ -67,29 +67,38 @@ struct SettingsScreen: View {
         let groups: [SettingsGroupSpec] = if let category {
             SettingsCatalog.groups(for: category, visibility: visibility)
         } else if search.isBlank {
-            SettingsCatalog.hubGroups(visibility: visibility)
+            []
         } else {
             SettingsCatalog.groups(visibility: visibility, search: search)
         }
-        let appInfo = SettingsCatalog.appInfoGroup(visibility: visibility)
 
         ScrollViewReader { proxy in
             List {
+                if let category {
+                    Section { SettingsPageIntro(text: category.summary) }
+                }
+
                 ForEach(groups) { group in
                     groupSection(group, topSpacing: category != nil ? 12 : 26)
                 }
 
                 if isHub {
-                    SettingsGroup(header: nil, topSpacing: 26) {
-                        ForEach(SettingsCategory.allCases) { item in
-                            SettingsRow(symbol: item.symbol, title: item.title) {
-                                router.open(.settingsCategory(item))
-                            }
-                            .accessibilityIdentifier("settings.category.\(item.rawValue)")
+                    // The clean iOS layout: the account card, then five short groups of pages.
+                    SettingsGroup(header: nil, topSpacing: 14) {
+                        SettingsAccountCard(account: app.accounts.account, signedIn: app.accounts.isSignedIn) {
+                            router.open(.account)
                         }
                     }
-
-                    groupSection(appInfo, topSpacing: 26)
+                    ForEach(SettingsHubSection.all) { section in
+                        SettingsGroup(header: section.header, topSpacing: 26) {
+                            ForEach(section.items) { item in
+                                SettingsHubRow(item: item, value: hubValue(item.destination)) {
+                                    openHub(item.destination)
+                                }
+                                .accessibilityIdentifier("settings.hub.\(item.title)")
+                            }
+                        }
+                    }
                 }
 
                 // Read after every group has had its turn at the query, which is what makes this
@@ -129,6 +138,11 @@ struct SettingsScreen: View {
             playerFillsWindow = $0
         }
         .onAppear {
+            if let category {
+                SettingsLayoutLog.pageOpened(category, rows: groups.reduce(0) { $0 + $1.rows.count })
+            } else {
+                SettingsLayoutLog.hubOpened()
+            }
             #if DEBUG
             if category == nil, let presetQuery = SettingsDebugLaunch.takeSearchQuery() {
                 query = presetQuery
@@ -237,6 +251,49 @@ struct SettingsScreen: View {
                            alternateIcons: UIApplication.shared.supportsAlternateIcons,
                            diagnosticLog: settings.keepDiagnosticLog,
                            offlineSyncEnabled: settings.keepLikedDownloaded || (settings.autoSyncPlaylists && !settings.syncedPlaylistIds.isEmpty))
+    }
+
+    /// What each hub row shows on its right: the setting most people look for on that page.
+    private func hubValue(_ destination: SettingsHubDestination) -> String? {
+        switch destination {
+        case .page(.sound):
+            return metered == true ? settings.audioQualityCellular.settingsLabel : settings.audioQualityWifi.settingsLabel
+        case .page(.playback):
+            if settings.smartFadeEnabled { return L10n.automix }
+            return settings.crossfadeSeconds == 0 ? nil : L10n.secondsShort(settings.crossfadeSeconds)
+        case .page(.home):
+            return settings.pureYouTubeRecommendations ? "Pure YouTube" : nil
+        case .page(.look):
+            return settings.themeMode.settingsLabel
+        case .page(.downloads):
+            return settings.wifiOnlyDownloads ? "Wi-Fi only" : nil
+        case .page(.storage):
+            guard let cachedSongCount, cachedSongCount > 0 else { return nil }
+            return L10n.songCountPlural(cachedSongCount)
+        case .page(.backup):
+            return DriveBackupManager.shared.accountEmail == nil ? nil : "Drive"
+        case .page(.advanced):
+            return settings.keepDiagnosticLog ? "Log on" : nil
+        case .widgets:
+            return settings.liveActivityEnabled ? "Live Activity on" : nil
+        case .language:
+            return AppLanguage.current().name()
+        case .about:
+            return "v\(SettingsBackup.appVersion)"
+        case .page(.nowPlaying), .page(.connections), .sources, .updates:
+            return nil
+        }
+    }
+
+    private func openHub(_ destination: SettingsHubDestination) {
+        switch destination {
+        case .page(let category): router.open(.settingsCategory(category))
+        case .sources: router.open(.sources)
+        case .widgets: openingWidgets = true
+        case .language: pickingLanguage = true
+        case .updates: openingUpdater = true
+        case .about: openingAbout = true
+        }
     }
 
     private var backup: SettingsBackup {
@@ -670,7 +727,7 @@ struct SettingsScreen: View {
             }
 
         case .googleDriveBackup:
-            SettingsRow(symbol: "icloud.and.arrow.up", title: "Google Drive Backup",
+            SettingsRow(symbol: "icloud.and.arrow.up", title: "Back up to Google Drive",
                         subtitle: DriveBackupManager.shared.accountEmail ?? "Back up Replay & Downloads to Google Drive") {
                 openingDriveBackup = true
             }
@@ -755,17 +812,17 @@ struct SettingsScreen: View {
         case .appIcon:
             AppIconPickerRow()
         case .widgets:
-            SettingsRow(symbol: "rectangle.3.group.fill", title: "Widgets",
-                        subtitle: "Home Screen, Lock Screen & StandBy") {
+            SettingsRow(symbol: "rectangle.3.group.fill", title: "Widgets and Live Activity",
+                        subtitle: "Home Screen, Lock Screen, StandBy and the Dynamic Island") {
                 openingWidgets = true
             }
         case .checkForUpdates:
-            SettingsRow(symbol: "arrow.down.app.fill", title: "Check for Updates",
+            SettingsRow(symbol: "arrow.down.app.fill", title: "Updates",
                         subtitle: "Download & install new versions without leaving the app") {
                 openingUpdater = true
             }
         case .about:
-            SettingsRow(symbol: "info.circle.fill", title: "About & Developer",
+            SettingsRow(symbol: "info.circle.fill", title: "About",
                         subtitle: "K Karthik (K007-K) · Version, links & info",
                         value: "v\(SettingsBackup.appVersion)") {
                 openingAbout = true

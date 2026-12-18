@@ -79,45 +79,66 @@ enum SettingsRowID: String, CaseIterable, Hashable {
     case smartVersionAlignment, showBestPart, showNerdStats, appAnalytics, appIcon, keepDiagnosticLog, shareDiagnosticLog
 }
 
-/// The grouped Settings pages opened from the main Settings Hub (Android `SettingsCategory`).
+/// The pages opened from the Settings hub, grouped by what they're for (the "clean iOS list"
+/// redesign). Every setting lives on exactly one page; Lossless sources, Widgets, Language,
+/// Updates and About open their own screens straight from the hub.
 enum SettingsCategory: String, CaseIterable, Hashable, Identifiable {
-    case downloads
+    case sound
     case playback
-    case appearance
-    case contentPreferences
+    case home
+    case nowPlaying
+    case look
+    case downloads
     case storage
-    case yourData
-    case miscellaneous
-    case language
+    case backup
+    case connections
     case advanced
 
     var id: String { rawValue }
 
     var title: String {
         switch self {
-        case .downloads: L10n.downloads
+        case .sound: "Sound quality"
         case .playback: L10n.playback
-        case .appearance: L10n.appearance
-        case .contentPreferences: L10n.contentPreferences
+        case .home: "Home and recommendations"
+        case .nowPlaying: "Now Playing and lyrics"
+        case .look: "Look and feel"
+        case .downloads: "Downloads and offline"
         case .storage: L10n.storage
-        case .yourData: L10n.yourData
-        case .miscellaneous: L10n.miscellaneous
-        case .language: L10n.language
-        case .advanced: L10n.advancedOptions
+        case .backup: "Backup and sync"
+        case .connections: "Connections"
+        case .advanced: "Advanced and logs"
+        }
+    }
+
+    /// The hub row's one-line description, and the line under the page's title.
+    var summary: String {
+        switch self {
+        case .sound: "Wi-Fi, mobile data, Dolby Atmos, where music comes from"
+        case .playback: "Crossfade, Automix, loudness, EQ, queue"
+        case .home: "Pure YouTube, country, sections"
+        case .nowPlaying: "Player look, lyrics, animated covers"
+        case .look: "Theme, font, app icon, motion"
+        case .downloads: "Quality, liked songs, playlist sync"
+        case .storage: "Song cache, your own music"
+        case .backup: "Google Drive, export, Replay"
+        case .connections: "Account, Listen Together, Discord, Last.fm"
+        case .advanced: "Diagnostic log, alignment, analytics"
         }
     }
 
     var symbol: String {
         switch self {
-        case .downloads: "arrow.down.circle"
-        case .playback: "play.circle"
-        case .appearance: "circle.lefthalf.filled"
-        case .contentPreferences: "slider.horizontal.3"
-        case .storage: "internaldrive"
-        case .yourData: "chart.bar.fill"
-        case .miscellaneous: "ellipsis.circle"
-        case .language: "globe"
-        case .advanced: "wrench.and.screwdriver"
+        case .sound: "waveform"
+        case .playback: "play.fill"
+        case .home: "house.fill"
+        case .nowPlaying: "quote.bubble.fill"
+        case .look: "circle.lefthalf.filled"
+        case .downloads: "arrow.down.circle.fill"
+        case .storage: "internaldrive.fill"
+        case .backup: "icloud.fill"
+        case .connections: "link"
+        case .advanced: "wrench.and.screwdriver.fill"
         }
     }
 }
@@ -135,6 +156,9 @@ struct SettingsGroupSpec: Hashable, Identifiable {
     let id: String
     var header: String?
     var rows: [SettingsRowSpec]
+    /// The page the group sits on; nil for rows the hub opens directly (Widgets, Updates,
+    /// Language, About), which are listed only so search finds them.
+    var page: SettingsCategory? = nil
 }
 
 /// Settings and window capabilities shared by category pages and search results.
@@ -159,31 +183,9 @@ struct SettingsVisibility: Hashable {
 
 /// The Settings screen's rows, grouped and filtered.
 enum SettingsCatalog {
-    /// Groups rendered on the main Settings Hub when no search query is entered (Account + Audio quality).
-    static func hubGroups(visibility: SettingsVisibility) -> [SettingsGroupSpec] {
-        allGroups(visibility: visibility).filter { $0.id == "account" || $0.id == "audioQuality" }
-    }
-
-    /// Compact app-feature & info card (`Widgets`, `Check for Updates`, `About & Developer`) at the
-    /// foot of the main Settings Hub above the colophon.
-    static func appInfoGroup(visibility: SettingsVisibility) -> SettingsGroupSpec {
-        let infoIds: Set<String> = ["widgets", "checkForUpdates", "about"]
-        let rows = allGroups(visibility: visibility)
-            .filter { infoIds.contains($0.id) }
-            .flatMap(\.rows)
-        return SettingsGroupSpec(id: "appInfo", header: nil, rows: rows)
-    }
-
-    /// Groups for a single category sub-page, hiding the redundant section header because the
-    /// navigation title already names the category (matching Android `search.inPage`).
+    /// The sections of one page, with their own headers.
     static func groups(for category: SettingsCategory, visibility: SettingsVisibility) -> [SettingsGroupSpec] {
-        allGroups(visibility: visibility)
-            .filter { $0.id == category.rawValue }
-            .map { group in
-                var copy = group
-                copy.header = nil
-                return copy
-            }
+        allGroups(visibility: visibility).filter { $0.page == category }
     }
 
     /// Every group that has a row answering `search`, with only those rows, in Android's order. An
@@ -191,7 +193,10 @@ enum SettingsCatalog {
     static func groups(visibility: SettingsVisibility, search: SettingsSearch) -> [SettingsGroupSpec] {
         allGroups(visibility: visibility).compactMap { group in
             var filtered = group
-            filtered.rows = group.rows.filter { search.matches([group.header] + $0.keywords) }
+            filtered.rows = group.rows.filter { search.matches([group.header, group.page?.title] + $0.keywords) }
+            // Results say which page each comes from: "Playback · Between songs".
+            filtered.header = [group.page?.title, group.header].compactMap { $0 }.joined(separator: " · ")
+            if filtered.header?.isEmpty == true { filtered.header = nil }
             return filtered.rows.isEmpty ? nil : filtered
         }
     }
@@ -269,101 +274,161 @@ enum SettingsCatalog {
             ]
         }
 
+        func group(_ id: String, _ page: SettingsCategory?, _ header: String?, _ rows: [SettingsRowSpec]) -> SettingsGroupSpec {
+            SettingsGroupSpec(id: id, header: header, rows: rows, page: page)
+        }
+        func pick(_ list: [SettingsRowSpec], _ ids: [SettingsRowID]) -> [SettingsRowSpec] {
+            ids.compactMap { id in list.first { $0.id == id } }
+        }
+
+        // Rows built above whose visibility depends on switches, split across the new pages.
+        let soundRows = playback.filter { [.preferMusicOnly, .loudnessNormalization, .loudnessOffOnSpeaker, .spatialAudio, .equalizer].contains($0.id) }
+        let betweenSongs = pick(playback, [.crossfade, .automix, .automixPerformance, .skipSilence])
+        let playbackMore = pick(playback, [.sleepTimerFadeOut, .bluetoothAutoPlay, .hapticFeedback])
+        let lookRows = pick(appearance, [.theme, .appFont, .fullScreenDetailCover])
+        let motionRows = pick(appearance, [.reduceAnimation, .reduceDynamicBlur, .disableBlendEffects])
+        let playerRows = pick(appearance, [.playerTheme, .fullScreenCoverArt, .showTotalDuration, .showListenTogetherButton])
+        let coverRows = pick(appearance, [.animatedCoverArt, .animatedCoverCellular, .spotifyCanvas, .lyricsCanvasBlur,
+                                          .disableArtistVideo, .artistSignatures, .signatureAPIURL])
+        let lyricsRows = pick(appearance, [.syncedLyrics, .hideLyricsPreview, .lyricsBlur, .lyricsSources, .translationLanguage])
+
         return [
-            SettingsGroupSpec(id: "account", header: nil, rows: [
-                // The row opens the scrobbling screen, so the services it signs into are worth
-                // typing even though none is named on the row.
-                row(.account, L10n.accountIntegrations, "scrobbling", "last.fm", "listenbrainz", L10n.tr("spotify_sign_in")),
-                row(.listenTogether, L10n.listenTogether, "jam", "party", "sync", "friends"),
+            // Sound quality
+            group("streaming", .sound, "Streaming", [
+                row(.onWifi, L10n.onWifi, "wi-fi", "streaming quality", "audio quality", "hi-res", "lossless"),
+                row(.onMobileData, L10n.onMobileData, "cellular", "streaming quality", "audio quality"),
+                row(.dolbyAtmos, L10n.dolbyAtmos, "surround", "e-ac-3", "spatial"),
             ]),
-            SettingsGroupSpec(id: "audioQuality", header: L10n.audioQuality, rows: [
-                row(.source, L10n.source, L10n.sourcesSubtitle, L10n.tr("addon_proxy"), "addon", "lossless", "proxy", "http", "socks5"),
-                row(.onWifi, L10n.onWifi, "wi-fi", "streaming quality"),
-                row(.onMobileData, L10n.onMobileData, "cellular", "streaming quality"),
-                row(.dolbyAtmos, L10n.dolbyAtmos, "surround", "e-ac-3"),
-                row(.youtubeAudioCodec, L10n.youtubeAudioCodec, L10n.youtubeAudioCodecSubtitle, "opus", "aac", "webm", "m4a", "format", "codec", "youtube"),
+            group("soundSources", .sound, "Where music comes from", [
+                row(.source, L10n.source, L10n.sourcesSubtitle, L10n.tr("addon_proxy"), "lossless sources", "addon", "add-on",
+                    "lossless", "proxy", "http", "socks5", "muzo"),
                 row(.directSourceStream, L10n.directSourceStream, L10n.directSourceStreamSubtitle, "addon", "lossless", "atmos", "youtube", "fallback"),
+                row(.youtubeAudioCodec, L10n.youtubeAudioCodec, L10n.youtubeAudioCodecSubtitle, "opus", "aac", "webm", "m4a", "format", "codec", "youtube"),
             ]),
-            SettingsGroupSpec(id: "downloads", header: L10n.downloads, rows: [
-                row(.downloadQuality, L10n.downloadQuality, "offline", "lossless"),
-                row(.downloadWifiOnly, L10n.downloadWifiOnly, "wi-fi", "cellular", sub: true),
-                row(.downloadCanvas, L10n.downloadCanvas, "canvas", "offline", "animated", "video"),
-                row(.keepLikedDownloaded, "Keep liked songs downloaded", "liked", "hearts", "offline", "auto download"),
-                row(.autoSyncPlaylists, "Auto-sync playlists", "playlists", "sync", "offline", "auto download"),
-                row(.syncedPlaylists, "Synced playlists", "playlists", "auto sync", "offline", sub: true),
-            ] + (v.offlineSyncEnabled ? [row(.syncNow, "Sync downloads now", "sync", "liked", "playlists", sub: true)] : [])),
-            SettingsGroupSpec(id: "playback", header: L10n.playback, rows: playback),
-            SettingsGroupSpec(id: "appearance", header: L10n.appearance, rows: appearance),
-            SettingsGroupSpec(id: "contentPreferences", header: L10n.contentPreferences, rows: [
+
+            // Playback
+            group("betweenSongs", .playback, "Between songs", betweenSongs + [
+                row(.dontRepeatSongs, L10n.dontRepeatSongs, "radio", "suggestions", "autoplay"),
+            ]),
+            group("playbackSound", .playback, "Sound", soundRows),
+            group("queue", .playback, "Queue and song lists", [
+                row(.swipeSongsToQueue, "Swipe songs to queue", "swipe", "queue", "scroll"),
+                row(.playNextOnSwipe, L10n.playNextOnSwipe, "swipe", "queue"),
+                row(.showQueueHistory, L10n.showQueueHistory, "player", "queue", "history", "previously played"),
+                row(.hideSongStatus, L10n.hideSongStatus, "player", "playing from", "played by"),
+            ]),
+            group("playbackMore", .playback, "More", playbackMore),
+
+            // Home and recommendations
+            group("recommendations", .home, "Recommendations", [
                 row(.pureYouTube, RecommendationsText.pureTitle, RecommendationsText.pureSubtitle,
                     "youtube", "recommendations", "home", "autoplay", "radio", "feed"),
                 row(.recommendationsCountry, RecommendationsText.countryTitle, "country", "region", "india",
                     "youtube", "recommendations"),
                 row(.recommendationsLanguage, RecommendationsText.languageTitle, "language", "tamil", "english",
                     "youtube", "recommendations"),
+            ]),
+            group("homeLayout", .home, "Layout", [
                 row(.customizeHome, L10n.customizeHome, L10n.customizeHomeSubtitle,
                     "home", "feed", "sections", "reorder", "layout", "visibility"),
                 row(.homeSpeedDial, L10n.speedDial, L10n.speedDialSubtitle, L10n.shelfListenAgain,
                     "speed dial", "listen again", "most played", "grid", "feed", "home"),
                 row(.hideHomeChips, L10n.hideHomeChips, "chips", "categories", "filters", "mood", "genre", "feed", "home"),
+            ]),
+            group("homeShowHide", .home, "Show or hide", [
                 row(.hideRecents, L10n.hideRecents, "recent", "history", "feed", "home"),
-                row(.hideHomeVideos, L10n.hideHomeVideos, L10n.hideHomeVideosSubtitle, "video", "feed", "home"),
                 row(.hideTopPicks, BrowseStrings.hideTopPicks, "top picks", "recommendations", "feed", "home"),
                 row(.hideHomeMoods, L10n.hideHomeMoods, "mood", "feed", "home"),
+                row(.hideHomeVideos, L10n.hideHomeVideos, L10n.hideHomeVideosSubtitle, "video", "feed", "home"),
                 row(.squareVideoThumbnails, L10n.squareVideoThumbnails, L10n.squareVideoThumbnailsSubtitle,
                     "video", "thumbnail", "cover", "artwork", "player"),
             ]),
-            SettingsGroupSpec(id: "storage", header: L10n.storage, rows: [
+
+            // Now Playing and lyrics
+            group("player", .nowPlaying, "Player", playerRows + [
+                row(.hideVolumeBar, L10n.hideVolumeBar, "volume", "player"),
+                row(.hidePlayerHandle, L10n.hidePlayerHandle, L10n.hidePlayerHandleSubtitle,
+                    "handle", "dash", "pill", "grabber", "player", "drag indicator"),
+                row(.hideStatusBarInPlayer, L10n.hideStatusBarInPlayer, L10n.hideStatusBarInPlayerSubtitle,
+                    "status bar", "immersive", "fullscreen", "full screen", "player", "clock", "battery", "signal"),
+                row(.keepScreenOn, L10n.keepScreenOn, L10n.keepScreenOnSubtitle,
+                    "awake", "display", "timeout", "auto-lock", "auto lock", "autolock", "player"),
+                row(.showBestPart, "Best Part button", "best part", "chorus", "skip", "replayed", "highlight"),
+                row(.showNerdStats, L10n.showNerdStats, "stats for nerds", "debug", "bitrate", "codec"),
+            ]),
+            group("animatedCovers", .nowPlaying, "Animated covers and artists", coverRows),
+            group("lyrics", .nowPlaying, "Lyrics", lyricsRows),
+
+            // Look and feel
+            group("look", .look, nil, lookRows
+                  + (v.alternateIcons ? [row(.appIcon, L10n.appIcon, "icon", "launcher", "logo")] : [])),
+            group("motion", .look, "Motion and effects", motionRows),
+
+            // Downloads and offline
+            group("saving", .downloads, "Saving songs", [
+                row(.downloadQuality, L10n.downloadQuality, "offline", "lossless"),
+                row(.downloadWifiOnly, L10n.downloadWifiOnly, "wi-fi", "cellular", sub: true),
+                row(.downloadCanvas, L10n.downloadCanvas, "canvas", "offline", "animated", "video"),
+            ]),
+            group("offlineSync", .downloads, "Keep in sync", [
+                row(.keepLikedDownloaded, "Keep liked songs downloaded", "liked", "hearts", "offline", "auto download"),
+                row(.autoSyncPlaylists, "Auto-sync playlists", "playlists", "sync", "offline", "auto download"),
+                row(.syncedPlaylists, "Synced playlists", "playlists", "auto sync", "offline", sub: true),
+            ] + (v.offlineSyncEnabled ? [row(.syncNow, "Sync downloads now", "sync", "liked", "playlists", sub: true)] : [])),
+
+            // Storage
+            group("cache", .storage, "Song cache", [
                 row(.cachedSongs, DownloadsText.offlineBackup, DownloadsText.offlineBackupSubtitle, "cache", "offline", "songs"),
-                row(.showCacheFolder, DownloadsText.showCacheFolder, DownloadsText.showCacheFolderSubtitle, "library", "folder", "cache"),
-                row(.localMusicFolder, L10n.localMusicFolder, DownloadsText.localFolderSubtitle, "local music", "folder", "sync", "files"),
-                row(.appleMusicLibrary, DownloadsText.appleMusicLibrary, DownloadsText.appleMusicLibrarySubtitle, "local music", "apple music", "media library", "sync"),
                 row(.songCacheLimit, L10n.songCacheLimit, L10n.songCacheUnlimited, "cache", "space", "unlimited"),
                 row(.clearSongCache, L10n.clearSongCache, "cache", "free space"),
                 row(.clearImageCache, L10n.clearImageCache, "cache", "artwork", "free space"),
             ]),
-            SettingsGroupSpec(id: "yourData", header: L10n.yourData, rows: [
-                row(.googleDriveBackup, "Google Drive Backup", "google", "drive", "cloud", "backup", "sync", "replay"),
-                row(.replay, L10n.replay, "stats", "history", "wrapped"),
-                row(.workOutGenres, L10n.workOutGenres, "genre", "replay"),
+            group("ownMusic", .storage, "Your own music", [
+                row(.localMusicFolder, L10n.localMusicFolder, DownloadsText.localFolderSubtitle, "local music", "folder", "sync", "files"),
+                row(.appleMusicLibrary, DownloadsText.appleMusicLibrary, DownloadsText.appleMusicLibrarySubtitle, "local music", "apple music", "media library", "sync"),
+                row(.showCacheFolder, DownloadsText.showCacheFolder, DownloadsText.showCacheFolderSubtitle, "library", "folder", "cache"),
+            ]),
+
+            // Backup and sync
+            group("backup", .backup, "Backup", [
+                row(.googleDriveBackup, "Back up to Google Drive", "google drive backup", "google", "drive", "cloud", "backup", "sync", "replay"),
                 row(.exportData, L10n.exportData, "backup"),
                 row(.importData, L10n.importData, "backup", "restore"),
             ]),
-            SettingsGroupSpec(id: "widgets", header: "Widgets", rows: [
-                row(.widgets, "Widgets", "home screen", "lock screen", "standby", "stand by", "dynamic island",
-                    "artwork", "glass", "vinyl", "minimal", "now playing"),
+            group("replay", .backup, L10n.replay, [
+                row(.replay, L10n.replay, "stats", "history", "wrapped"),
+                row(.workOutGenres, L10n.workOutGenres, "genre", "replay"),
             ]),
-            SettingsGroupSpec(id: "checkForUpdates", header: "Updates", rows: [
-                row(.checkForUpdates, "Check for Updates", "update", "version", "download", "install", "ipa", "github"),
+
+            // Connections
+            group("connections", .connections, nil, [
+                // The row opens the scrobbling screen, so the services it signs into are worth
+                // typing even though none is named on the row.
+                row(.account, L10n.accountIntegrations, "account", "sign in", "google", "scrobbling", "last.fm",
+                    "listenbrainz", "discord", L10n.tr("spotify_sign_in")),
+                row(.listenTogether, L10n.listenTogether, "jam", "party", "sync", "friends"),
             ]),
-            SettingsGroupSpec(id: "miscellaneous", header: L10n.miscellaneous, rows: [
-                row(.swipeSongsToQueue, "Swipe songs to queue", "swipe", "queue", "scroll"),
-                row(.playNextOnSwipe, L10n.playNextOnSwipe, "swipe", "queue"),
-                row(.dontRepeatSongs, L10n.dontRepeatSongs, "radio", "suggestions"),
-                row(.hideVolumeBar, L10n.hideVolumeBar, "volume", "player"),
-                row(.hidePlayerHandle, L10n.hidePlayerHandle, L10n.hidePlayerHandleSubtitle,
-                    "handle", "dash", "pill", "grabber", "player", "drag indicator"),
-                row(.keepScreenOn, L10n.keepScreenOn, L10n.keepScreenOnSubtitle,
-                    "awake", "display", "timeout", "auto-lock", "auto lock", "autolock", "player"),
-                row(.hideStatusBarInPlayer, L10n.hideStatusBarInPlayer, L10n.hideStatusBarInPlayerSubtitle,
-                    "status bar", "immersive", "fullscreen", "full screen", "player", "clock", "battery", "signal"),
-                row(.showQueueHistory, L10n.showQueueHistory, "player", "queue", "history", "previously played"),
-                row(.hideSongStatus, L10n.hideSongStatus, "player", "playing from", "played by"),
-            ]),
-            SettingsGroupSpec(id: "language", header: L10n.language, rows: [
-                row(.appLanguage, L10n.appLanguage, "locale", "translate"),
-            ]),
-            SettingsGroupSpec(id: "advanced", header: L10n.advancedOptions, rows: [
-                row(.smartVersionAlignment, L10n.smartVersionAlignment, "alignment", "sync", "waveform", "video", "audio", "skit", "intro"),
-                row(.showBestPart, "Best Part button", "best part", "chorus", "skip", "replayed", "highlight"),
-                row(.showNerdStats, L10n.showNerdStats, "debug", "bitrate", "codec"),
+
+            // Advanced and logs
+            group("advanced", .advanced, nil, [
                 row(.keepDiagnosticLog, L10n.keepDiagnosticLog, "debug", "logs", "bug report", "support"),
-            ] + (AppUsageReporter.isConfigured ? [
-                row(.appAnalytics, L10n.appAnalytics, "analytics", "privacy", "usage", "statistics"),
-            ] : []) + (v.diagnosticLog ? [row(.shareDiagnosticLog, L10n.shareDiagnosticLog, "debug", "logs", "bug report", "support", "export")] : [])
-              + (v.alternateIcons ? [row(.appIcon, L10n.appIcon, "icon", "launcher", "logo")] : [])),
-            SettingsGroupSpec(id: "about", header: "About", rows: [
-                row(.about, "About & Developer", "developer", "karthik", "k007-k", "github", "discord", "website", "version", "info"),
+            ] + (v.diagnosticLog ? [row(.shareDiagnosticLog, L10n.shareDiagnosticLog, "debug", "logs", "bug report", "support", "export")] : [])
+              + [row(.smartVersionAlignment, L10n.smartVersionAlignment, "alignment", "sync", "waveform", "video", "audio", "skit", "intro")]
+              + (AppUsageReporter.isConfigured ? [row(.appAnalytics, L10n.appAnalytics, "analytics", "privacy", "usage", "statistics")] : [])),
+
+            // Opened straight from the hub; listed here so search finds them.
+            group("widgets", nil, nil, [
+                row(.widgets, "Widgets and Live Activity", "widgets", "home screen", "lock screen", "standby", "stand by",
+                    "dynamic island", "live activity", "artwork", "glass", "vinyl", "minimal", "now playing"),
+            ]),
+            group("language", nil, nil, [
+                row(.appLanguage, L10n.appLanguage, L10n.language, "locale", "translate"),
+            ]),
+            group("checkForUpdates", nil, nil, [
+                row(.checkForUpdates, "Updates", "check for updates", "update", "version", "download", "install", "ipa", "github"),
+            ]),
+            group("about", nil, nil, [
+                row(.about, "About", "developer", "karthik", "k007-k", "github", "discord", "website", "version", "info", "credits"),
             ]),
         ]
     }
