@@ -38,11 +38,10 @@ public final class LocalFolderSync {
         self.library = library
     }
 
-    /// Creates a persistent bookmark for `folderURL` and resets the scan cache for the newly linked root.
+    /// Keep the previous folder's index until the new bookmark resolves and can be read.
     public func createBookmark(for folderURL: URL) throws -> Data {
         let scoped = folderURL.startAccessingSecurityScopedResource()
         defer { if scoped { folderURL.stopAccessingSecurityScopedResource() } }
-        clearIndex()
         #if os(macOS)
         let options: URL.BookmarkCreationOptions = .withSecurityScope
         #else
@@ -64,7 +63,7 @@ public final class LocalFolderSync {
     }
 
     /// Resolves `bookmarkData`, scans eligible audio files, and imports any new or modified tracks.
-    public func sync(bookmarkData: Data) async -> LocalFolderSyncResult {
+    public func sync(bookmarkData: Data, replacingFolder: Bool = false) async -> LocalFolderSyncResult {
         var stale = false
         let folderURL: URL
         do {
@@ -105,12 +104,18 @@ public final class LocalFolderSync {
             }
         }
 
-        let discovered = await Task.detached(priority: .utility) {
-            Self.discoverFiles(in: folderURL)
-        }.value
+        let discovered: [DiscoveredFile]
+        do {
+            discovered = try await Task.detached(priority: .utility) {
+                try Self.discoverFiles(in: folderURL)
+            }.value
+        } catch {
+            DebugLog.w("Downloads", "Could not read the linked music directory", error: error)
+            return LocalFolderSyncResult(bookmarkUnreadable: true)
+        }
 
-        var index = loadIndex()
-        var indexDirty = false
+        var index = replacingFolder ? [:] : loadIndex()
+        var indexDirty = replacingFolder
         let importer = LocalMusicImporter(library: library)
         var importOutcome = LocalImportResult()
         var linkedFolders: [String: String] = [:]
@@ -147,12 +152,10 @@ public final class LocalFolderSync {
         return result
     }
 
-    private nonisolated static func discoverFiles(in folderURL: URL) -> [DiscoveredFile] {
-        var isDirectory: ObjCBool = false
+    private nonisolated static func discoverFiles(in folderURL: URL) throws -> [DiscoveredFile] {
+        // A provider can resolve a bookmark yet deny directory access. Empty folders are valid.
+        _ = try FileManager.default.contentsOfDirectory(at: folderURL, includingPropertiesForKeys: nil)
         let rootPath = folderURL.path(percentEncoded: false)
-        guard FileManager.default.fileExists(atPath: rootPath, isDirectory: &isDirectory), isDirectory.boolValue else {
-            return []
-        }
         let normalizedRoot = rootPath.hasSuffix("/") ? rootPath : rootPath + "/"
         return LocalMusicImporter.audioFiles(in: folderURL).compactMap { fileURL in
             let fullPath = fileURL.path(percentEncoded: false)

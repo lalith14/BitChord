@@ -161,6 +161,16 @@
         "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "取消連結資料夾" } }
       }
     },
+    "folder_picker_hint" : {
+      "comment" : "Instructions for selecting a directory in the iOS Files picker.",
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Tap Browse, go into your music folder, then tap Open." } },
+        "fa" : { "stringUnit" : { "state" : "translated", "value" : "روی «مرور» بزنید، وارد پوشهٔ موسیقی شوید و «باز کردن» را بزنید." } },
+        "ko" : { "stringUnit" : { "state" : "translated", "value" : "‘둘러보기’를 탭하고 음악 폴더로 이동한 다음 ‘열기’를 탭하세요." } },
+        "sv" : { "stringUnit" : { "state" : "translated", "value" : "Tryck på Bläddra, gå till din musikmapp och tryck på Öppna." } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "點一下「瀏覽」，進入音樂檔案夾，然後點一下「打開」。" } }
+      }
+    },
     "local_folder_subtitle" : {
       "comment" : "Subtitle describing folder auto-sync for Local Music.",
       "localizations" : {

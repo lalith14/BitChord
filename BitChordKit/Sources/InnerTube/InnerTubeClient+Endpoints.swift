@@ -431,8 +431,19 @@ extension InnerTubeClient {
     }
 
     public func deletePlaylist(playlistId: String) async throws {
-        try requireSession()
-        _ = try await postMusic("playlist/delete", body: InnerTubeJSONObject(["playlistId": .string(playlistId.removingPrefix("VL"))]))
+        do {
+            try requireSession()
+            let response = try await postMusic("playlist/delete", body: InnerTubeJSONObject([
+                "playlistId": .string(playlistId.removingPrefix("VL")),
+            ]))
+            try Self.throwIfRefused(response, what: "playlist deletion")
+            if let status = response.s("status"), status != "STATUS_SUCCEEDED" {
+                throw InnerTubeError.refused("YouTube Music refused playlist deletion (\(status))")
+            }
+        } catch {
+            if !(error is CancellationError) { DebugLog.w("InnerTube", "Playlist deletion failed") }
+            throw error
+        }
     }
 
     /// One or more edits to a playlist, applied together.
@@ -461,16 +472,29 @@ extension InnerTubeClient {
     /// unknown.
     @discardableResult
     public func addToPlaylist(playlistId: String, videoIds: [String]) async throws -> [String: String] {
-        let response = try await editPlaylist(playlistId, actions: videoIds.map {
-            ["action": "ACTION_ADD_VIDEO", "addedVideoId": .string($0)]
-        })
-        var added: [String: String] = [:]
-        for result in response.a("playlistEditResults") ?? [] {
-            guard let data = result.o("playlistEditVideoAddedResultData"),
-                  let videoId = data.s("videoId"), let setVideoId = data.s("setVideoId") else { continue }
-            added[videoId] = setVideoId
+        do {
+            let response = try await editPlaylist(playlistId, actions: videoIds.map {
+                ["action": "ACTION_ADD_VIDEO", "addedVideoId": .string($0)]
+            })
+            try Self.throwIfRefused(response, what: "adding tracks to a playlist")
+            let results = (response.a("playlistEditResults") ?? []).compactMap { $0.o("playlistEditVideoAddedResultData") }
+            // Without a batch status, require an acknowledgement for each requested track.
+            if response.s("status") == nil {
+                let confirmed = Set(results.compactMap { $0.s("videoId") })
+                guard videoIds.allSatisfy(confirmed.contains) else {
+                    throw InnerTubeError.missingData("Playlist additions were not confirmed")
+                }
+            }
+            var added: [String: String] = [:]
+            for data in results {
+                guard let videoId = data.s("videoId"), let setVideoId = data.s("setVideoId") else { continue }
+                added[videoId] = setVideoId
+            }
+            return added
+        } catch {
+            if !(error is CancellationError) { DebugLog.w("InnerTube", "Adding playlist tracks failed") }
+            throw error
         }
-        return added
     }
 
     /// Removes entries from a playlist. Keyed by set-video-id as well as video id: the same track

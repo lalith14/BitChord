@@ -234,10 +234,12 @@ final class LiveDownloadsService: DownloadsService {
 
     func syncLocalMusic(force: Bool) async -> Int {
         var added = 0
+        var folderUnreadable = false
         if let bookmark = settings.localMusicFolderBookmark {
             let syncer = LocalFolderSync(library: library)
             let outcome = await syncer.sync(bookmarkData: bookmark)
-            if let refreshed = outcome.refreshedBookmark {
+            folderUnreadable = outcome.bookmarkUnreadable
+            if let refreshed = outcome.refreshedBookmark, settings.localMusicFolderBookmark == bookmark {
                 settings.setLinkedLocalFolder(bookmark: refreshed, name: settings.localMusicFolderName)
             }
             added += outcome.importedCount
@@ -254,7 +256,7 @@ final class LiveDownloadsService: DownloadsService {
         } else if added > 0 {
             model.localMusicSyncRevision &+= 1
         }
-        return added
+        return folderUnreadable ? -1 : added
     }
 
     func linkLocalFolder(at folderURL: URL) async -> Int {
@@ -262,11 +264,9 @@ final class LiveDownloadsService: DownloadsService {
         do {
             let bookmark = try syncer.createBookmark(for: folderURL)
             let name = folderURL.lastPathComponent.isEmpty ? L10n.localMusicFolder : folderURL.lastPathComponent
-            settings.setLinkedLocalFolder(bookmark: bookmark, name: name)
-            let outcome = await syncer.sync(bookmarkData: bookmark)
-            if let refreshed = outcome.refreshedBookmark {
-                settings.setLinkedLocalFolder(bookmark: refreshed, name: name)
-            }
+            let outcome = await syncer.sync(bookmarkData: bookmark, replacingFolder: true)
+            guard !outcome.bookmarkUnreadable else { return -1 }
+            settings.setLinkedLocalFolder(bookmark: outcome.refreshedBookmark ?? bookmark, name: name)
             model.localMusicSyncRevision &+= 1
             return outcome.importedCount
         } catch {
@@ -417,7 +417,11 @@ final class DownloadsContext {
         let added = await task.value
         localSyncTask = nil
         lastLocalAutoSyncAt = Date()
-        if added > 0 {
+        if added < 0 {
+            if notifyWhenEmpty {
+                notify(DownloadsText.linkedFolderUnreadable(L10n.localMusicFolder), AppSymbol.error)
+            }
+        } else if added > 0 {
             notify(DownloadsText.localSyncAdded(added), "arrow.triangle.2.circlepath")
         } else if notifyWhenEmpty {
             notify(DownloadsText.localSyncUpToDate, "checkmark.circle")

@@ -64,8 +64,8 @@ protocol CollectionsService: AnyObject {
     func suggestionStations(for seeds: [String]) async -> [[Song]]
     func appendLocalSong(_ song: Song, to browseId: String) throws
     func localPlaylist(_ browseId: String) -> LocalPlaylistStore.LocalPlaylist?
-    func saveLocalPlaylist(title: String, thumbnailUrl: String?, songs: [Song]) -> LocalPlaylistStore.LocalPlaylist
-    func deleteLocalPlaylist(_ browseId: String)
+    func saveLocalPlaylist(title: String, thumbnailUrl: String?, songs: [Song]) throws -> LocalPlaylistStore.LocalPlaylist
+    func deleteLocalPlaylist(_ browseId: String) throws
     func shelfItems(_ browseId: String) async throws -> [ShelfItem]
     func playlistOwned(_ browseId: String) async throws -> Bool?
 
@@ -140,10 +140,10 @@ extension CollectionsService {
     func suggestionStations(for seeds: [String]) async -> [[Song]] { [] }
     func appendLocalSong(_ song: Song, to browseId: String) throws { throw CocoaError(.fileNoSuchFile) }
     func localPlaylist(_ browseId: String) -> LocalPlaylistStore.LocalPlaylist? { nil }
-    func saveLocalPlaylist(title: String, thumbnailUrl: String?, songs: [Song]) -> LocalPlaylistStore.LocalPlaylist {
-        LocalPlaylistStore.LocalPlaylist(id: "sp_local_stub", title: title, thumbnailUrl: thumbnailUrl, songs: songs)
+    func saveLocalPlaylist(title: String, thumbnailUrl: String?, songs: [Song]) throws -> LocalPlaylistStore.LocalPlaylist {
+        throw CocoaError(.featureUnsupported)
     }
-    func deleteLocalPlaylist(_ browseId: String) {}
+    func deleteLocalPlaylist(_ browseId: String) throws { throw CocoaError(.featureUnsupported) }
 }
 
 /// The app's service: the shared repository, the account manager and the download library.
@@ -253,10 +253,10 @@ final class LiveCollectionsService: CollectionsService {
         try localPlaylistStore().appendSong(song, to: browseId)
     }
     func localPlaylist(_ browseId: String) -> LocalPlaylistStore.LocalPlaylist? { localPlaylistStore().playlist(for: browseId) }
-    func saveLocalPlaylist(title: String, thumbnailUrl: String?, songs: [Song]) -> LocalPlaylistStore.LocalPlaylist {
-        localPlaylistStore().savePlaylist(title: title, thumbnailUrl: thumbnailUrl, songs: songs)
+    func saveLocalPlaylist(title: String, thumbnailUrl: String?, songs: [Song]) throws -> LocalPlaylistStore.LocalPlaylist {
+        try localPlaylistStore().savePlaylist(title: title, thumbnailUrl: thumbnailUrl, songs: songs)
     }
-    func deleteLocalPlaylist(_ browseId: String) { localPlaylistStore().deletePlaylist(browseId) }
+    func deleteLocalPlaylist(_ browseId: String) throws { try localPlaylistStore().deletePlaylist(browseId) }
     func shelfItems(_ browseId: String) async throws -> [ShelfItem] { try await repository.shelfItems(browseId: browseId) }
     func playlistOwned(_ browseId: String) async throws -> Bool? { try await repository.playlistOwned(browseId: browseId) }
     func setSaved(playlistId: String, saved: Bool) async throws { try await repository.setSaved(playlistId: playlistId, saved: saved) }

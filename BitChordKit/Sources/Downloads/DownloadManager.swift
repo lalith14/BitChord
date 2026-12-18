@@ -214,7 +214,7 @@ public final class DownloadManager {
         self.configuration = configuration
         self.networkStatus = network.status
         self.downloader = Downloader(transport: transport, http: http, chunkBytes: configuration.chunkBytes,
-                                     retryDelays: configuration.retryDelays)
+                                     retryDelays: configuration.retryDelays, stagingDirectory: library.store.stagingDirectory)
         self.tagger = MediaTagger(store: library.store, http: http)
         try? library.store.prepare()
 

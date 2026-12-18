@@ -652,7 +652,13 @@ public final class YTMusicRepository: Sendable {
 
     /// The page ``SongPage/continuation`` points at.
     public func moreSongs(token: String) async throws -> SongPage {
-        try await call("browse:more") { Self.page(of: try await self.client.browseContinuation(token)) }
+        try await call("browse:more") {
+            let page = Self.page(of: try await self.client.browseContinuation(token))
+            guard !page.songs.isEmpty || page.continuation != nil else {
+                throw InnerTubeError.missingData("Couldn't load the rest of the tracks. Please try again.")
+            }
+            return page
+        }
     }
 
     /// Whether `browseId` is a playlist the account made — asked on its own by whatever needs it
@@ -682,20 +688,43 @@ public final class YTMusicRepository: Sendable {
         )
     }
 
-    /// The complete track listing behind an album or playlist browse id — for callers that act on
-    /// all of it at once ("Add to queue" on a card whose page was never opened). Queueing the first
-    /// hundred rows of a three-hundred-track playlist and calling it the playlist would be a quieter
-    /// kind of wrong than failing outright.
-    public func allSongs(browseId: String) async throws -> [Song] {
-        try await call("all:\(browseId)") {
-            let songs = try await self.songsPaged(browseId)
-            if songs.isEmpty { throw InnerTubeError.missingData("No tracks here") }
-            return songs
+    /// Whole-release actions and offline sync need every page, including the first page's metadata.
+    public func completeListing(browseId: String) async throws -> SongPage {
+        do {
+            try Task.checkCancellation()
+            var listing = try await browseSongs(browseId: browseId)
+            var seen = Set<String>()
+            var ids = Set(listing.songs.map(\.videoId))
+            while let token = listing.continuation {
+                try Task.checkCancellation()
+                guard !token.isEmpty, seen.insert(token).inserted else {
+                    throw InnerTubeError.missingData("Couldn't load the rest of the tracks. Please try again.")
+                }
+                let next = try await moreSongs(token: token)
+                listing.songs.append(contentsOf: next.songs.filter { ids.insert($0.videoId).inserted })
+                listing.continuation = next.continuation
+            }
+            try Task.checkCancellation()
+            return listing
+        } catch {
+            if !Task.isCancelled { DebugLog.w(Self.log, "Failed to load complete track list", error: error) }
+            throw error
         }
     }
 
-    /// Every track behind a browse id, following continuations up to ``maxPages``. A failed page
-    /// keeps whatever was already collected.
+    /// A menu action must fail before enqueueing anything if the listing is incomplete.
+    public func allSongs(browseId: String) async throws -> [Song] {
+        do {
+            let songs = try await completeListing(browseId: browseId).songs
+            if songs.isEmpty { throw InnerTubeError.missingData("No tracks here") }
+            return songs
+        } catch {
+            if !Task.isCancelled { DebugLog.w(Self.log, "Release unavailable", error: error) }
+            throw error
+        }
+    }
+
+    /// Best-effort library and artist previews can use partial results up to ``maxPages``.
     func songsPaged(_ browseId: String) async throws -> [Song] {
         var order: [String] = []
         var byId: [String: Song] = [:]

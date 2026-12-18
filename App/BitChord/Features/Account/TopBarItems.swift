@@ -268,7 +268,8 @@ private struct DetailTopBarMoreButton: View {
             Button {
                 let store = CollectionsStore.shared(for: model)
                 let sort = settings?.detailSongSort(for: browseId) ?? .default
-                let sorted = rawSongs.sortedForDetail(sort)
+                // Keep the page menu, but let its actions fetch every track if paging is unfinished.
+                let sorted = store.incompletePages.contains(browseId) ? [] : rawSongs.sortedForDetail(sort)
                 let stamped = sorted.map { song -> Song in
                     var copy = song.withFallbackArtwork(page.thumbnailUrl)
                     if page.type == .album, copy.albumName == nil {

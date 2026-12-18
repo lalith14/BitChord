@@ -78,6 +78,7 @@ struct Downloader: Sendable {
     let chunkBytes: Int64
     /// Waits between attempts at one request after a transient network failure.
     let retryDelays: [Double]
+    var stagingDirectory: URL = FileManager.default.temporaryDirectory
     /// The text of a playlist that lives on this device rather than on a server: a source's DASH
     /// manifest is converted to an HLS playlist under an app-private scheme for the player, and
     /// URLSession can't fetch that scheme ("unsupported URL", -1002). Nil for any other URL.
@@ -537,6 +538,14 @@ struct Downloader: Sendable {
                 // keeps this from spinning if the system and the monitor briefly disagree.
                 try await Task.sleep(for: .seconds(1))
                 try await hooks.waitForNetwork()
+            } catch let error as URLError where error.code == .cannotCreateFile {
+                // A second download task would use the same system-managed temporary file path.
+                guard await hooks.allowsForegroundFallback() else {
+                    throw DownloadError("Couldn't create the download file. Retry with BitChord open.")
+                }
+                try Task.checkCancellation()
+                TrackLog.w("Downloads", "Download task could not create a file (-3000). Retrying in app storage.")
+                return try await streamToDisk(request, session: routed ?? http, progress: progress)
             } catch let error as URLError where error.code == .secureConnectionFailed || error.code == .backgroundSessionWasDisconnected {
                 // Out-of-process `nsurlsessiond` occasionally fails TLS (-1200) or disconnects where
                 // the app's own `BitChordHTTP` session succeeds cleanly. Try in-process when safe.
@@ -546,6 +555,10 @@ struct Downloader: Sendable {
                         return try await downloadViaHTTP(request, session: http, progress: progress)
                     } catch is CancellationError {
                         throw CancellationError()
+                    } catch let httpError as URLError where httpError.code == .cannotCreateFile {
+                        // The in-process download task also uses a system-created temporary file.
+                        try Task.checkCancellation()
+                        return try await streamToDisk(request, session: http, progress: progress)
                     } catch let httpError as URLError where Self.isTransient(httpError) && attempt < retryDelays.count {
                         let delay = retryDelays[attempt]
                         attempt += 1
@@ -570,6 +583,64 @@ struct Downloader: Sendable {
                 try await Task.sleep(for: .seconds(delay))
                 try await hooks.waitForNetwork()
             }
+        }
+    }
+
+    /// Bypass the download daemon's temporary file while keeping the original range and headers.
+    private func streamToDisk(
+        _ request: URLRequest,
+        session: URLSession,
+        progress: (@Sendable (Int64, Int64?) -> Void)?
+    ) async throws -> TransportResult {
+        let file = stagingDirectory.appending(path: "\(UUID().uuidString).body", directoryHint: .notDirectory)
+        let manager = FileManager.default
+        do {
+            try manager.createDirectory(at: stagingDirectory, withIntermediateDirectories: true)
+            try Data().write(to: file, options: .withoutOverwriting)
+            let handle = try FileHandle(forWritingTo: file)
+            var closed = false
+            defer { if !closed { try? handle.close() } }
+
+            let (bytes, response) = try await session.bytes(for: request)
+            let httpResponse = response as? HTTPURLResponse
+            let expected = response.expectedContentLength > 0 ? response.expectedContentLength : nil
+            let blockSize = 64 * 1024
+            var buffer = Data(capacity: blockSize)
+            var written: Int64 = 0
+            for try await byte in bytes {
+                buffer.append(byte)
+                if buffer.count == blockSize {
+                    try Task.checkCancellation()
+                    try handle.write(contentsOf: buffer)
+                    written += Int64(buffer.count)
+                    progress?(written, expected)
+                    buffer.removeAll(keepingCapacity: true)
+                }
+            }
+            try Task.checkCancellation()
+            if !buffer.isEmpty {
+                try handle.write(contentsOf: buffer)
+                written += Int64(buffer.count)
+                progress?(written, expected)
+            }
+            try handle.close()
+            closed = true
+            var headers: [String: String] = [:]
+            for (name, value) in httpResponse?.allHeaderFields ?? [:] {
+                if let name = name as? String { headers[name] = "\(value)" }
+            }
+            return TransportResult(fileURL: file, statusCode: httpResponse?.statusCode ?? 0, headers: headers)
+        } catch {
+            try? manager.removeItem(at: file)
+            if Task.isCancelled || error is CancellationError || (error as? URLError)?.code == .cancelled {
+                throw CancellationError()
+            }
+            DebugLog.w("Downloads", "Could not stream download to app storage", error: error)
+            if error is URLError { throw error }
+            if (error as? CocoaError)?.code == .fileWriteOutOfSpace {
+                throw DownloadError("Storage is full. Free up space and retry the download.")
+            }
+            throw DownloadError("Couldn't save the download to this device's storage")
         }
     }
 

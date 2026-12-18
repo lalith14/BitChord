@@ -39,6 +39,7 @@ struct BrowseActionsSheet: View {
     private var fromCard: Bool { context == nil }
     private var localGroup: Bool { item.browseId == LocalBrowseID.all && context != nil }
     private var songs: [Song] { context ?? [] }
+    private var pageSort: SongSort { fromCard ? .default : settings.detailSongSort(for: item.browseId) }
     private var remote: Bool { !LocalBrowseID.isLocal(item.browseId) }
     /// Whose playlist this is, read live: only a playlist the account made can be edited or deleted,
     /// and the answer for a card arrives after the sheet is up.
@@ -181,7 +182,7 @@ struct BrowseActionsSheet: View {
                 SheetActionRow(symbol: "trash.fill", label: L10n.deletePlaylistConfirmation(item.title), tint: .red,
                                identifier: "browseActions.confirmDeleteLocalPlaylist") {
                     close()
-                    store.service.deleteLocalPlaylist(item.browseId)
+                    store.deleteLocalPlaylist(item.browseId)
                 }
             } else {
                 SheetActionRow(symbol: "trash", label: L10n.deletePlaylist, identifier: "browseActions.deleteLocalPlaylist") {
@@ -214,10 +215,11 @@ struct BrowseActionsSheet: View {
 
     private func openPlaylistPicker() {
         let known = songs
+        let sort = pageSort
         playlistFetchTask?.cancel()
         resolvingPlaylists = true
         playlistFetchTask = Task {
-            let outcome = await store.songs(for: item, known: known)
+            let outcome = await store.songs(for: item, known: known, sort: sort)
             guard !Task.isCancelled else { return }
             resolvingPlaylists = false
             switch outcome {
@@ -275,9 +277,10 @@ struct BrowseActionsSheet: View {
     /// Closes the menu, then hands `action` the release's tracks (fetched first for a card).
     private func act(_ action: @escaping ([Song]) -> Void) {
         let known = songs
+        let sort = pageSort
         close()
         Task {
-            switch await store.songs(for: item, known: known) {
+            switch await store.songs(for: item, known: known, sort: sort) {
             case .success(let tracks): action(tracks)
             case .failure(let error): store.notify(error.text, AppSymbol.error)
             }

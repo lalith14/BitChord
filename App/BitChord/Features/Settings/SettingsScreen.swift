@@ -195,18 +195,17 @@ struct SettingsScreen: View {
             switch result {
             case .success: exportStatus = SettingsBackup.exportStatus(.success(exportMonths))
             case .failure(let error):
-                // Cancelling the picker is not a failed export.
-                if (error as NSError).code != NSUserCancelledError {
+                if !SettingsBackup.isPickerCancellation(error) {
                     exportStatus = SettingsBackup.exportStatus(.failure(error))
                 }
             }
             exportDocument = nil
         }
-        .fileImporter(isPresented: $showImporter, allowedContentTypes: SettingsBackupDocument.readableContentTypes) { result in
-            guard case .success(let url) = result else { return }
-            importStatus = SettingsBackup.importStatus(Result { try backup.restore(from: Self.read(url)) })
+        .fileImporter(isPresented: $showImporter, allowedContentTypes: SettingsBackupDocument.readableContentTypes,
+                      onCompletion: finishImport)
+        .sheet(isPresented: $linkingLocalFolder) {
+            LocalMusicPicker(mode: .linkFolder, downloads: DownloadsContext.shared(for: app))
         }
-        .localMusicFolderLinker(isPresented: $linkingLocalFolder)
         .mediaLibraryPermissionAlert(isPresented: $mediaLibraryDenied)
         .confirmationDialog(
             DownloadsText.linkedFolderTitle(settings.localMusicFolderName),
@@ -242,6 +241,16 @@ struct SettingsScreen: View {
 
     private var backup: SettingsBackup {
         SettingsBackup(settings: settings, stats: app.replayStats, searchHistory: app.searchHistory)
+    }
+
+    private func finishImport(_ result: Result<URL, Error>) {
+        switch result {
+        case .failure(let error):
+            guard !SettingsBackup.isPickerCancellation(error) else { return }
+            importStatus = SettingsBackup.importStatus(.failure(error))
+        case .success(let url):
+            importStatus = SettingsBackup.importStatus(Result { try backup.restore(from: Self.read(url)) })
+        }
     }
 
     private static func read(_ url: URL) throws -> Data {

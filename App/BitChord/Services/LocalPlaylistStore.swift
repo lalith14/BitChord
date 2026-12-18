@@ -38,6 +38,7 @@ final class LocalPlaylistStore {
     @ObservationIgnored var onDeviceLikesChanged: ((Set<String>) -> Void)?
     private(set) var playlists: [LocalPlaylist] = []
     @ObservationIgnored private let storageURL: URL
+    @ObservationIgnored private var importLoadError: Error?
 
     init(storageURL: URL? = nil) {
         if let storageURL {
@@ -147,17 +148,16 @@ final class LocalPlaylistStore {
     }
 
     @discardableResult
-    func savePlaylist(title: String, thumbnailUrl: String?, songs: [Song]) -> LocalPlaylist {
+    func savePlaylist(title: String, thumbnailUrl: String?, songs: [Song]) throws -> LocalPlaylist {
         let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
-        let id = "sp_local_\(Int(Date().timeIntervalSince1970 * 1000))"
+        let id = "sp_local_\(UUID().uuidString)"
         let playlist = LocalPlaylist(
             id: id,
             title: trimmed.isEmpty ? L10n.newPlaylist : trimmed,
             thumbnailUrl: thumbnailUrl ?? songs.first?.thumbnailUrl,
             songs: songs
         )
-        playlists = [playlist] + playlists.filter { $0.id != id }
-        persist()
+        try commitImports([playlist] + playlists)
         return playlist
     }
 
@@ -169,44 +169,34 @@ final class LocalPlaylistStore {
         guard !playlists[index].songs.contains(where: { $0.videoId == song.videoId }) else { return }
         var updated = playlists
         updated[index].songs.append(song)
-        try write(updated)
-        playlists = updated
+        try commitImports(updated)
     }
 
-    func deletePlaylist(_ idOrBrowseId: String) {
+    func deletePlaylist(_ idOrBrowseId: String) throws {
         let cleanId = stripPrefix(idOrBrowseId)
         let next = playlists.filter { $0.id != cleanId && $0.id != idOrBrowseId && $0.browseId != idOrBrowseId }
         guard next.count != playlists.count else { return }
-        playlists = next
-        persist()
+        try commitImports(next)
     }
 
-    func renamePlaylist(_ idOrBrowseId: String, to newTitle: String) {
+    func renamePlaylist(_ idOrBrowseId: String, to newTitle: String) throws {
         let cleanTitle = newTitle.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !cleanTitle.isEmpty else { return }
         let cleanId = stripPrefix(idOrBrowseId)
-        playlists = playlists.map { playlist in
-            guard playlist.id == cleanId || playlist.id == idOrBrowseId || playlist.browseId == idOrBrowseId else {
-                return playlist
-            }
-            var updated = playlist
-            updated.title = cleanTitle
-            return updated
-        }
-        persist()
+        guard let index = playlists.firstIndex(where: {
+            $0.id == cleanId || $0.id == idOrBrowseId || $0.browseId == idOrBrowseId
+        }), playlists[index].title != cleanTitle else { return }
+        var updated = playlists
+        updated[index].title = cleanTitle
+        try commitImports(updated)
     }
 
-    func removeSong(from browseId: String, song: Song) {
-        playlists = playlists.map { playlist in
-            guard playlist.browseId == browseId else { return playlist }
-            guard let firstIndex = playlist.songs.firstIndex(where: { $0.videoId == song.videoId }) else {
-                return playlist
-            }
-            var updated = playlist
-            updated.songs.remove(at: firstIndex)
-            return updated
-        }
-        persist()
+    func removeSong(from browseId: String, song: Song) throws {
+        guard let index = playlists.firstIndex(where: { $0.browseId == browseId }),
+              let row = playlists[index].songs.firstIndex(where: { $0.videoId == song.videoId }) else { return }
+        var updated = playlists
+        updated[index].songs.remove(at: row)
+        try commitImports(updated)
     }
 
     func playlist(for idOrBrowseId: String) -> LocalPlaylist? {
@@ -227,24 +217,27 @@ final class LocalPlaylistStore {
 
     private func load() {
         do {
-            guard FileManager.default.fileExists(atPath: storageURL.path) else { return }
             let data = try Data(contentsOf: storageURL)
             playlists = try JSONDecoder().decode([LocalPlaylist].self, from: data)
+        } catch CocoaError.fileReadNoSuchFile {
+            // The first import creates the file.
+            return
         } catch {
+            importLoadError = error
             localPlaylistLog.error("Failed to load local playlists: \(error.localizedDescription, privacy: .public)")
         }
     }
 
-    private func write(_ updated: [LocalPlaylist]) throws {
-        try FileManager.default.createDirectory(at: storageURL.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try JSONEncoder().encode(updated).write(to: storageURL, options: .atomic)
-    }
-
-    private func persist() {
+    /// Publish only a saved snapshot. An unreadable file may still hold recoverable playlists.
+    private func commitImports(_ updated: [LocalPlaylist]) throws {
         do {
-            try write(playlists)
+            if let importLoadError { throw importLoadError }
+            try FileManager.default.createDirectory(at: storageURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try JSONEncoder().encode(updated).write(to: storageURL, options: .atomic)
+            playlists = updated
         } catch {
             localPlaylistLog.error("Failed to save local playlists: \(error.localizedDescription, privacy: .public)")
+            throw error
         }
     }
 }

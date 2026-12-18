@@ -1105,6 +1105,17 @@ public final class AppSettings {
         return next
     }
 
+    /// Release only the deleted playlist's pin and remote sync selection.
+    public func clearDeletedPlaylistPreferences(_ browseId: String) {
+        if pinnedPlaylists.contains(browseId) {
+            pinnedPlaylists.removeAll { $0 == browseId }
+        }
+        // Normalizing a local ID can map it to a separate YouTube playlist.
+        if !LocalBrowseID.isLocal(browseId), isPlaylistSynced(browseId) {
+            setPlaylistSynced(browseId, synced: false)
+        }
+    }
+
     /// Saves the WebDAV connection. The URL is trimmed with trailing slashes removed, the username
     /// trimmed; the password goes to the Keychain as given ("" forgets it).
     public func configureWebDAV(url: String, username: String, password: String) {
