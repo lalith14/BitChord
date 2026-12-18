@@ -41,15 +41,13 @@ struct PlaybackLiveActivity: Widget {
                 // iOS's own opened player, measured from screenshots: a 62-point cover, song and
                 // artist both at 17, the sound-wave mark top right, a thick bar and big buttons.
                 DynamicIslandExpandedRegion(.leading) {
-                    LiveActivityArtworkView(art: art, revision: state.artworkRevision, size: 62, corner: 12)
+                    LiveActivityArtworkView(art: art, revision: state.artworkRevision, size: 56, corner: 11)
                         .padding(.leading, 4)
-                        .padding(.top, 4)
                 }
 
                 DynamicIslandExpandedRegion(.trailing) {
                     LiveActivityWaveMark(quality: state.qualityLabel.map(shortQuality), tint: palette.accent)
                         .padding(.trailing, 4)
-                        .padding(.top, 6)
                 }
 
                 DynamicIslandExpandedRegion(.center) {
@@ -59,17 +57,16 @@ struct PlaybackLiveActivity: Widget {
                         alignment: .leading,
                         titleSize: 17,
                         subtitleOpacity: 0.6,
-                        subtitleSize: 17
+                        subtitleSize: 16
                     )
-                    .frame(maxWidth: .infinity, minHeight: 62, alignment: .leading)
-                    .padding(.top, 4)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
 
                 // Kept within about 160 points: the opened island cuts off what is below that.
                 DynamicIslandExpandedRegion(.bottom) {
-                    VStack(spacing: 6) {
+                    VStack(spacing: 2) {
                         LiveActivityProgressRow(face: face, tint: palette.accent, track: .white.opacity(0.22),
-                                                secondary: .white.opacity(0.62), fontSize: 13, barHeight: 6)
+                                                secondary: .white.opacity(0.62), fontSize: 12, barHeight: 5)
                         LiveActivityTransportRow(face: face, likeTint: palette.accent, large: true)
                     }
                     .padding(.horizontal, 4)
@@ -81,6 +78,9 @@ struct PlaybackLiveActivity: Widget {
             } minimal: {
                 LiveActivityArtworkView(art: art, revision: state.artworkRevision, size: 22, corner: 6)
             }
+            // Less room lost above and below: the opened island stops at about 160 points.
+            .contentMargins(.top, 10, for: .expanded)
+            .contentMargins(.bottom, 8, for: .expanded)
             .widgetURL(SharedConstants.openPlayerURL)
             .keylineTint(palette.accent.opacity(0.5))
         }
@@ -135,9 +135,9 @@ private struct PlaybackLockScreenLiveActivityView: View {
         let face = WidgetFace(state.asSnapshot(), at: state.updatedAt)
 
         // The same layout as the opened island, on iOS's grey glass.
-        VStack(spacing: 10) {
+        VStack(spacing: 8) {
             HStack(alignment: .center, spacing: 14) {
-                LiveActivityArtworkView(art: art, revision: state.artworkRevision, size: 62, corner: 12)
+                LiveActivityArtworkView(art: art, revision: state.artworkRevision, size: 56, corner: 11)
 
                 LiveActivityTrackLabels(
                     face: face,
@@ -145,7 +145,7 @@ private struct PlaybackLockScreenLiveActivityView: View {
                     alignment: .leading,
                     titleSize: 17,
                     subtitleOpacity: 0.62,
-                    subtitleSize: 17
+                    subtitleSize: 16
                 )
                 .frame(maxWidth: .infinity, alignment: .leading)
 
@@ -155,12 +155,12 @@ private struct PlaybackLockScreenLiveActivityView: View {
             .fixedSize(horizontal: false, vertical: true)
 
             LiveActivityProgressRow(face: face, tint: palette.accent, track: .white.opacity(0.22),
-                                    secondary: .white.opacity(0.72), fontSize: 13, barHeight: 6)
+                                    secondary: .white.opacity(0.72), fontSize: 12, barHeight: 5)
 
             LiveActivityTransportRow(face: face, likeTint: palette.accent, large: true)
         }
         .padding(.horizontal, 16)
-        .padding(.vertical, 14)
+        .padding(.vertical, 12)
     }
 }
 
@@ -402,9 +402,9 @@ private struct LiveActivityTransportRow: View {
     /// iOS's own player sizes (the opened island and the Lock Screen card): bigger icons, taller row.
     var large = false
 
-    private var rowHeight: CGFloat { large ? 44 : 36 }
-    private var skipSize: CGFloat { large ? 26 : 19 }
-    private var playSize: CGFloat { large ? 34 : 26 }
+    private var rowHeight: CGFloat { large ? 38 : 36 }
+    private var skipSize: CGFloat { large ? 24 : 19 }
+    private var playSize: CGFloat { large ? 30 : 26 }
     private var sideSize: CGFloat { large ? 19 : 16 }
 
     var body: some View {
