@@ -68,12 +68,19 @@ public enum TrackMatcher {
     /// `Paniyon Sa (From "Satyamev Jayate")` — and handing that to a catalogue that lists the track
     /// as `Paniyon Sa` asks it to match on words it has never stored. The second query drops the
     /// artist, for catalogues that credit the composer or the film rather than the singer.
+    ///
+    /// A title printed in two scripts (`Kannaana Kanne - கண்ணான கண்ணே`) also asks for each half on
+    /// its own, without the artist: a catalogue files the track under one script or the other, and
+    /// the two together match neither. (Idea and approach from hajimAIM's BitChord-iOS fork.)
     public static func queries(_ target: Target) -> [String] {
-        let title = searchableTitle(target.title, artist: target.artist)
+        let parts = parseTitle(target.title, artist: target.artist)
+        let title = (parts.words + parts.versions).joined(separator: " ")
         if title.nonBlank == nil { return [] }
         let artist = primaryArtist(target.artist)
-        if artist.nonBlank == nil { return [title] }
-        return ["\(title) \(artist)", title]
+        var out = artist.nonBlank == nil ? [title] : ["\(title) \(artist)", title]
+        out += parts.scriptHalves.map { ($0 + parts.versions).joined(separator: " ") }
+        var seen = Set<String>()
+        return out.filter { $0.nonBlank != nil && seen.insert($0).inserted }
     }
 
     /// The title with the packaging taken off, version markers kept.
@@ -114,7 +121,7 @@ public enum TrackMatcher {
         guard !wanted.core.isEmpty else { return nil }
         let scored: [(Song, Int)] = candidates.compactMap { candidate in
             let got = parseTitle(candidate.title, artist: candidate.artist)
-            guard wanted.core == got.core, wanted.versions == got.versions,
+            guard sameTitle(wanted, got), wanted.versions == got.versions,
                   let artist = artistScore(target.artist, candidate.artist) else { return nil }
             var duration = 0
             if let expected = target.durationSec {
@@ -145,7 +152,10 @@ public enum TrackMatcher {
     public static func score(_ candidate: Song, _ target: Target) -> Int? {
         let wanted = parseTitle(target.title, artist: target.artist)
         let got = parseTitle(candidate.title, artist: candidate.artist)
-        guard !wanted.core.isEmpty, !got.core.isEmpty, wanted.core == got.core else { return nil }
+        guard sameTitle(wanted, got) else { return nil }
+        if wanted.core != got.core {
+            SourcesLog.d("Matched '\(candidate.title)' to '\(target.title)' through one script's half of a two-script title")
+        }
         // Both directions: the album cut must not land on the live take, nor the reverse.
         guard wanted.versions == got.versions else { return nil }
 
@@ -235,6 +245,46 @@ public enum TrackMatcher {
         var versions: [String]
         /// Words dropped with the packaging. A tie-break hint, never a veto.
         var context: Set<String>
+        /// The two halves of a title printed in two scripts (`Kannaana Kanne - கண்ணான கண்ணே`), each
+        /// as its own words; empty for every other title. Either half alone is the title as far as
+        /// identity goes, because catalogues file such releases under one script or the other.
+        var scriptHalves: [[String]] = []
+
+        /// `core` and the core of each `scriptHalves` entry: any of them is this title.
+        var cores: Set<String> { Set([core] + scriptHalves.map { $0.joined() }) }
+    }
+
+    /// Whether two titles share a core: the whole title, or one script's half of it.
+    private static func sameTitle(_ wanted: TitleParts, _ got: TitleParts) -> Bool {
+        guard !wanted.core.isEmpty, !got.core.isEmpty else { return false }
+        let theirs = got.cores
+        return wanted.cores.contains { !$0.isEmpty && theirs.contains($0) }
+    }
+
+    /// The title words of `text`: letters, marks and digits only, joining words dropped.
+    private static func wordsOf(_ text: String) -> [String] {
+        wordSplit.split(text)
+            .map { nonAlnum.replacing(in: $0, with: "") }
+            .filter { !$0.isEmpty && !joiningWords.contains($0) }
+    }
+
+    enum Script: Hashable { case latin, other, mixed, none }
+
+    /// Which script the letters of an already-stripped string are in. Digits don't count.
+    static func scriptOf(_ text: String) -> Script {
+        let latin = text.contains { $0.isLetter && $0.isASCII }
+        let other = text.contains { $0.isLetter && !$0.isASCII }
+        switch (latin, other) {
+        case (true, true): return .mixed
+        case (true, false): return .latin
+        case (false, true): return .other
+        case (false, false): return .none
+        }
+    }
+
+    /// Whether one credit is written only in Latin letters and the other has none.
+    private static func differentScripts(_ a: Set<[String]>, _ b: Set<[String]>) -> Bool {
+        Set([scriptOf(a.flatMap { $0 }.joined()), scriptOf(b.flatMap { $0 }.joined())]) == [.latin, .other]
     }
 
     static func parseTitle(_ raw: String, artist: String = "") -> TitleParts {
@@ -264,6 +314,15 @@ public enum TrackMatcher {
             text = String(text[..<open])
         }
 
+        // A title and its transliteration either side of a dash: `Kannaana Kanne - கண்ணான கண்ணே`.
+        // Recorded before the dash pass below drops one of them, and only when one half is entirely
+        // Latin and the other has no Latin letters at all, so `Song - 2011 Remaster` is not this.
+        let halves = dash.split(text)
+            .map { wordsOf($0) }
+            .filter { !$0.isEmpty && !isArtistName($0.joined(separator: " "), artist) }
+        let scriptHalves = halves.count == 2 && Set(halves.map { scriptOf($0.joined()) }) == [.latin, .other]
+            ? halves : []
+
         // Dash- and pipe-separated tails: "Paniyon Sa - Satyamev Jayate", "Song | Official Video".
         // The "Artist - Title" upload convention inverts it, so a head that is just the artist's
         // name hands over to the tail.
@@ -283,15 +342,16 @@ public enum TrackMatcher {
         // A feat. credit belongs to the artist field wherever a catalogue prints it.
         text = featuring.replacing(in: text, with: " ")
 
-        var words = wordSplit.split(text)
-            .map { nonAlnum.replacing(in: $0, with: "") }
-            .filter { !$0.isEmpty && !joiningWords.contains($0) }
+        var words = wordsOf(text)
         // "Paniyon Sa Full Song", "Tum Hi Ho Audio": an unbracketed trailing label. Never stripped
         // to nothing — a track really called "Song" keeps its name.
         while words.count > 1, let last = words.last, trailingNoise.contains(last) {
             words.removeLast()
         }
-        return TitleParts(words: words, core: words.joined(), versions: versions.sorted(), context: context)
+        return TitleParts(
+            words: words, core: words.joined(), versions: versions.sorted(), context: context,
+            scriptHalves: scriptHalves
+        )
     }
 
     /// Files one dropped segment under versions or context. A segment naming a take is identity;
@@ -329,7 +389,10 @@ public enum TrackMatcher {
         let want = artistNames(wanted)
         let have = artistNames(got)
         if want.isEmpty || have.isEmpty { return 0 }
-        guard sharesArtist(wanted, got) else { return nil }
+        // "அனிருத்" and "Anirudh" are one artist that no letter-by-letter comparison can see. A
+        // credit in one script against a credit in the other is no evidence either way: the zero a
+        // missing credit scores.
+        guard sharesArtist(wanted, got) else { return differentScripts(want, have) ? 0 : nil }
         return want == have ? artistExact : artistShared
     }
 

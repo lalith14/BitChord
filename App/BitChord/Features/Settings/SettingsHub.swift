@@ -235,5 +235,7 @@ enum SettingsLayoutLog {
 enum SettingsWords {
     static let hideHomeChipsSubtitle = "Hides the row of mood and genre buttons at the top of Home"
     static let hideRecentsSubtitle = "Hides your recently played row on Home"
+    static let adaptiveQualityTitle = "Adapt to your connection"
+    static let adaptiveQualitySubtitle = "Steps quality down while the connection is too slow for it, and back up once it isn't. Never above your choice."
     static let hideHomeMoodsSubtitle = "Hides the moods section on Home"
 }

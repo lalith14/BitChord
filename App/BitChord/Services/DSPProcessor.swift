@@ -150,6 +150,17 @@ final class AudioDSPProcessor: PlaybackAudioProcessor, @unchecked Sendable {
 
     func beginItem(_ item: PlayableItem, loudnessDb: Double?) {
         let figure = loudnessDb ?? facts.loudness(for: item)
+        let previous = began.withLockIfAvailable { $0?.trackID } ?? nil
+        let caught = chain.takeLimiterCount()
+        if let previous, previous != item.trackID {
+            let (eq, spatial) = state.withLock { ($0.settings.equalizer.isEnabled, $0.settings.spatialAudio) }
+            if eq || spatial {
+                TrackLog.d("DSP", caught > 0
+                    ? "Peak limiter turned down \(caught) loud moments in the last song (they would have crackled)"
+                    : "Peak limiter was on for the last song (equaliser or spatial audio) and nothing needed catching",
+                    about: previous)
+            }
+        }
         _ = began.withLockIfAvailable { $0 = (item.trackID, figure != nil) }
         chain.loudness.setTrackLoudness(figure)
     }

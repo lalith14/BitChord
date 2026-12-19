@@ -376,6 +376,10 @@ struct SettingsScreen: View {
             SettingsRow(symbol: "antenna.radiowaves.left.and.right", title: L10n.onMobileData,
                         value: settings.audioQualityCellular.settingsLabel,
                         badge: metered == true ? L10n.inUse : nil) { picking = .cellular }
+        case .adaptiveQuality:
+            SettingsToggleRow(symbol: "antenna.radiowaves.left.and.right", title: SettingsWords.adaptiveQualityTitle,
+                              subtitle: SettingsWords.adaptiveQualitySubtitle,
+                              isOn: Binding(get: { settings.adaptiveQuality }, set: { settings.adaptiveQuality = $0 }))
         case .dolbyAtmos:
             // Greyed rather than hidden where the device can't decode E-AC-3: a missing row reads as
             // a feature the app doesn't have; a disabled one says the phone has no decoder. The
