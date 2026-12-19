@@ -14,14 +14,24 @@
       "subtitle": "Open-source YouTube Music client",
       "localizedDescription": "Listen on iPhone and iPad with synced lyrics, offline downloads and Listen Together rooms. Import local tracks from Files or connect to your SMB and WebDAV music libraries.",
       "iconURL": "https://raw.githubusercontent.com/lalith14/BitChord/main/docs/assets/bitchord-icon-192.png",
-      "version": "1.5.0",
-      "versionDate": "2026-12-18T15:41:44Z",
-      "versionDescription": "What's new in this build:\n• Fixed the Dynamic Island player cutting off its buttons: everything now fits, still close to iOS's own player size.\n• From the original developer: playlists over 50 songs save completely, bulk actions and offline sync see the whole playlist, a failed playlist delete is reported and the playlist kept, imported playlist changes are saved first, download folders show their full length, and clearer errors for backup and download files.\n• Settings is redesigned like the iPhone's own Settings: your account at the top, then 15 clear pages in 5 groups, each showing its current setting. Every option is still there, just easier to find, and search shows which page each result is on.\n• Every setting now has a clearer name and a one-line description in plain English, so it's easier to tell what each one does.\n\nVersion 1.5.0 (31), the same number as the original BitChord 1.5.0, so Feather won't show it as an update over that one: install it from this source to get these changes.\n\nInstall: in Feather, sign it with the same certificate as your installed BitChord and install it over the existing app (don't delete the old one, or your downloads and settings go with it).",
-      "downloadURL": "https://github.com/lalith14/BitChord/releases/download/lalith-1.5.0-31-f999a9d/BitChord-1.5.0-31-f999a9d.ipa",
-      "size": 54240696,
-      "sha256": "4a71d6d5d6ed03dc59fe036748fe042d3765247775507e4f0e83f7e1e049c597",
+      "version": "1.6.0",
+      "versionDate": "2026-12-19T21:08:56Z",
+      "versionDescription": "What's new in this build:\n• Merged Karthik's v1.6.0: more reliable playlists and downloads, no more audio dropouts during crossfade, songs that won't play on YouTube now try your other sources, better search results, and credits and licences in About.\n• Your YouTube audio format choice (Auto, Opus or AAC) now also applies to new downloads.\n\nVersion 1.6.0 (32), the same number as the original BitChord 1.6.0, so Feather won't show it as an update over that one: install it from this source to get these changes.\n\nInstall: in Feather, sign it with the same certificate as your installed BitChord and install it over the existing app (don't delete the old one, or your downloads and settings go with it).",
+      "downloadURL": "https://github.com/lalith14/BitChord/releases/download/lalith-1.6.0-32-9aef8b7/BitChord-1.6.0-32-9aef8b7.ipa",
+      "size": 54417039,
+      "sha256": "68f2a1831ab84797a89c52071eea6190f86914a6ef84182198795a0d86314836",
       "minOSVersion": "17.0",
       "versions": [
+        {
+          "version": "1.6.0",
+          "buildVersion": "32",
+          "date": "2026-12-19T21:08:56Z",
+          "localizedDescription": "What's new in this build:\n• Merged Karthik's v1.6.0: more reliable playlists and downloads, no more audio dropouts during crossfade, songs that won't play on YouTube now try your other sources, better search results, and credits and licences in About.\n• Your YouTube audio format choice (Auto, Opus or AAC) now also applies to new downloads.\n\nVersion 1.6.0 (32), the same number as the original BitChord 1.6.0, so Feather won't show it as an update over that one: install it from this source to get these changes.\n\nInstall: in Feather, sign it with the same certificate as your installed BitChord and install it over the existing app (don't delete the old one, or your downloads and settings go with it).",
+          "downloadURL": "https://github.com/lalith14/BitChord/releases/download/lalith-1.6.0-32-9aef8b7/BitChord-1.6.0-32-9aef8b7.ipa",
+          "size": 54417039,
+          "sha256": "68f2a1831ab84797a89c52071eea6190f86914a6ef84182198795a0d86314836",
+          "minOSVersion": "17.0"
+        },
         {
           "version": "1.5.0",
           "buildVersion": "31",
@@ -110,16 +120,6 @@
           "downloadURL": "https://github.com/lalith14/BitChord/releases/download/lalith-1.4.0-21-dc69283/BitChord-1.4.0-21-dc69283.ipa",
           "size": 53363209,
           "sha256": "bdf60e73067b1ef6e1981cef1b6594d39353e0973cb868772a24e9d421428da0",
-          "minOSVersion": "17.0"
-        },
-        {
-          "version": "1.4.0",
-          "buildVersion": "20",
-          "date": "2026-12-17T02:49:10Z",
-          "localizedDescription": "What's new in this build:\n• The Lock Screen player no longer gets cut off at the bottom; the controls fit.\n• The opened Dynamic Island player no longer gets cut off.\n• The time left reads \"−3:16\" with no gap after the minus.\n• \"Upgrading quality\" only shows when the app is really switching to a better stream.\n• The debug log says why the Live Activity has no cover picture, and which player screen was open when the app ran slow.\n\nVersion 1.4.0 (20), the same number as the original BitChord 1.4.0, so Feather won't show it as an update over that one: install it from this source to get these changes.\n\nInstall: in Feather, sign it with the same certificate as your installed BitChord and install it over the existing app (don't delete the old one, or your downloads and settings go with it).",
-          "downloadURL": "https://github.com/lalith14/BitChord/releases/download/lalith-1.4.0-20-5d3aaba/BitChord-1.4.0-20-5d3aaba.ipa",
-          "size": 53330477,
-          "sha256": "2fe2f3a48ee1308a0505bb005c5c54eb57fca63552c324a3dcc15940ccc45f27",
           "minOSVersion": "17.0"
         }
       ],
