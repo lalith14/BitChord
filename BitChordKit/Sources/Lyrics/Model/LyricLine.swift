@@ -135,16 +135,48 @@ public struct LyricLine: Sendable {
 
     /// How far the word covering `positionMs` has lifted, 0…1.
     ///
-    /// Apple Music's words don't only light up, they rise as they land and settle back once
-    /// they are past — the lift travelling along the line is most of what separates singing
-    /// from a bar sliding across the text. Up from the word's own start and down from its
-    /// own end, both over `lyricRiseMs`, so a word held longer than that reaches the top and
-    /// rests there while patter only ever gets part of the way up.
+    /// Apple Music's words don't only light up, they rise as they land — and stay risen. Frame by
+    /// frame off a recording of it, each word of the line being sung climbs about 2 pt over
+    /// roughly 0.7 s from its own start and holds there until the line is over, so the line ends
+    /// up a staircase of lifted words rather than a bump travelling along it. Up from the word's
+    /// own start over `lyricRiseMs`; down, all together, over the same time from the end of the
+    /// last word (by when the page is already moving the line away).
     public func wordLift(_ index: Int, _ positionMs: Int) -> Float {
-        guard let word = words.kGet(index) else { return 0 }
+        guard let word = words.kGet(index), let last = words.last else { return 0 }
         let rising = kClamp(Float(positionMs - word.startMs) / lyricRiseMs, 0, 1)
-        let falling = kClamp(1 - Float(positionMs - word.endMs) / lyricRiseMs, 0, 1)
+        let falling = kClamp(1 - Float(positionMs - last.endMs) / lyricRiseMs, 0, 1)
         return lyricSmooth(min(rising, falling))
+    }
+
+    /// How far the letter at `char` (a UTF-16 offset into `text`) has lifted, 0…1: `wordLift` one
+    /// letter at a time, for the highlight that moves letter by letter. The letter starts as the
+    /// singer reaches it (its place along its word's own time), climbs over a few letters' worth of
+    /// time (a quarter of a second at the least, a rise's time at the most) and stays risen until the
+    /// line comes down together, as every word does.
+    public func charLift(_ char: Int, _ positionMs: Int) -> Float {
+        guard let last = words.last, let timing = charTiming(char) else { return 0 }
+        let rising = kClamp(Float(positionMs - timing.startMs) / timing.riseMs, 0, 1)
+        let falling = kClamp(1 - Float(positionMs - last.endMs) / lyricRiseMs, 0, 1)
+        return lyricSmooth(min(rising, falling))
+    }
+
+    /// When the singer reaches `char` and how long its rise takes. A space belongs to the word before it.
+    private func charTiming(_ char: Int) -> (startMs: Int, riseMs: Float)? {
+        let spans = wordSpans
+        for (index, span) in spans.enumerated() {
+            guard let word = words.kGet(index) else { break }
+            if char < span.lowerBound {
+                return (words.kGet(index - 1)?.endMs ?? word.startMs, 250)
+            }
+            if span.contains(char) {
+                let length = max(span.count, 1)
+                let each = Float(max(word.endMs - word.startMs, 1)) / Float(length)
+                let start = word.startMs + Int(each * Float(char - span.lowerBound))
+                return (start, kClamp(each * 3, 250, lyricRiseMs))
+            }
+        }
+        guard let last = words.last else { return nil }
+        return (last.endMs, 250)
     }
 
     /// Whether anything actually told us when the singing stops, rather than only when it
@@ -172,10 +204,13 @@ public struct LyricLine: Sendable {
     /// slowly and a rattled-off one snaps. Whitespace between two words is credited to the
     /// gap between them: it fills as the singer moves on rather than jumping ahead of the
     /// next word's first letter.
-    public func revealedChars(_ positionMs: Int) -> Float {
+    ///
+    /// With `byCharacter` off the highlight does not cross a word: each is revealed whole as it
+    /// starts, so the line lights word by word.
+    public func revealedChars(_ positionMs: Int, byCharacter: Bool = true) -> Float {
         if let source = timingSource {
             if source.text.isEmpty { return 0 }
-            return kClamp(source.revealedChars(positionMs) / Float(source.text.kLength), 0, 1) * Float(text.kLength)
+            return kClamp(source.revealedChars(positionMs, byCharacter: byCharacter) / Float(source.text.kLength), 0, 1) * Float(text.kLength)
         }
         if words.isEmpty { return positionMs >= timeMs ? Float(text.kLength) : 0 }
         var offset = 0
@@ -185,6 +220,7 @@ public struct LyricLine: Sendable {
             let start = text.kIndexOf(word.text, from: offset) ?? offset
             let end = start + word.text.kLength
             if positionMs < word.startMs { return Float(start) }
+            if !byCharacter { offset = end; if positionMs < (words.kGet(index + 1)?.startMs ?? Int.max) { return Float(end) }; continue }
             if positionMs < word.endMs {
                 let span = max(word.endMs - word.startMs, 1)
                 let through = Float(positionMs - word.startMs) / Float(span)
@@ -203,13 +239,13 @@ public struct LyricLine: Sendable {
         return Float(text.kLength)
     }
 
-    /// How much of a word's lift is left at `positionMs` — 1 while it is being sung, easing
-    /// to 0 over `lyricRiseMs` once it is past. Split out of `wordLift` because a word
-    /// animated letter by letter has its own way up but settles back down the same way
-    /// every other word does.
+    /// How much of the line's lift is left at `positionMs` — 1 until its last word is done,
+    /// easing to 0 over `lyricRiseMs` after. Split out of `wordLift` because a word animated
+    /// letter by letter has its own way up but comes back down with the rest of the line, together,
+    /// the same way every other word does.
     public func wordFall(_ index: Int, _ positionMs: Int) -> Float {
-        guard let word = words.kGet(index) else { return 0 }
-        return lyricSmooth(kClamp(1 - Float(positionMs - word.endMs) / lyricRiseMs, 0, 1))
+        guard words.kGet(index) != nil, let last = words.last else { return 0 }
+        return lyricSmooth(kClamp(1 - Float(positionMs - last.endMs) / lyricRiseMs, 0, 1))
     }
 
     /// The words held long enough to be worth animating letter by letter.

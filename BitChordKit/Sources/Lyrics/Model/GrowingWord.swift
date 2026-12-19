@@ -77,7 +77,8 @@ public struct GrowingWord: Sendable, Hashable {
         bloomPeak = bloom
 
         let last = Float(max(chars - 1, 0)) * GrowConstants.stagger + GrowConstants.span
-        restsAtMs = startMs + kLong(Double(held * last))
+        // The bloom lingers a little after the word ends, so the move is not over before it is gone.
+        restsAtMs = max(startMs + kLong(Double(held * last)), endMs + Int(GrowConstants.bloomFallMs))
     }
 
     /// Where letter `charIndex` has got to at `positionMs`.
@@ -92,13 +93,19 @@ public struct GrowingWord: Sendable, Hashable {
         let elapsed = Float(positionMs - startMs) - Float(charIndex) * span * GrowConstants.stagger
         let phase = kClamp(elapsed / (span * GrowConstants.span), 0, 1)
         let peakScale = scalePeak[charIndex]
+        // The glow comes up as the singer reaches the letter and stays while the word is held,
+        // easing out after it ends (read off a recording of Apple Music: every letter of a held
+        // word is still lit with its halo when the last one is). It does not follow the swell.
+        let bloomIn = kClamp(elapsed / GrowConstants.bloomRiseMs, 0, 1)
+        let bloomOut = kClamp(1 - Float(positionMs - endMs) / GrowConstants.bloomFallMs, 0, 1)
+        let glow = bloomPeak[charIndex] * lyricSmooth(min(bloomIn, bloomOut))
         if phase < GrowConstants.phaseIn {
             let t = lyricSmooth(phase / GrowConstants.phaseIn)
             return CharGrowth(
                 scale: 1 + (peakScale - 1) * t,
                 shift: shiftPeak[charIndex] * t,
                 rise: risePeak[charIndex] * t,
-                bloom: bloomPeak[charIndex] * t
+                bloom: glow
             )
         }
         if phase < GrowConstants.phaseHold {
@@ -106,7 +113,7 @@ public struct GrowingWord: Sendable, Hashable {
                 scale: peakScale,
                 shift: shiftPeak[charIndex],
                 rise: risePeak[charIndex],
-                bloom: bloomPeak[charIndex]
+                bloom: glow
             )
         }
         if phase < GrowConstants.phaseOut {
@@ -115,10 +122,10 @@ public struct GrowingWord: Sendable, Hashable {
                 scale: peakScale + (1 - peakScale) * t,
                 shift: shiftPeak[charIndex] * (1 - t),
                 rise: risePeak[charIndex] + (GrowConstants.rest - risePeak[charIndex]) * t,
-                bloom: bloomPeak[charIndex] * (1 - t)
+                bloom: glow
             )
         }
-        return CharGrowth(scale: 1, shift: 0, rise: GrowConstants.rest, bloom: 0)
+        return CharGrowth(scale: 1, shift: 0, rise: GrowConstants.rest, bloom: glow)
     }
 }
 
@@ -247,8 +254,11 @@ private enum GrowConstants {
     static let shiftEm: Float = 25.0 / 34.0
 
     /// The bloom's floor, and what the hold adds to it.
-    static let bloomFloor: Float = 0.35
-    static let bloomRange: Float = 0.45
+    static let bloomFloor: Float = 0.2
+    static let bloomRange: Float = 0.25
+    /// A letter's glow comes up over this once it is reached, and goes out over this after the word.
+    static let bloomRiseMs: Float = 350
+    static let bloomFallMs: Float = 400
     static let bloomPaceMs: Float = 1_500
     static let bloomPaceMax: Float = 1.1
     static let bloomShort: Float = 0.85

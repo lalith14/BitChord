@@ -602,6 +602,50 @@ public final class AppSettings {
         }
     }
 
+    /// Slowly drifting colours from the cover over the player's backdrop (ACOPS1206's fork, after
+    /// LiquidTune). Stands down under Reduce motion and Reduce transparency, and on the Simple and
+    /// legacy player backgrounds.
+    public var driftingBackdrop: Bool = true {
+        didSet { write(.driftingBackdrop, driftingBackdrop) }
+    }
+
+    /// The drifting colours swell on each bass beat.
+    public var bassPulse: Bool = true {
+        didSet { write(.bassPulse, bassPulse) }
+    }
+
+    /// Stop the moving backdrop (and its bass pulse) while Low Power Mode is on. Off by default.
+    public var driftingBackdropOffInLowPower: Bool = false {
+        didSet { write(.driftingBackdropOffInLowPower, driftingBackdropOffInLowPower) }
+    }
+
+    /// Library shelves to leave out (Duduron's BitChord-iOS fork). Display only: nothing is unfollowed.
+    public var hideLibraryArtists: Bool = false {
+        didSet { write(.hideLibraryArtists, hideLibraryArtists) }
+    }
+    public var hideLibrarySubscriptions: Bool = false {
+        didSet { write(.hideLibrarySubscriptions, hideLibrarySubscriptions) }
+    }
+    public var hideLibraryPodcasts: Bool = false {
+        didSet { write(.hideLibraryPodcasts, hideLibraryPodcasts) }
+    }
+
+    /// Pure black (OLED): in the dark theme, grouped lists and Settings cards go true black instead
+    /// of iOS's dark grey. (Idea from tcvrf1266-cell's BitChord-iOS fork, "Nero OLED".)
+    public var pureBlack: Bool = false {
+        didSet {
+            write(.pureBlack, pureBlack)
+            guard !isLoading else { return }
+            TrackLog.d("Settings", "Pure black (OLED) theme turned " + (pureBlack ? "on" : "off"), about: nil)
+        }
+    }
+
+    /// Lights a word-synced line letter by letter, the highlight crossing each word at the pace it is
+    /// sung. Off lights each word whole as it starts.
+    public var lyricsCharacterSync: Bool = true {
+        didSet { write(.lyricsCharacterSync, lyricsCharacterSync) }
+    }
+
     /// Positive values delay synced lyrics, negative bring them forward. Clamped to ±5 s.
     public var lyricsOffsetMs: Int = 0 {
         didSet {
@@ -1348,6 +1392,14 @@ public final class AppSettings {
         hideLyricsPreview = readBool(.hideLyricsPreview, default: false)
         lyricsBlur = readBool(.lyricsBlur, default: true)
         lyricsCanvasBlurRadius = readInt(.lyricsCanvasBlurRadius, default: Self.defaultLyricsCanvasBlurRadius)
+        lyricsCharacterSync = readBool(.lyricsCharacterSync, default: true)
+        pureBlack = readBool(.pureBlack, default: false)
+        hideLibraryArtists = readBool(.hideLibraryArtists, default: false)
+        hideLibrarySubscriptions = readBool(.hideLibrarySubscriptions, default: false)
+        hideLibraryPodcasts = readBool(.hideLibraryPodcasts, default: false)
+        driftingBackdrop = readBool(.driftingBackdrop, default: true)
+        bassPulse = readBool(.bassPulse, default: true)
+        driftingBackdropOffInLowPower = readBool(.driftingBackdropOffInLowPower, default: false)
         lyricsOffsetMs = readInt(.lyricsOffsetMs, default: 0)
         translationLanguage = readString(.translationLanguage) ?? ""
         lyricsSources = readLyricsSources()

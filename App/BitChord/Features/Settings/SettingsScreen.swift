@@ -493,6 +493,27 @@ struct SettingsScreen: View {
                 router.open(.equalizer)
             }
 
+        case .driftingBackdrop:
+            SettingsToggleRow(symbol: "wind", title: SettingsWords.driftTitle,
+                              subtitle: SettingsWords.driftSubtitle, isOn: $settings.driftingBackdrop)
+        case .bassPulse:
+            SettingsSubToggleRow(title: SettingsWords.bassPulseTitle, subtitle: SettingsWords.bassPulseSubtitle,
+                                 isOn: $settings.bassPulse)
+        case .backdropLowPower:
+            SettingsSubToggleRow(title: SettingsWords.backdropLowPowerTitle, subtitle: SettingsWords.backdropLowPowerSubtitle,
+                                 isOn: $settings.driftingBackdropOffInLowPower)
+        case .hideLibraryArtists:
+            SettingsToggleRow(symbol: "music.mic", title: SettingsWords.hideLibraryArtists,
+                              subtitle: SettingsWords.hideLibrarySubtitle, isOn: $settings.hideLibraryArtists)
+        case .hideLibrarySubscriptions:
+            SettingsToggleRow(symbol: "person.2.fill", title: SettingsWords.hideLibrarySubscriptions,
+                              subtitle: SettingsWords.hideLibrarySubtitle, isOn: $settings.hideLibrarySubscriptions)
+        case .hideLibraryPodcasts:
+            SettingsToggleRow(symbol: "mic.fill", title: SettingsWords.hideLibraryPodcasts,
+                              subtitle: SettingsWords.hideLibrarySubtitle, isOn: $settings.hideLibraryPodcasts)
+        case .pureBlack:
+            SettingsToggleRow(symbol: "moon.circle.fill", title: SettingsWords.pureBlackTitle,
+                              subtitle: SettingsWords.pureBlackSubtitle, isOn: $settings.pureBlack)
         case .theme:
             VStack(alignment: .leading, spacing: 12) {
                 HStack(spacing: SettingsMetrics.iconGap) {
@@ -646,6 +667,9 @@ struct SettingsScreen: View {
         case .lyricsBlur:
             SettingsToggleRow(symbol: "aqi.medium", title: L10n.blurUnfocusedLyrics,
                               subtitle: L10n.blurUnfocusedLyricsSubtitle, isOn: $settings.lyricsBlur)
+        case .lyricsCharacterSync:
+            SettingsToggleRow(symbol: "textformat.abc", title: SettingsWords.letterSyncTitle,
+                              subtitle: SettingsWords.letterSyncSubtitle, isOn: $settings.lyricsCharacterSync)
         case .lyricsSources:
             let names = LyricsSource.allCases.filter { settings.lyricsSources.contains($0) }.map(\.label)
             SettingsRow(symbol: "globe", title: L10n.lyricsSources,

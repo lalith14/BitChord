@@ -360,6 +360,7 @@ private struct PortraitPlayer: View {
     let size: CGSize
     let insets: EdgeInsets
 
+    @Environment(\.scenePhase) private var portraitScenePhase
     @Environment(PlayerController.self) private var player
     @Environment(AppRouter.self) private var router
     @Environment(AppModel.self) private var app
@@ -602,7 +603,38 @@ private struct PortraitPlayer: View {
                 )
                 .transition(.opacity.animation(.easeInOut(duration: 0.36)))
             }
+            // Drifting cover colours with a swell on each bass beat (ACOPS1206's fork, after
+            // LiquidTune). Over the backdrop that is already there; never on the Simple theme.
+            if drifts {
+                ArtworkDriftBackdrop(
+                    image: artworkImage,
+                    playing: player.isPlaying && portraitScenePhase == .active,
+                    bass: settings.bassPulse
+                        ? BassBeatFeed(listen: { player.setBassListening($0) }, latest: { player.latestBassEvent })
+                        : nil
+                )
+            }
         }
+        .onChange(of: drifts, initial: true) { _, on in
+            let look: String = on ? (settings.bassPulse ? "drifting colours + bass pulse" : "drifting colours") : "still"
+            let lowPower: String = ProcessInfo.processInfo.isLowPowerModeEnabled
+                ? (settings.driftingBackdropOffInLowPower ? " (Low Power Mode on, paused by setting)" : " (Low Power Mode on, kept on)")
+                : ""
+            TrackLog.d("Player", "Player backdrop: \(look)\(lowPower)", about: nil)
+        }
+    }
+
+    /// The moving colours over the backdrop: on by setting, and not under anything that asks the
+    /// app to move or blur less, nor on the Simple and legacy themes.
+    private var drifts: Bool {
+        settings.playerTheme != .simple && ArtworkDriftPolicy.isOn(
+            enabled: settings.driftingBackdrop,
+            reduceAnimation: reduceAnimation,
+            reduceDynamicBlur: settings.reduceDynamicBlur,
+            legacyMesh: settings.playerTheme == .legacy,
+            lowPowerMode: ProcessInfo.processInfo.isLowPowerModeEnabled,
+            offInLowPower: settings.driftingBackdropOffInLowPower
+        )
     }
 
     /// The status bar always sits on light glyphs; this gradient gives them their contrast,

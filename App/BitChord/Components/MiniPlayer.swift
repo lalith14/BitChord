@@ -39,6 +39,7 @@ struct MiniPlayer: View {
     @Environment(AppRouter.self) private var router
     @Environment(AppSettings.self) private var settings
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorScheme) private var colorScheme
 
     private var reducedMotion: Bool { reduceMotion || settings.reduceAnimation }
 
@@ -138,14 +139,14 @@ struct MiniPlayer: View {
                 row
                     .background {
                         if settings.reduceDynamicBlur {
-                            shape.fill(Color(.secondarySystemBackground))
+                            shape.fill(settings.oledBlack(in: colorScheme) ? Color.black : Color(.secondarySystemBackground))
                         }
                     }
             } else {
                 row
                     .background {
                         if settings.reduceDynamicBlur {
-                            shape.fill(Color(.secondarySystemBackground))
+                            shape.fill(settings.oledBlack(in: colorScheme) ? Color.black : Color(.secondarySystemBackground))
                         } else if #available(iOS 26.0, *) {
                             shape.fill(Color.clear)
                                 .glassEffect(.regular.interactive(), in: shape)

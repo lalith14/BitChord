@@ -102,3 +102,47 @@ struct MonochromeCapsuleButtonStyle: ButtonStyle {
             .opacity(isEnabled ? (configuration.isPressed ? 0.78 : 1) : 0.35)
     }
 }
+
+
+// MARK: - Pure black (OLED)
+// Adapted from tcvrf1266-cell's BitChord-iOS fork ("Nero OLED").
+
+extension AppSettings {
+    /// Whether surfaces should be pure black on a screen showing `scheme`: the setting is on and the
+    /// screen is dark. A Light theme, or System on a light device, keeps the usual greys.
+    func oledBlack(in scheme: ColorScheme) -> Bool {
+        pureBlack && themeMode != .light && scheme == .dark
+    }
+}
+
+/// A list or scroll page on pure black under the OLED theme. Without it the modifier changes nothing.
+struct OLEDPageBackground: ViewModifier {
+    @Environment(AppSettings.self) private var settings: AppSettings?
+    @Environment(\.colorScheme) private var scheme
+
+    func body(content: Content) -> some View {
+        if settings?.oledBlack(in: scheme) == true {
+            content
+                .scrollContentBackground(.hidden)
+                .background(Color.black)
+        } else {
+            content
+        }
+    }
+}
+
+/// A grouped list's rows on pure black under the OLED theme (iOS draws them dark grey). The row
+/// separators stay, so the rows still read as a group.
+struct OLEDRowBackground: ViewModifier {
+    @Environment(AppSettings.self) private var settings: AppSettings?
+    @Environment(\.colorScheme) private var scheme
+
+    func body(content: Content) -> some View {
+        content.listRowBackground(settings?.oledBlack(in: scheme) == true ? Color.black : nil)
+    }
+}
+
+extension View {
+    func oledPageBackground() -> some View { modifier(OLEDPageBackground()) }
+    func oledRowBackground() -> some View { modifier(OLEDRowBackground()) }
+}

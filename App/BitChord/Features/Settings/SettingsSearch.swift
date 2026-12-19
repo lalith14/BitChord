@@ -52,10 +52,12 @@ enum SettingsRowID: String, CaseIterable, Hashable {
     case preferMusicOnly, loudnessNormalization, loudnessOffOnSpeaker, crossfade, automix,
          automixPerformance, skipSilence, hapticFeedback, sleepTimerFadeOut, bluetoothAutoPlay, spatialAudio, equalizer
     // Appearance
-    case theme, appFont, reduceAnimation, reduceDynamicBlur, disableBlendEffects, showListenTogetherButton,
+    case driftingBackdrop, bassPulse, backdropLowPower
+    case hideLibraryArtists, hideLibrarySubscriptions, hideLibraryPodcasts
+    case theme, pureBlack, appFont, reduceAnimation, reduceDynamicBlur, disableBlendEffects, showListenTogetherButton,
          fullScreenCoverArt, fullScreenDetailCover, showTotalDuration, playerTheme,
          animatedCoverArt, animatedCoverCellular, spotifyCanvas, lyricsCanvasBlur, disableArtistVideo,
-         artistSignatures, signatureAPIURL, syncedLyrics, hideLyricsPreview, lyricsBlur, lyricsSources, translationLanguage
+         artistSignatures, signatureAPIURL, syncedLyrics, hideLyricsPreview, lyricsBlur, lyricsCharacterSync, lyricsSources, translationLanguage
     // Content Preferences
     case pureYouTube, recommendationsCountry, recommendationsLanguage
     case customizeHome, homeSpeedDial, hideHomeChips, hideRecents, hideHomeVideos, hideTopPicks, hideHomeMoods, squareVideoThumbnails
@@ -231,9 +233,13 @@ enum SettingsCatalog {
 
         var appearance = [
             row(.theme, L10n.theme, "dark mode", "light mode"),
+            row(.pureBlack, SettingsWords.pureBlackTitle, SettingsWords.pureBlackSubtitle, "oled", "black", "amoled", "nero", "dark"),
             row(.appFont, L10n.appFont, L10n.fontDefault, L10n.fontLegacy, "font", "typography", "weight", "text"),
             row(.playerTheme, L10n.playerTheme, L10n.legacyMeshGradient, L10n.playerThemeSimple, L10n.playerThemeDefault, L10n.playerThemeLegacy,
                 "player", "background", "mesh", "gradient", "legacy", "simple", "blur"),
+            row(.driftingBackdrop, SettingsWords.driftTitle, SettingsWords.driftSubtitle, "backdrop", "background", "moving", "drift", "liquid"),
+            row(.bassPulse, SettingsWords.bassPulseTitle, SettingsWords.bassPulseSubtitle, "bass", "beat", "pulse", "swell", sub: true),
+            row(.backdropLowPower, SettingsWords.backdropLowPowerTitle, SettingsWords.backdropLowPowerSubtitle, "low power", "battery", sub: true),
             row(.reduceAnimation, L10n.reduceAnimation, "motion"),
             row(.reduceDynamicBlur, L10n.reduceDynamicBlur, "blur", "performance"),
             row(.disableBlendEffects, L10n.disableBlendEffects, L10n.disableBlendEffectsSubtitle, "blend", "tint", "menu", "player"),
@@ -269,6 +275,8 @@ enum SettingsCatalog {
             appearance += [
                 row(.hideLyricsPreview, L10n.hideLyricsPreview, "lyrics preview", "player", "progress bar", sub: true),
                 row(.lyricsBlur, L10n.blurUnfocusedLyrics, "lyrics", "blur"),
+                row(.lyricsCharacterSync, SettingsWords.letterSyncTitle, SettingsWords.letterSyncSubtitle,
+                    "lyrics", "word", "letter", "karaoke", "apple music"),
                 row(.lyricsSources, L10n.lyricsSources, "lyrics", "lrclib"),
                 row(.translationLanguage, L10n.translationLanguage, "lyrics", "translate"),
             ]
@@ -285,12 +293,12 @@ enum SettingsCatalog {
         let soundRows = playback.filter { [.preferMusicOnly, .loudnessNormalization, .loudnessOffOnSpeaker, .spatialAudio, .equalizer].contains($0.id) }
         let betweenSongs = pick(playback, [.crossfade, .automix, .automixPerformance, .skipSilence])
         let playbackMore = pick(playback, [.sleepTimerFadeOut, .bluetoothAutoPlay, .hapticFeedback])
-        let lookRows = pick(appearance, [.theme, .appFont, .fullScreenDetailCover])
+        let lookRows = pick(appearance, [.theme, .pureBlack, .appFont, .fullScreenDetailCover])
         let motionRows = pick(appearance, [.reduceAnimation, .reduceDynamicBlur, .disableBlendEffects])
-        let playerRows = pick(appearance, [.playerTheme, .fullScreenCoverArt, .showTotalDuration, .showListenTogetherButton])
+        let playerRows = pick(appearance, [.playerTheme, .driftingBackdrop, .bassPulse, .backdropLowPower, .fullScreenCoverArt, .showTotalDuration, .showListenTogetherButton])
         let coverRows = pick(appearance, [.animatedCoverArt, .animatedCoverCellular, .spotifyCanvas, .lyricsCanvasBlur,
                                           .disableArtistVideo, .artistSignatures, .signatureAPIURL])
-        let lyricsRows = pick(appearance, [.syncedLyrics, .hideLyricsPreview, .lyricsBlur, .lyricsSources, .translationLanguage])
+        let lyricsRows = pick(appearance, [.syncedLyrics, .hideLyricsPreview, .lyricsBlur, .lyricsCharacterSync, .lyricsSources, .translationLanguage])
 
         return [
             // Sound quality
@@ -344,6 +352,12 @@ enum SettingsCatalog {
                 row(.hideHomeVideos, L10n.hideHomeVideos, L10n.hideHomeVideosSubtitle, "video", "feed", "home"),
                 row(.squareVideoThumbnails, L10n.squareVideoThumbnails, L10n.squareVideoThumbnailsSubtitle,
                     "video", "thumbnail", "cover", "artwork", "player"),
+            ]),
+            group("libraryShowHide", .home, "Library", [
+                row(.hideLibraryArtists, SettingsWords.hideLibraryArtists, SettingsWords.hideLibrarySubtitle, "library", "artists", "hide"),
+                row(.hideLibrarySubscriptions, SettingsWords.hideLibrarySubscriptions, SettingsWords.hideLibrarySubtitle,
+                    "library", "subscriptions", "channels", "hide"),
+                row(.hideLibraryPodcasts, SettingsWords.hideLibraryPodcasts, SettingsWords.hideLibrarySubtitle, "library", "podcasts", "hide"),
             ]),
 
             // Now Playing and lyrics

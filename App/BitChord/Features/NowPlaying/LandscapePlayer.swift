@@ -28,6 +28,8 @@ struct LandscapePlayer: View {
     /// drag and `onEnded` never runs.
     @GestureState private var dragging = false
     @GestureState private var swiping = false
+    /// The artwork fills the left column edge to edge ("Big cover in player").
+    private var fullBleed: Bool { settings.fullBleedArtwork }
     @State private var sleeveDragAxis: Axis?
 
     /// The widest the two columns get between them; lyrics are read down, not across.
@@ -51,16 +53,26 @@ struct LandscapePlayer: View {
             }
             HStack(spacing: 0) {
                 VStack(spacing: 0) {
+                    // With "Big cover in player" on, the artwork runs to both edges of the column
+                    // and blends into the row under it, as the banner does above the portrait deck
+                    // (Lxxnnc's BitChord-iOS fork). Only the row under it keeps the gutter.
                     GeometryReader { geo in
                         let side = min(geo.size.width, geo.size.height)
-                        sleeve(side: side)
+                        sleeve(side: side, size: fullBleed ? geo.size : nil)
                             .frame(width: geo.size.width, height: geo.size.height)
                     }
-                    Spacer().frame(height: compact ? 10 : 22)
-                    PlayerActions(song: song, model: model)
+                    .padding(.horizontal, fullBleed ? 0 : gutter)
+                    VStack(spacing: 0) {
+                        Spacer().frame(height: compact ? 10 : 22)
+                        PlayerActions(song: song, model: model)
+                    }
+                    .padding(.horizontal, gutter)
                 }
-                .padding(.horizontal, gutter)
                 .frame(maxWidth: .infinity)
+                .onChange(of: fullBleed, initial: true) { _, on in
+                    let how: String = on ? "fills the left column edge to edge" : "as a framed square"
+                    TrackLog.d("Player", "Landscape player: cover \(how)", about: nil)
+                }
 
                 ZStack {
                     switch model.panes.pane {
@@ -140,10 +152,10 @@ struct LandscapePlayer: View {
     /// drawn by ``artworkOverlay``: the still cover with the clip over it, which keeps playing
     /// whichever pane is up. With a panel up, tapping it is the way back. Sideways drags skip,
     /// vertical drags dismiss: here only, because the right column is full of horizontal sliders.
-    private func sleeve(side: CGFloat) -> some View {
+    private func sleeve(side: CGFloat, size: CGSize? = nil) -> some View {
         let panelOpen = model.panes.panelOpen
         return Color.clear
-            .frame(width: side, height: side / settings.thumbnailAspect(isVideo: song.isVideo))
+            .frame(width: size?.width ?? side, height: size?.height ?? side / settings.thumbnailAspect(isVideo: song.isVideo))
             .artworkSlot(.landscape)
             .contentShape(Rectangle())
             .onTapGesture {
@@ -215,14 +227,27 @@ struct LandscapePlayer: View {
                     ? (model.canvas.canvas?.squareCoverArtwork ?? model.canvas.canvas)
                     : model.canvas.canvas
                 ZStack {
-                    PlayerSleeve(
-                        image: image,
-                        canvas: sleeveCanvas,
-                        isPlaying: player.isPlaying,
-                        pausedForTransition: router.nowPlaying.isMoving || model.sheet != nil,
-                        onCanvasRendered: { model.canvas.rendered = $0 }
-                    )
-                    .docked(open: rect, shape: ArtworkShape(corner: 10, castsShadow: image != nil), pose: pose)
+                    Group {
+                        if fullBleed {
+                            PlayerHeroBanner(
+                                image: image,
+                                canvas: sleeveCanvas,
+                                isPlaying: player.isPlaying,
+                                pausedForTransition: router.nowPlaying.isMoving || model.sheet != nil,
+                                onCanvasRendered: { model.canvas.rendered = $0 }
+                            )
+                            .docked(open: rect, shape: ArtworkShape(corner: 0, castsShadow: false, dissolves: true), pose: pose)
+                        } else {
+                            PlayerSleeve(
+                                image: image,
+                                canvas: sleeveCanvas,
+                                isPlaying: player.isPlaying,
+                                pausedForTransition: router.nowPlaying.isMoving || model.sheet != nil,
+                                onCanvasRendered: { model.canvas.rendered = $0 }
+                            )
+                            .docked(open: rect, shape: ArtworkShape(corner: 10, castsShadow: image != nil), pose: pose)
+                        }
+                    }
                     .animation(.timingCurve(0.215, 0.61, 0.355, 1, duration: 0.5), value: player.playWhenReady)
                     .animation(.timingCurve(0.215, 0.61, 0.355, 1, duration: 0.5), value: model.scrub.scrubbing)
                     .allowsHitTesting(false)

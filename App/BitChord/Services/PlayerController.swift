@@ -112,6 +112,17 @@ final class PlayerController {
     @ObservationIgnored let likeState: LikeState
     @ObservationIgnored var localPlaylistStore: () -> LocalPlaylistStore? = { nil }
     @ObservationIgnored let processors: [AudioDSPProcessor]
+
+    /// The newest bass beat either deck has heard, as ``BassOnsetDetector/Event/packed`` (its time
+    /// in the high bits, so the larger is the newer); 0 for none. Only while ``setBassListening(_:)``
+    /// is on, and only for audio that passes through the DSP tap. (ACOPS1206's fork.)
+    var latestBassEvent: UInt64 { processors.map(\.latestBassEvent).max() ?? 0 }
+
+    /// Turns the beat detector on while something is drawing it, off otherwise.
+    func setBassListening(_ listening: Bool) {
+        for processor in processors { processor.setBassListening(listening) }
+        TrackLog.d("Player", "Bass pulse: beat detector " + (listening ? "listening" : "off"), about: nil)
+    }
     /// Sends a rating to YouTube Music; nil keeps likes on the device (signed out, tests).
     /// Sends a like, dislike or neither to YouTube. Takes the song, so an add-on song (no
     /// YouTube id of its own) can be rated under its YouTube match.

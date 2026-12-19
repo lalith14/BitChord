@@ -16,12 +16,14 @@ struct LyricTypeface: Hashable {
     var lineHeight: CGFloat
     var weight: UIFont.Weight
 
-    /// The lead line of a synced page (Android: 34 sp ExtraBold on 41 sp).
-    static let synced = LyricTypeface(size: 34, lineHeight: 41, weight: .heavy)
+    /// The lead line of a synced page (Android: 34 sp ExtraBold on 41 sp; iOS sets it in bold, as
+    /// Apple Music does, so the sung line stands out by brightness and not weight. Size and leading
+    /// measured off a recording of it: a capital 34 pt tall in the face, 42 pt line to line).
+    static let synced = LyricTypeface(size: 34, lineHeight: 42, weight: .bold)
     /// Lyrics with no timing at all (Android: 30 sp ExtraBold on 38 sp).
     static let plain = LyricTypeface(size: 30, lineHeight: 38, weight: .heavy)
     /// The answering vocal hung under the lead (BACKING_FONT_SIZE / BACKING_LINE_HEIGHT).
-    static let backing = LyricTypeface(size: 23, lineHeight: 29, weight: .heavy)
+    static let backing = LyricTypeface(size: 24, lineHeight: 30, weight: .heavy)
     /// A translation or romanization under the lead (SUB_LYRIC_FONT_SIZE, Bold).
     static let sub = LyricTypeface(size: 20, lineHeight: 25, weight: .bold)
     /// A translation or romanization under the answering vocal.

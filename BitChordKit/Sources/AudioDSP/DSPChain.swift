@@ -36,6 +36,9 @@ public final class DSPChain: FloatAudioProcessor, @unchecked Sendable {
     public let transition: TransitionFilterProcessor
     public let silenceDetector: SilenceDetector
     public let loudness: LoudnessNormalizer
+    /// Listens for the bass beat after every other stage, changing nothing. Off until switched on.
+    /// (ACOPS1206's fork, for the player's bass pulse.)
+    public let bass: BassOnsetDetector
 
     struct Format {
         var sampleRate: Double = 0
@@ -69,7 +72,9 @@ public final class DSPChain: FloatAudioProcessor, @unchecked Sendable {
                 equalizer: EqualizerProcessor = EqualizerProcessor(),
                 transition: TransitionFilterProcessor = TransitionFilterProcessor(),
                 silenceDetector: SilenceDetector = SilenceDetector(),
-                loudness: LoudnessNormalizer = LoudnessNormalizer()) {
+                loudness: LoudnessNormalizer = LoudnessNormalizer(),
+                bass: BassOnsetDetector = BassOnsetDetector()) {
+        self.bass = bass
         self.spatial = spatial
         self.equalizer = equalizer
         self.transition = transition
@@ -119,6 +124,7 @@ public final class DSPChain: FloatAudioProcessor, @unchecked Sendable {
         transition.configure(sampleRate: sampleRate, channelCount: channelCount)
         silenceDetector.configure(sampleRate: sampleRate, channelCount: channelCount)
         loudness.configure(sampleRate: sampleRate, channelCount: channelCount)
+        bass.configure(sampleRate: sampleRate, channelCount: channelCount)
         if channelCount != 2 {
             Self.log.info("DSP configured for \(channelCount) channel(s) at \(sampleRate) Hz; spatial widening needs stereo and stays off")
         }
@@ -147,6 +153,7 @@ public final class DSPChain: FloatAudioProcessor, @unchecked Sendable {
                 spatial.flush()
                 equalizer.flush()
                 transition.flush()
+                bass.flush()
                 format.pointee.limiter.reset()
             }
             format.pointee.nextSourceFrame = position + Int64(channels.frameCount)
@@ -158,6 +165,7 @@ public final class DSPChain: FloatAudioProcessor, @unchecked Sendable {
         transition.process(channels)
         silenceDetector.process(channels, sourceFramePosition: sourceFramePosition)
         loudness.process(channels)
+        bass.process(channels)
         // The widener and the equaliser leave their overs in place; this catches whatever survives.
         // Idle otherwise, so the chain stays bit-exact with both off. (Rapiel's fork, Android A13.)
         if spatial.isEnabled || equalizer.isEnabled {
@@ -201,6 +209,7 @@ public final class DSPChain: FloatAudioProcessor, @unchecked Sendable {
         transition.flush()
         silenceDetector.flush()
         loudness.flush()
+        bass.flush()
         format.pointee.limiter.reset()
     }
 
@@ -212,6 +221,7 @@ public final class DSPChain: FloatAudioProcessor, @unchecked Sendable {
         transition.reset()
         silenceDetector.reset()
         loudness.reset()
+        bass.reset()
     }
 }
 

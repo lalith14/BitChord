@@ -188,6 +188,15 @@ final class AudioDSPProcessor: PlaybackAudioProcessor, @unchecked Sendable {
         if timing.isEndOfStream { chain.finish() }
     }
 
+    /// Whether the chain listens for the bass beat (nothing is heard while it is off). Any thread.
+    /// (ACOPS1206's fork.)
+    func setBassListening(_ listening: Bool) {
+        chain.bass.isEnabled = listening
+    }
+
+    /// The last bass beat this deck heard, as ``BassOnsetDetector/Event/packed``; 0 for none.
+    var latestBassEvent: UInt64 { chain.bass.latestEvent }
+
     func setTransitionFilter(_ cutoffs: TransitionFilterCutoffs) {
         if cutoffs.isOpen {
             chain.transition.open()

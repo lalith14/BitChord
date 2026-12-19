@@ -473,6 +473,7 @@ struct SettingsGroup<Content: View>: View {
             // Android's row padding: 16 either side, 12 above and below a 28 pt line (52 pt rows).
             content()
                 .listRowInsets(EdgeInsets(top: 12, leading: 16, bottom: 12, trailing: 16))
+                .oledRowBackground()
         } header: {
             Group {
                 if let header {
@@ -506,6 +507,7 @@ extension View {
         listStyle(.insetGrouped)
             .listSectionSpacing(0)
             .environment(\.defaultMinListRowHeight, 0)
+            .oledPageBackground()
     }
 }
 

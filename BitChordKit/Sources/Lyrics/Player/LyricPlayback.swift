@@ -93,19 +93,27 @@ public enum LyricFocus {
         lines.lastIndex { $0.timeMs <= positionMs }
     }
 
-    /// How long before a line lands the panel starts moving to it — and how long the move
-    /// takes. It is the run-up: the silence between the end of the current line and the next
-    /// one's stamp, bounded to 350–500 ms because that silence is a held breath in one song
-    /// and half a verse in another.
+    /// How long before a line lands the panel starts moving to it. It is the run-up: the
+    /// silence between the end of the current line and the next one's stamp, so the page sets
+    /// off as the last word is done (measured off Apple Music, where it does exactly that: the
+    /// lead there ran from 0.46 s to 1.15 s), bounded to 350–1500 ms because that silence is a
+    /// held breath in one song and half a verse in another.
+    ///
+    /// A line that says nothing about where it ends (plain LRC) has no silence to measure — the
+    /// distance to the next stamp is the whole slot, sung or not — so it keeps the short run-up it
+    /// always had rather than leaving a line the singer is still on.
     public static func scrollLeadMs(_ lines: [LyricLine], positionMs: Int) -> Int {
         // Before the first line's own timestamp there is no current line to measure from.
         guard let current = currentIndex(lines, positionMs: positionMs), let next = lines.kGet(current + 1) else {
             return scrollLeadRange.lowerBound
         }
-        return kClamp(next.timeMs - lines[current].endMs, scrollLeadRange.lowerBound, scrollLeadRange.upperBound)
+        let upper = lines[current].hasKnownEnd ? scrollLeadRange.upperBound : unmeasuredLeadMs
+        return kClamp(next.timeMs - lines[current].endMs, scrollLeadRange.lowerBound, upper)
     }
 
-    public static let scrollLeadRange = 350...500
+    public static let scrollLeadRange = 350...1_500
+    /// The longest run-up for a line whose end is not known.
+    public static let unmeasuredLeadMs = 500
 }
 
 // MARK: - Offset (Android: ui/player/LyricsOffsetSheet.kt, PlayerLyrics.adjustedLyrics*)
