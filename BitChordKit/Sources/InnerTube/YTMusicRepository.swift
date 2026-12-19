@@ -32,15 +32,19 @@ extension SongVersionMatching {
 public final class YTMusicRepository: Sendable {
     public let client: InnerTubeClient
     private let likeState: LikeState?
+    private let searchLanguage: @Sendable () -> String?
     private let caches = RepositoryCaches()
     static let log = "InnerTube"
 
     /// - Parameters:
     ///   - client: the Innertube session to call through.
     ///   - likeState: where liked ids are seeded; nil means ``LikeState/shared``.
-    public init(client: InnerTubeClient = .shared, likeState: LikeState? = nil) {
+    ///   - searchLanguage: the current app language tag, including its script when available.
+    public init(client: InnerTubeClient = .shared, likeState: LikeState? = nil,
+                searchLanguage: @escaping @Sendable () -> String? = { nil }) {
         self.client = client
         self.likeState = likeState
+        self.searchLanguage = searchLanguage
     }
 
     // MARK: - Home
@@ -324,7 +328,7 @@ public final class YTMusicRepository: Sendable {
     public func searchPage(query: String, filter: SearchFilter) async throws -> InnerTubeParser.SearchPage {
         try await call("search:\(filter.rawValue)") {
             Self.deduplicated(InnerTubeParser.parseSearchPage(
-                try await self.client.search(query, params: filter.params),
+                try await self.client.search(query, params: filter.params, language: self.searchLanguage()),
                 includeVideos: filter == .videos
             ))
         }
@@ -334,7 +338,7 @@ public final class YTMusicRepository: Sendable {
     public func searchContinuation(token: String, filter: SearchFilter) async throws -> InnerTubeParser.SearchPage {
         try await call("search:continuation") {
             Self.deduplicated(InnerTubeParser.parseSearchPage(
-                try await self.client.searchContinuation(token),
+                try await self.client.searchContinuation(token, language: self.searchLanguage()),
                 includeVideos: filter == .videos
             ))
         }
@@ -350,17 +354,23 @@ public final class YTMusicRepository: Sendable {
     /// is a query, and which tab it runs against is the user's to pick afterwards.
     public func searchSuggestions(input: String) async throws -> [String] {
         try await call("suggest") {
-            InnerTubeParser.parseSearchSuggestions(try await self.client.searchSuggestions(input))
+            InnerTubeParser.parseSearchSuggestions(try await self.client.searchSuggestions(input, language: self.searchLanguage()))
         }
     }
 
-    /// Live media results for the typeahead phase, so the dropdown can show playable cards beside
-    /// the text completions. Deliberately unauthenticated (see
-    /// ``InnerTubeClient/searchTypeahead(_:)``); confirmed searches go through
-    /// ``searchPage(query:filter:)`` and are recorded properly.
+    /// Read both suggestion sections in a single request. This endpoint can rank cards
+    /// for the current account without recording each partial query as a submitted search.
+    public func searchCompletions(input: String) async throws -> (queries: [String], rows: [SearchResult]) {
+        try await call("suggest") {
+            let response = try await self.client.searchSuggestions(input, language: self.searchLanguage())
+            return (InnerTubeParser.parseSearchSuggestions(response), InnerTubeParser.parseSearchPage(response).rows)
+        }
+    }
+
+    /// Anonymous fallback for prefixes without media cards in the suggestions response.
     public func searchTypeahead(input: String) async throws -> InnerTubeParser.SearchPage {
         try await call("typeahead") {
-            Self.deduplicated(InnerTubeParser.parseSearchPage(try await self.client.searchTypeahead(input), includeVideos: false))
+            Self.deduplicated(InnerTubeParser.parseSearchPage(try await self.client.searchTypeahead(input, language: self.searchLanguage())))
         }
     }
 

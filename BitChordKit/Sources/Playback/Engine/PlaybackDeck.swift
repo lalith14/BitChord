@@ -180,8 +180,7 @@ final class PlaybackDeck: TransitionDeck {
     /// The listener's intent on this deck, which is what the play/pause glyph shows. AVPlayer's own
     /// rate drops to 0 at the end of an item and while waiting, so it can't answer this.
     private(set) var wantsToPlay = false
-    /// Whether an item that ends moves straight on to the queued one. Off while "sleep after this
-    /// track" is armed, so the next track is never heard.
+    /// Off for sleep after this track and while a standard crossfade owns the next start.
     var advancesAutomatically = true { didSet { updateActionAtItemEnd() } }
     private var pendingSeek: TimeInterval?
     /// Preroll state for a deck armed to start a crossfade: requested, running, done.
@@ -797,7 +796,8 @@ final class PlaybackDeck: TransitionDeck {
     var transitionFilter: TransitionFilterCutoffs { filter }
 
     private func updateActionAtItemEnd() {
-        player.actionAtItemEnd = advancesAutomatically && queued != nil ? .advance : .pause
+        let action: AVPlayer.ActionAtItemEnd = advancesAutomatically && queued != nil ? .advance : .pause
+        if player.actionAtItemEnd != action { player.actionAtItemEnd = action }
     }
 
     // MARK: - Observation

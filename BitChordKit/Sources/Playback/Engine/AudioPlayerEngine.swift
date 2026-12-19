@@ -131,6 +131,7 @@ public final class AudioPlayerEngine {
         get { storedCrossfade }
         set {
             storedCrossfade = min(max(newValue, Self.crossfadeRange.lowerBound), Self.crossfadeRange.upperBound)
+            updateAdvancePolicy()
             syncBackgroundLoops()
         }
     }
@@ -141,6 +142,7 @@ public final class AudioPlayerEngine {
         didSet {
             guard automixEnabled != oldValue else { return }
             if !automixEnabled { transitionWindow = nil }
+            updateAdvancePolicy()
             syncBackgroundLoops()
         }
     }
@@ -160,7 +162,10 @@ public final class AudioPlayerEngine {
     /// was set to, while ``replaceCurrent(with:)`` holds the standby deck.
     public var transitionsSuspended: Bool {
         get { storedTransitionsSuspended || swapTask != nil }
-        set { storedTransitionsSuspended = newValue }
+        set {
+            storedTransitionsSuspended = newValue
+            updateAdvancePolicy()
+        }
     }
 
     /// Replaces the artist line on the lock screen, e.g. with the current synced lyric ("♪ …"), as
@@ -707,12 +712,15 @@ public final class AudioPlayerEngine {
         publishNowPlaying()
     }
 
-    /// "Sleep after this track" must stop the queue player moving on by itself, so the next track
-    /// is never heard.
+    /// The session deck may advance on its own unless the sleep timer or crossfade owns the boundary.
     func updateAdvancePolicy() {
-        let advances = sleepTimer?.afterTrack != true
-        active.advancesAutomatically = advances
-        standby.advancesAutomatically = advances
+        // Changing AVQueuePlayer from advance to pause at handoff can interrupt the
+        // still-audible tail. Set pause before queuing the fallback copy instead.
+        // Automix can decline a transition, so it keeps its gapless queue policy.
+        // A temporary quality swap leaves the policy for the next song intact.
+        let standardFade = crossfadeDuration > 0 && !automixEnabled && !storedTransitionsSuspended
+            && upcomingItem != nil && upcomingItem?.id != currentItem?.id
+        active.advancesAutomatically = sleepTimer?.afterTrack != true && !standardFade
     }
 
     func setPlayWhenReady(_ value: Bool) {

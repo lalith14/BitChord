@@ -149,30 +149,33 @@ extension InnerTubeClient {
         return Data([10, UInt8(truncatingIfNeeded: id.count)] + id).base64EncodedString()
     }
 
-    public func search(_ query: String, params: String? = nil) async throws -> InnerTubeJSON {
+    public func search(_ query: String, params: String? = nil, language: String? = nil) async throws -> InnerTubeJSON {
         var body = InnerTubeJSONObject(["query": .string(query)])
         if let params { body["params"] = .string(params) }
-        return try await postMusic("search", body: body)
+        return try await postMusic("search", body: body, search: .init(language ?? currentLanguage))
     }
 
     /// The next page of a filtered search result.
-    public func searchContinuation(_ token: String) async throws -> InnerTubeJSON {
-        try await postMusic("search", query: continuationQuery(token), body: InnerTubeJSONObject(["continuation": .string(token)]))
+    public func searchContinuation(_ token: String, language: String? = nil) async throws -> InnerTubeJSON {
+        try await postMusic("search", query: continuationQuery(token),
+                            body: InnerTubeJSONObject(["continuation": .string(token)]), search: .init(language ?? currentLanguage))
     }
 
     /// The typeahead list YouTube Music's own search box shows for a half-typed query — query
     /// strings, not results. A different endpoint from ``search(_:params:)`` and far cheaper: a few
     /// hundred bytes of text, which is what makes it affordable per keystroke.
-    public func searchSuggestions(_ input: String) async throws -> InnerTubeJSON {
-        try await postMusic("music/get_search_suggestions", body: InnerTubeJSONObject(["input": .string(input)]))
+    public func searchSuggestions(_ input: String, language: String? = nil) async throws -> InnerTubeJSON {
+        try await postMusic("music/get_search_suggestions", body: InnerTubeJSONObject(["input": .string(input)]),
+                            search: .init(language ?? currentLanguage))
     }
 
     /// Live media results for the typeahead phase — same shape as ``search(_:params:)`` but
     /// deliberately unauthenticated, so YouTube Music does not log each debounced keystroke ("P",
     /// "Pe", "Perf…") to the account's server-side search history. Confirmed searches still go
     /// through the authenticated path.
-    public func searchTypeahead(_ query: String) async throws -> InnerTubeJSON {
-        try await postMusicAnonymous("search", body: InnerTubeJSONObject(["query": .string(query)]))
+    public func searchTypeahead(_ query: String, language: String? = nil) async throws -> InnerTubeJSON {
+        try await postMusicAnonymous("search", body: InnerTubeJSONObject(["query": .string(query)]),
+                                     search: .init(language ?? currentLanguage))
     }
 
     private func continuationQuery(_ token: String) -> [URLQueryItem] {
@@ -500,9 +503,18 @@ extension InnerTubeClient {
     /// Removes entries from a playlist. Keyed by set-video-id as well as video id: the same track
     /// added twice is two entries, and only the pair says which of them to drop.
     public func removeFromPlaylist(playlistId: String, entries: [PlaylistEntryRef]) async throws {
-        _ = try await editPlaylist(playlistId, actions: entries.map {
-            ["action": "ACTION_REMOVE_VIDEO", "setVideoId": .string($0.setVideoId), "removedVideoId": .string($0.videoId)]
-        })
+        do {
+            let response = try await editPlaylist(playlistId, actions: entries.map {
+                ["action": "ACTION_REMOVE_VIDEO", "setVideoId": .string($0.setVideoId), "removedVideoId": .string($0.videoId)]
+            })
+            try Self.throwIfRefused(response, what: "song removal")
+            guard response.s("status") == "STATUS_SUCCEEDED" else {
+                throw InnerTubeError.invalidResponse("Missing playlist removal confirmation")
+            }
+        } catch {
+            if !(error is CancellationError) { DebugLog.w("InnerTube", "Playlist song removal was not confirmed") }
+            throw error
+        }
     }
 
     public func renamePlaylist(playlistId: String, title: String) async throws {

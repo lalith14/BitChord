@@ -1,5 +1,6 @@
 import AudioCache
 import AVFoundation
+import BitChordCore
 import Foundation
 
 /// An error that means "never", not "not just now": the resolver has established that no client,
@@ -21,6 +22,8 @@ public struct PlaybackError: Error, Hashable, Sendable, CustomStringConvertible 
     public var message: String
     /// Set when the error carried a ``PermanentPlaybackError`` verdict.
     public var isPermanent: Bool
+    /// The stream resolver already tried all eligible providers for this attempt.
+    public var sourcesExhausted = false
     /// How many times this item has failed since it became current.
     public var attempt: Int
     /// Whether the engine is about to retry this item automatically.
@@ -135,10 +138,10 @@ struct RecoveryLedger {
     /// Books a failure a local-file restream or similar source switch should not charge for.
     mutating func forgetAttempts(for id: String) { attempts[id] = nil }
 
-    mutating func recordFailure(itemID id: String, verdict: String?) -> RecoveryDecision {
+    mutating func recordFailure(itemID id: String, verdict: String?, sourcesExhausted: Bool = false) -> RecoveryDecision {
         let attempt = (attempts[id] ?? 0) + 1
         attempts[id] = attempt
-        let givingUp = verdict != nil || attempt > Self.maxRecoveries
+        let givingUp = verdict != nil || sourcesExhausted || attempt > Self.maxRecoveries
         guard givingUp else { return .retry(attempt: attempt) }
         return .giveUp(skipReason: skipReason(verdict: verdict, neverStarted: audibleItemID != id, attempt: attempt), attempt: attempt)
     }
@@ -155,6 +158,10 @@ struct RecoveryLedger {
     static func permanentVerdict(in error: Error?) -> String? {
         for case let permanent as PermanentPlaybackError in chain(of: error) { return permanent.verdict }
         return nil
+    }
+
+    static func exhaustedSources(in error: Error) -> AudioSourcesExhausted? {
+        chain(of: error).compactMap { $0 as? AudioSourcesExhausted }.first
     }
 
     /// Whether anything in `error`'s underlying-error chain was the network's fault rather than the

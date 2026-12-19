@@ -162,6 +162,36 @@ final class AppModel {
         return (lyrics, nil)
     }
 
+    /// Reuse the player's lossless container conversion, reading the completed local transfer in chunks.
+    private nonisolated static func remuxDownloadedOpus(from input: URL, to output: URL) async throws -> Bool {
+        let source = WebMToFMP4AudioSource(upstream: FileAudioSource(url: input, mimeType: "audio/webm"))
+        do {
+            let info = try await source.contentInfo()
+            guard info.mimeType == "audio/mp4", info.contentLength > 0 else { return false }
+            let handle = try FileHandle(forWritingTo: output)
+            defer { try? handle.close() }
+            var offset: Int64 = 0
+            while offset < info.contentLength {
+                try Task.checkCancellation()
+                let end = min(offset + 512 * 1024, info.contentLength)
+                let bytes = try await source.read(offset..<end)
+                guard bytes.count == end - offset else { return false }
+                try handle.write(contentsOf: bytes)
+                offset = end
+            }
+            try handle.synchronize()
+            return true
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch let error as AudioCacheError {
+            DebugLog.w("Downloads", "Could not repackage Opus audio", error: error)
+            return false
+        } catch {
+            DebugLog.w("Downloads", "Could not read or write the local audio file", error: error)
+            throw error
+        }
+    }
+
     /// Downloads: a background URLSession plus the library in Application Support. Created on
     /// first use, and at the latest shortly after launch (``start()``), before iOS can ask about
     /// finished background transfers.
@@ -177,6 +207,9 @@ final class AppModel {
             lyricsProvider: downloadLyrics,
             refusalHandler: { url, status in await resolver.onPlaybackRefused(url: url, statusCode: status) }
         )
+        manager.remuxOpus = { input, output in
+            try await Self.remuxDownloadedOpus(from: input, to: output)
+        }
         manager.cachedAudio = { [offlineBackup] song in
             try await offlineBackup.downloadSource(for: song)
         }
@@ -361,7 +394,9 @@ final class AppModel {
         palettes = .shared
         router = AppRouter()
 
-        let repository = YTMusicRepository(client: innerTube, likeState: likeState)
+        let repository = YTMusicRepository(client: innerTube, likeState: likeState, searchLanguage: {
+            LanguageBundle.override ?? Locale.preferredLanguages.first
+        })
         self.repository = repository
         accounts = YouTubeAccountManager(
             client: innerTube,

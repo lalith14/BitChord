@@ -165,7 +165,7 @@ public enum DirectSourceStream: String, Codable, Hashable, Sendable, CaseIterabl
     case always = "ALWAYS"
 }
 
-/// Preferred container and codec when streaming YouTube audio. Downloads stay `.m4a` AAC.
+/// Preferred YouTube audio codec for playback and new downloads.
 public enum YouTubeAudioCodec: String, Codable, Hashable, Sendable, CaseIterable {
     /// Prefer WebM Opus (`WebMToFMP4AudioSource`) while keeping higher-bitrate Premium AAC
     /// (such as `itag 141`) when no high-bitrate Opus format is offered.

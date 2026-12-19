@@ -36,7 +36,7 @@ Open-source YouTube Music client · Hi-Res Lossless add-ons · Home &amp; Lock S
 
 <div align="center">
 
-<a href="https://github.com/K007-K/BitChord/releases/latest"><img src="https://img.shields.io/badge/Download_IPA-v1.5.0-2F81F7?style=for-the-badge&logo=apple&logoColor=white" alt="Download IPA" height="52"></a>
+<a href="https://github.com/K007-K/BitChord/releases/latest"><img src="https://img.shields.io/badge/Download_IPA-v1.6.0-2F81F7?style=for-the-badge&logo=apple&logoColor=white" alt="Download IPA" height="52"></a>
 
 <sub><b>iPhone &amp; iPad:</b> sideload IPA for iOS 17 or later &nbsp;·&nbsp; Install via AltStore / SideStore (live widgets), FlareStore or eSign &nbsp;·&nbsp; In-app updater included</sub>
 
@@ -56,8 +56,9 @@ The IPA is attached to the [latest release](https://github.com/K007-K/BitChord/r
   <li><b>Search, browse and play</b> anything available on YouTube Music across home, explore, charts, radio mixes, and playlists.</li>
   <li><b>Hi-Res lossless &amp; Dolby Atmos</b> — FLAC/ALAC and immersive mixes from configured add-on sources, with YouTube Music as fallback.</li>
   <li><b>Gapless playback with true crossfade</b>, adjustable <code>0–12s</code>.</li>
-  <li><b>Automix</b> — DJ-style transitions with beat-matching and tempo alignment (Core ML Neural Engine acceleration + DSP fallback).</li>
-  <li><b>Offline downloads</b> — save tracks with embedded metadata and lyrics, plus <b>Keep Liked Songs Downloaded</b> and <b>Auto-Sync Playlists</b>.</li>
+  <li><b>Automix</b> — DJ-style transitions with built-in tempo analysis and audio processing.</li>
+  <li><b>Playlist suggestions</b> — discover songs to add to playlists you own or import.</li>
+  <li><b>Offline downloads</b> — choose Auto, Opus or AAC for new YouTube downloads. Save tracks with embedded metadata and lyrics, and keep liked songs and playlists synced automatically.</li>
   <li><b>Local &amp; network library</b> — import files from the Files app or stream directly from <b>SMB</b> and <b>WebDAV</b> shares.</li>
   <li><b>Background &amp; Apple playback</b> — Lock Screen, Control Center, Dynamic Island, and <b>CarPlay</b> integration.</li>
   <li><b>Apple-like lyrics animation</b> — credit to <a href="https://github.com/binimum/am-lyrics">binimum</a>.</li>
@@ -177,11 +178,11 @@ The app does not ship with a hosted Listen Together service. Enter a compatible 
 </details>
 
 <details>
-<summary><b>Optional Automix models</b></summary>
+<summary><b>Bundled Automix models</b></summary>
 
 <br>
 
-Automix works without downloaded models using its built-in tempo and DSP fallbacks. When a Core ML beat model is present the Neural Engine accelerates the analysis pass. No model is bundled with the app.
+The app bundles Beat This! and Open-Unmix ONNX files. The local runtime stub disables ONNX inference, so Automix uses its built-in tempo and audio processing fallbacks.
 
 </details>
 
@@ -191,7 +192,7 @@ Bug reports, ideas and pull requests are welcome in [Issues](https://github.com/
 
 <div align="center">
 
-**Developed & maintained by**
+**iOS developer and maintainer · Karthik (K007-K)**
 
 <a href="https://github.com/K007-K"><img src="https://github.com/K007-K.png" width="64" height="64" style="border-radius:50%" alt="K007-K"></a>
 
@@ -208,14 +209,19 @@ BitChord is an independent, unofficial third-party music player and client. It i
 
 ## Credits and Licenses
 
-Core iOS features, integrations, widgets, and releases Copyright © 2026 [K007-K](https://github.com/K007-K), licensed under GPLv3, extending an initial base iOS port by [maanya145](https://github.com/maanya145/BitChord-iOS) derived from [BitChord](https://github.com/kushagrasinghx/BitChord) (Copyright © Kushagra Singh and BitChord contributors, GPLv3).
+- **iOS developer and maintainer** — [Karthik (K007-K)](https://github.com/K007-K). Copyright © 2026 Karthik (K007-K) for his original iOS contributions, including widgets, integrations and release tooling.
+- **Original Android project** — [Kushagra Singh and BitChord contributors](https://github.com/kushagrasinghx/BitChord) (GPLv3).
+- **Initial iOS port** — [Maanya Patel (maanya145)](https://github.com/maanya145/BitChord-iOS) (GPLv3).
+- **Animated artwork and storefront fixes** — Pradeep Naru (pradeep-git-dev).
 
 YouTube stream extraction uses [InnerTubeX](https://github.com/MetrolistGroup/innertubex). Some analyzer code was ported from [Orchard](https://github.com/SFG5453/Orchard) by SFG545 through BitChord's Android implementation; those files retain their AGPLv3 terms. The upstream README credits [binimum/am-lyrics](https://github.com/binimum/am-lyrics) for the Apple-like lyrics animation; that credit is preserved here.
 
-Third-party libraries: [AMSMB2](https://github.com/amosavian/AMSMB2) (LGPL-2.1) for SMB shares · [ONNX Runtime](https://github.com/microsoft/onnxruntime-swift-package-manager) (MIT) for Automix models · Beat This! (CPJKU) and Open-Unmix (Inria/SigSep) ML models. See [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) for the full list.
+[AMSMB2](https://github.com/amosavian/AMSMB2) and libsmb2 provide SMB access under LGPL v2.1. Automix bundles the Beat This! (CPJKU) and Open-Unmix (Inria/SigSep) models. The current build uses a local stub in place of Microsoft's ONNX Runtime.
 
 ## License
 
 The project is licensed under the **GNU General Public License v3.0 (GPLv3)**; see [`LICENSE`](LICENSE). Some files and bundled dependencies carry additional or separate terms. Read [`THIRD-PARTY-NOTICES.md`](THIRD-PARTY-NOTICES.md) and individual source headers before redistributing or modifying those components.
 
 Binary releases: every GitHub release is built from its tagged commit, and that tag's source archive is the Corresponding Source (GPLv3 §6).
+
+Read the bundled notices offline in **Settings → About & Developer → Credits & Licenses**. For the source corresponding to a release, select that version's tag on GitHub.

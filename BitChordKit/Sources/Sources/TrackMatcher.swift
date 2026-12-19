@@ -449,7 +449,8 @@ public enum TrackMatcher {
     private static let dash = Pattern(#"\s+[-–—|]+\s+"#)
     private static let featuring = Pattern(#"\b(feat|ft|featuring|with)\b.*"#)
     private static let wordSplit = Pattern(#"[\s.·]+"#)
-    private static let nonAlnum = Pattern(#"[^a-z0-9]"#)
+    // Keep letters, combining marks and numbers across scripts in both search and identity checks.
+    private static let nonAlnum = Pattern(#"[^\p{L}\p{M}\p{N}]"#)
     private static let artistSeparators =
         Pattern(#"\s*(?:[,&/;·|]|\band\b|\bx\b|\bvs\.?\b|\bfeat\.?\b|\bft\.?\b|\bfeaturing\b|\bwith\b)\s*"#)
 

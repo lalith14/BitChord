@@ -84,8 +84,11 @@ extension AudioPlayerEngine {
 
     private func recordFailure(item: PlayableItem, error: Error, at position: TimeInterval) {
         let verdict = RecoveryLedger.permanentVerdict(in: error)
-        let decision = recovery.recordFailure(itemID: item.id, verdict: verdict)
-        let message = verdict ?? "Playback failed: \(Self.describe(error))"
+        // Repeating the full source search can hold the player at zero for a minute.
+        // Keep the normal retry budget for a track that already started.
+        let exhausted = position == 0 ? RecoveryLedger.exhaustedSources(in: error) : nil
+        let decision = recovery.recordFailure(itemID: item.id, verdict: verdict, sourcesExhausted: exhausted != nil)
+        let message = verdict ?? exhausted?.message ?? "Playback failed: \(Self.describe(error))"
         switch decision {
         case .retry(let attempt):
             lastError = PlaybackError(itemID: item.id, message: message, isPermanent: false, attempt: attempt, willRetry: true)
@@ -112,6 +115,7 @@ extension AudioPlayerEngine {
             }
         case .giveUp(let skipReason, let attempt):
             lastError = PlaybackError(itemID: item.id, message: message, isPermanent: verdict != nil, attempt: attempt, willRetry: false)
+            lastError?.sourcesExhausted = exhausted != nil
             delegate?.audioPlayerEngine(self, didFail: lastError!, willRetry: false)
             if let verdict {
                 PlaybackLog.warning("\(item.id) cannot be played: \(verdict)", about: item.trackID)
@@ -120,7 +124,11 @@ extension AudioPlayerEngine {
             }
             isLoadingItem = false
             updatePlayingState()
-            guard let skipReason else { return }
+            guard let skipReason else {
+                // The deck is empty. Leave Play available to start a fresh attempt.
+                if active.current == nil, !isPlaying { pause() }
+                return
+            }
             let generation = loadGeneration
             Task { [weak self] in
                 try? await Task.sleep(for: .seconds(RecoveryLedger.recoveryDelay))
@@ -243,7 +251,7 @@ extension AudioPlayerEngine {
     func skipPastUnplayable(_ item: PlayableItem, reason: String) {
         guard let next = upcomingItem, next.id != item.id else {
             PlaybackLog.warning("\(reason) — no different track to skip to", about: item.trackID)
-            if lastError?.isPermanent == true { pause() }
+            pause()
             return
         }
         PlaybackLog.warning("\(reason) — skipping to the next track", about: item.trackID)

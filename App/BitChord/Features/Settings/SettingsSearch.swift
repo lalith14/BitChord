@@ -428,7 +428,8 @@ enum SettingsCatalog {
                 row(.checkForUpdates, "Updates", "check for updates", "update", "version", "download", "install", "ipa", "github"),
             ]),
             group("about", nil, nil, [
-                row(.about, "About", "developer", "karthik", "k007-k", "github", "discord", "website", "version", "info", "credits"),
+                row(.about, "About", "developer", "karthik", "k007-k", "github", "discord", "website", "version", "info", "credits",
+                    "maintainer", "licenses", "licences", "open source", "notices", "gpl"),
             ]),
         ]
     }

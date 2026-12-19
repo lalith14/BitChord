@@ -105,7 +105,7 @@ public final class AppSettings {
         didSet { write(.youtubePremiumAudio, youtubePremiumAudio) }
     }
 
-    /// Preferred codec when streaming YouTube audio (`auto`, `opus`, or `aac`). Downloads remain AAC.
+    /// Preferred codec for YouTube playback and new downloads.
     public var youtubeAudioCodec: YouTubeAudioCodec = .auto {
         didSet { write(.youtubeAudioCodec, youtubeAudioCodec.rawValue) }
     }

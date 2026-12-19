@@ -197,18 +197,20 @@ final class AppUpdateService {
     }
 
     private(set) var availableUpdate: AvailableUpdate?
-    var activeToastVersion: String?
+    private(set) var activeToastVersion: String?
     @ObservationIgnored private var checkedThisLaunch = false
+    private static let reminderKey = "app_update_snooze"
+    private static let reminderInterval: TimeInterval = 24 * 60 * 60
 
     private init() {}
 
-    /// Checks once per cold launch and raises an auto-dismissing toast when a newer GitHub release is live.
+    /// Keep the latest release available in Settings even when its launch reminder is paused.
     func checkOnLaunch() async {
         guard !checkedThisLaunch else { return }
         checkedThisLaunch = true
         do {
             if case .updateAvailable(let update) = try await checkForUpdates() {
-                activeToastVersion = update.version
+                showLaunchToastIfNeeded(for: update.version)
             }
         } catch {
             updateServiceLog.error("Launch update check failed: \(error.localizedDescription, privacy: .public)")
@@ -232,6 +234,22 @@ final class AppUpdateService {
             updateServiceLog.error("checkForUpdates failed: \(error.localizedDescription, privacy: .public)")
             throw error
         }
+    }
+
+    func showLaunchToastIfNeeded(for version: String) {
+        let reminder = UserDefaults.standard.dictionary(forKey: Self.reminderKey)
+        if let dismissedAt = reminder?[version] as? Date,
+           (0..<Self.reminderInterval).contains(Date().timeIntervalSince(dismissedAt)) {
+            return
+        }
+        activeToastVersion = version
+    }
+
+    /// Only an explicit reminder request should persist across launches.
+    func remindMeLater() {
+        guard let version = activeToastVersion else { return }
+        UserDefaults.standard.set([version: Date()], forKey: Self.reminderKey)
+        dismissToast()
     }
 
     func dismissToast() {

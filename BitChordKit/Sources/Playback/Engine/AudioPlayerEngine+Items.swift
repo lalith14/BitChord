@@ -394,6 +394,7 @@ extension AudioPlayerEngine {
         let next = delegate?.audioPlayerEngine(self, itemAfter: current)
         upcomingItem = next
         crossfade.onUpcomingChanged(to: next?.id)
+        updateAdvancePolicy()
         preloadUpcoming()
     }
 
@@ -462,6 +463,8 @@ extension AudioPlayerEngine {
         case .endedWithoutAdvancing(let entry):
             // The outgoing deck of a crossfade ending is the controller's business.
             guard deck === active, entry === deck.current else { return }
+            // If the standby missed its cue, release it before advancing the queued copy.
+            crossfade.onActiveAdvanced()
             itemEnded(entry) { [self] in currentEnded(entry) }
         case .itemReady(let entry):
             guard deck === active, entry === deck.current else { return }

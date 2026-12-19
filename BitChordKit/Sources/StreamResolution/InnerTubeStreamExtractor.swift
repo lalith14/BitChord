@@ -16,6 +16,9 @@ struct ExtractedStream: Sendable, Equatable {
     var profileId: String
     var headers: [String: String]
     var expiresAt: Date?
+    /// Present when comparing formats from the same player response required a probe.
+    var probeCheck: StreamURLProbe.Check?
+    var usedAccount = false
 
     var resolved: ResolvedYouTubeStream {
         ResolvedYouTubeStream(
@@ -58,6 +61,9 @@ actor InnerTubeStreamExtractor {
     /// Clients whose URLs keep failing the probe across tracks, and until when. See `noteProbe`.
     private var benchedUntil: [String: Date] = [:]
     private var consecutiveProbeFailures: [String: Int] = [:]
+    /// Pause only the priority boost. The account remains available for tracks that need it.
+    private var musicPriorityPausedUntil: Date = .distantPast
+    private var musicMisses = 0
 
     static let excludeDuration: TimeInterval = 10 * 60
     static let benchDuration: TimeInterval = 10 * 60
@@ -83,11 +89,12 @@ actor InnerTubeStreamExtractor {
 
     /// The first client in the catalog, not excluded or skipped, whose answer holds a usable
     /// format for `selection`.
-    func extract(videoId: String, selection: StreamSelection, skip: Set<String>, preferAuthenticated: Bool = false) async -> ExtractionOutcome {
+    func extract(videoId: String, selection: StreamSelection, skip: Set<String>, preferAuthenticated: Bool = false,
+                 probe: StreamURLProbe? = nil, signedInDenied: Bool = false) async -> ExtractionOutcome {
         let authSession = await auth?.streamAuthSession()
         let ruledOut = excludedClients(for: videoId).union(skip)
         var permanent: [PermanentReason] = []
-        var signedInAnswered = false
+        var accountAgeGate = false
         var signedInPlayable = false
         var prioritizedSession = false
         var answers = 0
@@ -103,9 +110,16 @@ actor InnerTubeStreamExtractor {
         }
         if preferAuthenticated, authSession != nil {
             queue = queue.filter { $0.sendsAuth } + queue.filter { !$0.sendsAuth }
+        } else if authSession != nil, skip.isEmpty, now() >= musicPriorityPausedUntil,
+                  let music = queue.firstIndex(where: { $0.id == StreamClientProfile.webRemix.id && $0.sendsAuth }) {
+            // Like Android, give the active Music account the first chance even without Premium.
+            // Moving only an eligible entry preserves the cooldown and per-track exclusions.
+            let profile = queue.remove(at: music)
+            queue.insert(profile, at: 0)
         }
         var index = 0
         while index < queue.count {
+            if Task.isCancelled { break }
             let profile = queue[index]
             if profile.usesPlayerScript && cipher == nil {
                 index += 1
@@ -122,6 +136,9 @@ actor InnerTubeStreamExtractor {
                 // be one slow host, so it takes a second in a row, from the next client, to end
                 // the walk: a client that answers in between shows the network is up.
                 if Self.isOffline(error) { break }
+                if !Task.isCancelled, authSession != nil, profile.id == StreamClientProfile.webRemix.id {
+                    noteMusicMiss()
+                }
                 if (error as? URLError)?.code == .timedOut {
                     timeouts += 1
                     if timeouts >= 2 { break }
@@ -132,9 +149,6 @@ actor InnerTubeStreamExtractor {
             answers += 1
             timeouts = 0
             let verdict = PlayabilityVerdict.classify(response.playabilityStatus)
-            if authSession != nil, profile.sendsAuth, response.playabilityStatus != nil, verdict != .botCheck {
-                signedInAnswered = true
-            }
             switch verdict {
             case .botCheck:
                 details.append("\(profile.id): bot check")
@@ -149,6 +163,7 @@ actor InnerTubeStreamExtractor {
             case .permanent(let reason):
                 details.append("\(profile.id): \(reason)")
                 permanent.append(reason)
+                if reason == .ageRestricted, profile.sendsAuth, authSession != nil { accountAgeGate = true }
                 // An anonymous age prompt is a reason to ask the active account immediately.
                 // Include temporarily benched account clients, respecting this track's exclusions.
                 if reason == .ageRestricted, authSession != nil, !profile.sendsAuth, !prioritizedSession {
@@ -161,24 +176,53 @@ actor InnerTubeStreamExtractor {
                 if authSession != nil, profile.sendsAuth { signedInPlayable = true }
                 let formats = response.audioFormats
                 if selection.offersContainer(formats) { offered = true }
-                guard let format = selection.pick(from: formats) else {
+                guard let preferred = selection.pick(from: formats) else {
                     details.append("\(profile.id): no usable format")
                     break
                 }
-                do {
-                    let stream = try await makeStream(format, response: response, profile: profile, videoId: videoId)
-                    remember(stream)
-                    return .found(stream)
-                } catch {
-                    details.append("\(profile.id): \(error.localizedDescription)")
-                    streamLog.warning("\(profile.id, privacy: .public) format for \(videoId, privacy: .public) unusable: \(error.localizedDescription, privacy: .public)")
+                // A playable response can offer both Opus and AAC, including on the direct
+                // path. Keep the same recording, codec policy and download container.
+                var candidates = [preferred]
+                if probe != nil {
+                    let others = formats.filter { $0.itag != preferred.itag && $0.kbps <= selection.maxKbps }
+                    if let alternate = selection.pick(from: others.filter { $0.isMP4Audio }) ?? selection.pick(from: others) {
+                        candidates.append(alternate)
+                    }
                 }
+                var refused: ExtractedStream?
+                for format in candidates {
+                    if Task.isCancelled { break }
+                    do {
+                        var stream = try await makeStream(format, response: response, profile: profile, videoId: videoId)
+                        stream.usedAccount = profile.sendsAuth && authSession != nil
+                        if candidates.count > 1, format.itag == preferred.itag, let probe {
+                            stream.probeCheck = await probe.check(stream.url, headers: stream.headers, videoId: videoId)
+                            if stream.probeCheck?.verdict == .refused {
+                                TrackLog.d("Streams", "Preferred audio format refused, trying alternate encoding", about: videoId)
+                                refused = stream
+                                continue
+                            }
+                        }
+                        remember(stream)
+                        return .found(stream)
+                    } catch {
+                        details.append("\(profile.id): \(error.localizedDescription)")
+                        streamLog.warning("\(profile.id, privacy: .public) format for \(videoId, privacy: .public) unusable: \(error.localizedDescription, privacy: .public)")
+                    }
+                }
+                if let stream = refused {
+                    return .found(stream)
+                }
+            }
+            if !Task.isCancelled, authSession != nil, profile.id == StreamClientProfile.webRemix.id {
+                noteMusicMiss()
             }
             index += 1
         }
         var reason = Self.verdict(permanent, answers: answers)
-        // A timeout or failed account request can't establish the listener's eligibility.
-        if reason == .ageRestricted, authSession != nil, (!signedInAnswered || signedInPlayable),
+        // An anonymous age prompt alone says nothing about a signed-in listener. A previous
+        // round may already have tried the account's media and received an explicit denial.
+        if reason == .ageRestricted, authSession != nil, (!(accountAgeGate || signedInDenied) || signedInPlayable),
            catalog.contains(where: { $0.sendsAuth }) {
             reason = nil
         }
@@ -243,6 +287,16 @@ actor InnerTubeStreamExtractor {
         minted.removeAll()
         benchedUntil.removeAll()
         consecutiveProbeFailures.removeAll()
+        musicMisses = 0
+        musicPriorityPausedUntil = .distantPast
+    }
+
+    private func noteMusicMiss() {
+        musicMisses += 1
+        if musicMisses >= Self.benchAfterFailures {
+            musicPriorityPausedUntil = now().addingTimeInterval(30 * 60)
+            musicMisses = 0
+        }
     }
 
     /// Feeds the probe's verdict back. A client whose URLs are refused on three different tracks
@@ -250,6 +304,14 @@ actor InnerTubeStreamExtractor {
     /// one-minute URLs, today) costs three tracks a wasted request each rather than every track.
     /// One success clears the count.
     func noteProbe(profileId: String, ok: Bool) {
+        if profileId == StreamClientProfile.webRemix.id {
+            if ok {
+                musicMisses = 0
+                musicPriorityPausedUntil = .distantPast
+            } else {
+                noteMusicMiss()
+            }
+        }
         if ok {
             consecutiveProbeFailures[profileId] = nil
             benchedUntil[profileId] = nil

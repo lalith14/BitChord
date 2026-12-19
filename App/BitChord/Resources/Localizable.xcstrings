@@ -4300,121 +4300,121 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "YouTube sperrt diesen Titel für dein Konto wegen der Altersbeschränkung."
+            "value": "Für diesen Titel gilt auf YouTube eine Altersbeschränkung."
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "YouTube age restriction. Check your account’s age verification."
+            "value": "This track is age-restricted on YouTube."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "YouTube limita esta canción por edad para tu cuenta."
+            "value": "Esta canción tiene restricción de edad en YouTube."
           }
         },
         "fa": {
           "stringUnit": {
             "state": "translated",
-            "value": "محدودیت سنی یوتیوب. وضعیت تأیید سن حسابتان را بررسی کنید."
+            "value": "این آهنگ در یوتیوب محدودیت سنی دارد."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "YouTube bloque ce titre pour ce compte en raison de l’âge."
+            "value": "Ce titre est soumis à une limite d’âge sur YouTube."
           }
         },
         "he": {
           "stringUnit": {
             "state": "translated",
-            "value": "YouTube חוסם את השיר בחשבון הזה עקב הגבלת גיל."
+            "value": "ב־YouTube חלה הגבלת גיל על השיר הזה."
           }
         },
         "hi": {
           "stringUnit": {
             "state": "translated",
-            "value": "उम्र की पाबंदी के कारण YouTube ने इस खाते के लिए गाना रोका है।"
+            "value": "YouTube पर इस गाने के लिए उम्र की पाबंदी है।"
           }
         },
         "id": {
           "stringUnit": {
             "state": "translated",
-            "value": "YouTube membatasi lagu ini berdasarkan usia akun ini."
+            "value": "YouTube menerapkan batasan usia untuk lagu ini."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "YouTube limita questo brano per età su questo account."
+            "value": "Questo brano ha un limite di età su YouTube."
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "YouTube の年齢制限により、このアカウントでは再生できません。"
+            "value": "この曲には YouTube の年齢制限が設定されています。"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "YouTube 연령 제한이 적용됩니다. 계정의 연령 인증 상태를 확인하세요."
+            "value": "YouTube에서 이 곡에 연령 제한을 적용했습니다."
           }
         },
         "pl": {
           "stringUnit": {
             "state": "translated",
-            "value": "YouTube blokuje ten utwór na tym koncie ze względu na wiek."
+            "value": "Ten utwór ma ograniczenie wiekowe w YouTube."
           }
         },
         "pt": {
           "stringUnit": {
             "state": "translated",
-            "value": "O YouTube restringe esta faixa por idade para esta conta."
+            "value": "Esta faixa tem restrição de idade no YouTube."
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Трек недоступен этому аккаунту из-за возрастного ограничения YouTube."
+            "value": "На YouTube для этого трека действует возрастное ограничение."
           }
         },
         "sv": {
           "stringUnit": {
             "state": "translated",
-            "value": "Åldersgräns på YouTube. Kontrollera att din ålder har verifierats på kontot."
+            "value": "Det här spåret har en åldersgräns på YouTube."
           }
         },
         "th": {
           "stringUnit": {
             "state": "translated",
-            "value": "YouTube จำกัดอายุสำหรับเพลงนี้ในบัญชีนี้"
+            "value": "YouTube จำกัดอายุผู้ฟังเพลงนี้"
           }
         },
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "YouTube, yaş sınırı nedeniyle bu hesapta bu parçayı engelliyor."
+            "value": "YouTube bu parçaya yaş kısıtlaması uyguluyor."
           }
         },
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "YouTube giới hạn độ tuổi cho bài hát này trên tài khoản này."
+            "value": "Bài hát này bị giới hạn độ tuổi trên YouTube."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "由于 YouTube 的年龄限制，此账号无法播放这首歌。"
+            "value": "YouTube 对这首歌曲设置了年龄限制。"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "YouTube 設有年齡限制。請確認帳戶已完成年齡驗證。"
+            "value": "YouTube 對這首歌曲設有年齡限制。"
           }
         }
       }
@@ -72492,6 +72492,256 @@
         }
       }
     },
+    "lyrics_offset_earlier": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Früher"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Earlier"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Antes"
+          }
+        },
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "زودتر"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Plus tôt"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "מוקדם יותר"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "पहले"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lebih awal"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prima"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "早める"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "앞당기기"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wcześniej"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mais cedo"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Раньше"
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tidigare"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "เร็วขึ้น"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Daha erken"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sớm hơn"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "提前"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "提前"
+          }
+        }
+      }
+    },
+    "lyrics_offset_later": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Später"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Later"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Después"
+          }
+        },
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "دیرتر"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Plus tard"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "מאוחר יותר"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "बाद में"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lebih lambat"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dopo"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "遅らせる"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "늦추기"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Później"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mais tarde"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Позже"
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Senare"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ช้าลง"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Daha geç"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Muộn hơn"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "延后"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "延後"
+          }
+        }
+      }
+    },
     "lyrics_offset_reset": {
       "extractionState": "manual",
       "localizations": {
@@ -99658,6 +99908,131 @@
           "stringUnit": {
             "state": "translated",
             "value": "從此播放列表中移除"
+          }
+        }
+      }
+    },
+    "remove_from_playlist_failed": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Entfernen des Titels aus der Playlist konnte nicht bestätigt werden."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn’t confirm removal from this playlist."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudo confirmar que se quitó la canción de la lista."
+          }
+        },
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "حذف آهنگ از فهرست پخش تأیید نشد."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossible de confirmer le retrait du titre de cette playlist."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "לא ניתן לאשר שהשיר הוסר מהפלייליסט."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "प्लेलिस्ट से गाना हटाने की पुष्टि नहीं हो सकी।"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Penghapusan lagu dari playlist tidak dapat dikonfirmasi."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossibile confermare la rimozione del brano dalla playlist."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "プレイリストから曲が削除されたか確認できませんでした。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "재생목록에서 곡이 삭제되었는지 확인할 수 없습니다."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nie udało się potwierdzić usunięcia utworu z playlisty."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não foi possível confirmar a remoção da música da playlist."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не удалось подтвердить удаление трека из плейлиста."
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Det gick inte att bekräfta att låten togs bort från spellistan."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ไม่สามารถยืนยันการนำเพลงออกจากเพลย์ลิสต์ได้"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Şarkının çalma listesinden kaldırıldığı doğrulanamadı."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Không thể xác nhận bài hát đã được xóa khỏi danh sách phát."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法确认歌曲是否已从此播放列表中移除。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "無法確認歌曲是否已從此播放列表中移除。"
           }
         }
       }
@@ -140594,6 +140969,131 @@
         }
       }
     },
+    "track_audio_unavailable": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Audio nicht verfügbar. Versuche es erneut oder prüfe deine Musikquellen."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Audio unavailable. Try again or check your music sources."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Audio no disponible. Inténtalo de nuevo o revisa tus fuentes de música."
+          }
+        },
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "صدا در دسترس نیست. دوباره تلاش کنید یا منابع موسیقی را بررسی کنید."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Audio indisponible. Réessayez ou vérifiez vos sources de musique."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "השמע לא זמין. נסו שוב או בדקו את מקורות המוזיקה."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ऑडियो उपलब्ध नहीं है। फिर से कोशिश करें या अपने संगीत के स्रोत जाँचें।"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Audio tidak tersedia. Coba lagi atau periksa sumber musik Anda."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Audio non disponibile. Riprova o controlla le sorgenti musicali."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "音声を取得できません。再試行するか、音楽ソースを確認してください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "오디오를 불러올 수 없습니다. 다시 시도하거나 음악 소스를 확인하세요."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dźwięk niedostępny. Spróbuj ponownie lub sprawdź źródła muzyki."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Áudio indisponível. Tente novamente ou verifique suas fontes de música."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Аудио недоступно. Повторите попытку или проверьте источники музыки."
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ljudet är inte tillgängligt. Försök igen eller kontrollera dina musikkällor."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ไม่พบเสียง ลองอีกครั้งหรือตรวจสอบแหล่งเพลงของคุณ"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ses kullanılamıyor. Tekrar deneyin veya müzik kaynaklarınızı kontrol edin."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Âm thanh không khả dụng. Hãy thử lại hoặc kiểm tra các nguồn nhạc."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "音频不可用。请重试或检查音乐来源。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "音訊無法使用。請重試或檢查音樂來源。"
+          }
+        }
+      }
+    },
     "track_count_plural": {
       "extractionState": "manual",
       "localizations": {
@@ -153214,31 +153714,31 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Stream MP4 AAC directly without remuxing"
+            "value": "Use MP4 AAC directly without remuxing"
           }
         },
         "fa": {
           "stringUnit": {
             "state": "translated",
-            "value": "پخش مستقیم MP4 AAC بدون تغییر ظرف رسانه"
+            "value": "استفاده مستقیم از MP4 AAC بدون تغییر ظرف رسانه"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "리먹싱 없이 MP4 AAC를 바로 스트리밍합니다"
+            "value": "리먹싱 없이 MP4 AAC를 바로 사용합니다"
           }
         },
         "sv": {
           "stringUnit": {
             "state": "translated",
-            "value": "Strömma MP4 AAC direkt utan att packa om ljudet"
+            "value": "Använd MP4 AAC direkt utan att packa om ljudet"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "直接串流 MP4 AAC，無須重新封裝"
+            "value": "直接使用 MP4 AAC，無須重新封裝"
           }
         }
       }
@@ -153389,31 +153889,31 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "The audio format used when a song plays from YouTube"
+            "value": "The audio format used when a song plays or downloads from YouTube"
           }
         },
         "fa": {
           "stringUnit": {
             "state": "translated",
-            "value": "کدک ترجیحی هنگام پخش از یوتیوب"
+            "value": "قالب ترجیحی برای پخش و دانلودهای جدید از یوتیوب"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "YouTube 스트리밍에 사용할 기본 코덱"
+            "value": "YouTube 스트리밍 및 새 다운로드에 사용할 기본 형식"
           }
         },
         "sv": {
           "stringUnit": {
             "state": "translated",
-            "value": "Önskat ljudformat vid strömning från YouTube"
+            "value": "Önskat format för uppspelning och nya nedladdningar från YouTube"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "串流 YouTube 音樂時偏好的編解碼器"
+            "value": "YouTube 串流播放與新下載項目的偏好格式"
           }
         }
       }

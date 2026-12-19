@@ -823,7 +823,7 @@ struct SettingsScreen: View {
             }
         case .about:
             SettingsRow(symbol: "info.circle.fill", title: "About",
-                        subtitle: "Version, credits and links",
+                        subtitle: "Version, credits and licences",
                         value: "v\(SettingsBackup.appVersion)") {
                 openingAbout = true
             }

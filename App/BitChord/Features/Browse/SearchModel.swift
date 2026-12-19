@@ -121,7 +121,6 @@ final class SearchModel {
     @ObservationIgnored private var session: Session?
     @ObservationIgnored private var cache = SearchCache(capacity: SearchModel.cacheEntries)
     @ObservationIgnored private var suggestTask: Task<Void, Never>?
-    @ObservationIgnored private var typeaheadTask: Task<Void, Never>?
     @ObservationIgnored private var addonSearchTask: Task<Void, Never>?
     @ObservationIgnored private let suggestDelay: Duration
     @ObservationIgnored private let typeaheadDelay: Duration
@@ -181,7 +180,6 @@ final class SearchModel {
             loadingMore = false
             scrollResetTrigger += 1
             suggestTask?.cancel()
-            typeaheadTask?.cancel()
             addonSearchTask?.cancel()
             return
         }
@@ -190,7 +188,6 @@ final class SearchModel {
             suggestions = []
             typeahead = []
             suggestTask?.cancel()
-            typeaheadTask?.cancel()
             runSearch()
             return
         }
@@ -199,10 +196,13 @@ final class SearchModel {
             suggestions = []
             typeahead = []
             suggestTask?.cancel()
-            typeaheadTask?.cancel()
             return
         }
         searchSubmitted = false
+        newestRequestId += 1
+        session = nil
+        loadingMore = false
+        resultsAreFinal = false
         requestCompletions(for: newValue)
     }
 
@@ -212,13 +212,12 @@ final class SearchModel {
         guard !trimmed.isEmpty else { return }
         searchSubmitted = true
         suggestTask?.cancel()
-        typeaheadTask?.cancel()
         suggestions = []
         typeahead = []
         if searchSource == .addons {
             runAddonSearch(trimmed)
         } else {
-            runSearch()
+            runSearch(refresh: true)
         }
     }
 
@@ -241,7 +240,6 @@ final class SearchModel {
         guard source != searchSource else { return }
         searchSource = source
         suggestTask?.cancel()
-        typeaheadTask?.cancel()
         suggestions = []
         typeahead = []
         scrollResetTrigger += 1
@@ -289,7 +287,6 @@ final class SearchModel {
             searchSource = .library
         }
         suggestTask?.cancel()
-        typeaheadTask?.cancel()
         suggestions = []
         typeahead = []
         searchSubmitted = true
@@ -323,7 +320,7 @@ final class SearchModel {
         }
     }
 
-    private func runSearch() {
+    private func runSearch(refresh: Bool = false) {
         let query = self.query
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else {
@@ -356,14 +353,15 @@ final class SearchModel {
             return
         }
         let filter = self.filter
-        let key = Self.cacheKey(query, filter)
+        let key = Self.cacheKey(trimmed, filter)
         // Something to look at immediately: the exact answer if this query ran before, else the
         // closest earlier one. Only fall back to the skeleton with neither.
         let exact = cache.get(key)
-        let shown = exact?.rows ?? cache.prefixMatch(query, filter: filter)
+        let shown = exact?.rows ?? (refresh ? nil : cache.prefixMatch(trimmed, filter: filter))
         results = shown.map { .success($0) } ?? .loading
-        resultsAreFinal = exact != nil
-        if let exact {
+        // Only a filter change can finish from cache. Resubmitting refreshes account ranking.
+        resultsAreFinal = exact != nil && !refresh
+        if let exact, !refresh {
             session = Session(key: key, requestId: id, filter: filter, continuation: exact.continuation)
             return
         }
@@ -371,7 +369,7 @@ final class SearchModel {
         Task {
             let outcome: Result<InnerTubeParser.SearchPage, Error>
             do {
-                outcome = .success(try await catalog.searchPage(query: query, filter: filter))
+                outcome = .success(try await catalog.searchPage(query: trimmed, filter: filter))
             } catch {
                 outcome = .failure(error)
             }
@@ -382,14 +380,20 @@ final class SearchModel {
                 if page.rows.isEmpty {
                     results = .error(L10n.noResults)
                 } else {
-                    cache.put(key, SearchCache.Entry(rows: page.rows, continuation: page.continuation))
+                    let rows = Self.rankedSongs(page.rows, query: trimmed, filter: filter)
+                    cache.put(key, SearchCache.Entry(rows: rows, continuation: page.continuation))
                     session = Session(key: key, requestId: id, filter: filter, continuation: page.continuation)
-                    results = .success(page.rows)
+                    results = .success(rows)
                     resultsAreFinal = true
                 }
             case .failure(let error):
                 searchModelLog.warning("YouTube search failed: \(error.localizedDescription, privacy: .public)")
-                results = .error(BrowseErrorText.friendly(error))
+                if let exact {
+                    session = Session(key: key, requestId: id, filter: filter, continuation: exact.continuation)
+                    resultsAreFinal = true
+                } else {
+                    results = .error(BrowseErrorText.friendly(error))
+                }
             }
         }
     }
@@ -433,31 +437,81 @@ final class SearchModel {
 
     private func requestCompletions(for input: String) {
         suggestTask?.cancel()
-        typeaheadTask?.cancel()
         guard searchSource == .youtube, let catalog else { return }
-        let suggestDelay = self.suggestDelay
-        let typeaheadDelay = self.typeaheadDelay
+        suggestions = [input]
+        typeahead = []
+        let mediaDeadline = ContinuousClock.now.advanced(by: typeaheadDelay)
         suggestTask = Task {
-            try? await Task.sleep(for: suggestDelay)
-            guard !Task.isCancelled, stillWanted(input) else { return }
-            let fetched = (try? await catalog.searchSuggestions(input: input)) ?? []
-            guard !Task.isCancelled, stillWanted(input) else { return }
-            suggestions = [input] + fetched.filter { $0.caseInsensitiveCompare(input) != .orderedSame }
-        }
-        typeaheadTask = Task {
-            try? await Task.sleep(for: typeaheadDelay)
-            guard !Task.isCancelled else { return }
-            if searchSubmitted {
-                typeahead = []
-                return
+            var cards: [SearchResult] = []
+            do {
+                try await Task.sleep(for: suggestDelay)
+                guard stillWanted(input) else { return }
+                let response = try await catalog.searchCompletions(input: input)
+                guard !Task.isCancelled, stillWanted(input) else { return }
+                suggestions = [input] + response.queries.filter { $0.caseInsensitiveCompare(input) != .orderedSame }
+                cards = response.rows
+            } catch {
+                guard !Task.isCancelled, !(error is CancellationError) else { return }
+                searchModelLog.warning("Search suggestions failed: \(error.localizedDescription, privacy: .public)")
             }
-            let page = try? await catalog.searchTypeahead(input: input)
-            guard !Task.isCancelled, stillWanted(input) else { return }
-            typeahead = Array((page?.rows ?? []).prefix(Self.typeaheadMaxResults))
+            do {
+                try await Task.sleep(until: mediaDeadline, clock: .continuous)
+                guard !Task.isCancelled, stillWanted(input) else { return }
+                if cards.isEmpty {
+                    cards = try await catalog.searchTypeahead(input: input).rows
+                }
+                guard !Task.isCancelled, stillWanted(input) else { return }
+                typeahead = Array(cards.prefix(Self.typeaheadMaxResults))
+            } catch {
+                guard !Task.isCancelled, !(error is CancellationError) else { return }
+                searchModelLog.warning("Search preview failed: \(error.localizedDescription, privacy: .public)")
+            }
         }
     }
 
     // MARK: - Helpers
+
+    /// Language qualifiers in a query describe the song, independently of the app's UI language.
+    private static let languageNames: Set<String> = {
+        let english = Locale(identifier: "en")
+        return Set(Locale.LanguageCode.isoLanguageCodes.compactMap { code in
+            guard code.identifier.count == 2 else { return nil }
+            return english.localizedString(forLanguageCode: code.identifier)?.lowercased()
+        })
+    }()
+
+    /// Keep the server's order unless it promoted an unrelated song over a full title match.
+    /// A transliteration can double a different letter ("bindass" vs "bindaas").
+    private static func rankedSongs(_ rows: [SearchResult], query: String, filter: SearchFilter) -> [SearchResult] {
+        guard filter == .all || filter == .songs, let first = rows.first, let top = first.song else { return rows }
+        func words(_ text: String) -> [String] {
+            text.lowercased().split { !$0.isLetter && !$0.isNumber }.map(String.init)
+        }
+        func normalized(_ text: String) -> String {
+            text.replacingOccurrences(of: #"([a-z])\1+"#, with: "$1", options: .regularExpression)
+        }
+        var terms = words(query)
+        if let last = terms.last, languageNames.contains(last) { terms.removeLast() }
+        if terms.last == "song" { terms.removeLast() }
+        let title = normalized(terms.joined(separator: " "))
+        guard title.count >= 4 else { return rows }
+        let promoted = normalized(words(top.title + " " + top.artist).joined(separator: " "))
+        guard !promoted.contains(title) else { return rows }
+        // Only consider nearby catalogue songs. Never replace a browse card or a video.
+        guard let index = rows.indices.dropFirst().prefix(8).first(where: { index in
+            guard case .track(let song) = rows[index], !song.isVideo else { return false }
+            return normalized(words(song.title).joined(separator: " ")) == title
+        }), let match = rows[index].song else { return rows }
+        var ranked = rows
+        ranked.remove(at: index)
+        if case .topTrack = first {
+            ranked[0] = .track(top)
+            ranked.insert(.topTrack(match), at: 0)
+        } else {
+            ranked.insert(.track(match), at: 0)
+        }
+        return ranked
+    }
 
     static func cacheKey(_ query: String, _ filter: SearchFilter) -> String { "\(filter.rawValue):\(query)" }
 

@@ -287,9 +287,8 @@ public func resolvedDownloadDates(persistedAddedSeconds: Int64?, fileModifiedMil
 }
 
 /// YouTube does not expose a named quality tier once the resolved file has been saved, so the
-/// concrete codec and bitrate are kept alongside the download. Display metadata only. `webm` stays
-/// in the table for parity with Android's records, although iOS never saves WebM (AVPlayer can't
-/// play it).
+/// concrete codec and bitrate are kept alongside the download. The extension here describes
+/// the original stream, before WebM Opus is repackaged as audio-only MP4.
 public func youtubeDownloadBadge(extension ext: String, kbps: Int) -> String? {
     guard kbps > 0 else { return nil }
     let codec = ext.lowercased() == "m4a" ? "AAC" : "OPUS"

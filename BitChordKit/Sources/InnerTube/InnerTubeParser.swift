@@ -87,9 +87,7 @@ public enum InnerTubeParser {
     ///
     /// Two sections come back. The first is what this reads: query strings, as
     /// `searchSuggestionRenderer`. The second — present signed in, and for some terms signed out —
-    /// is entity rows for songs and artists. Those are deliberately ignored: what the field is being
-    /// filled in with is a query, and a row that navigates straight to a track instead is a
-    /// different feature with a different tap target.
+    /// is entity rows for songs and artists. The repository reads those with parseSearchPage.
     ///
     /// `searchEndpoint.query` is preferred over the display text because the display text arrives
     /// split into runs purely so the typed prefix can be bold-faced, with no separator of its own to
@@ -822,6 +820,9 @@ public enum InnerTubeParser {
         guard let endpoint = renderer.o("onTap").o("browseEndpoint"), let browseId = endpoint.s("browseId") else {
             return nil
         }
+        // Uncatalogued episode uploads can outrank the real song. The label is localized.
+        let pageType = pageTypeOf(endpoint)
+        guard !pageType.contains("NON_MUSIC_AUDIO_TRACK") else { return nil }
         let title = renderer.o("title").runs()
         if title.isBlankText { return nil }
         let subtitle = renderer.o("subtitle").runs()
@@ -831,7 +832,7 @@ public enum InnerTubeParser {
             title: title,
             subtitle: subtitle,
             thumbnailUrl: renderer.o("thumbnail").o("musicThumbnailRenderer").o("thumbnail").a("thumbnails").bestThumbnail(),
-            type: browseType(forPageType: pageTypeOf(endpoint))
+            type: browseType(forPageType: pageType)
         )
     }
 

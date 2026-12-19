@@ -1,3 +1,4 @@
+import BitChordCore
 import Foundation
 
 /// Reads from a URL before trusting it. Port of `StreamResolver.probe`.
@@ -23,6 +24,13 @@ struct StreamURLProbe: Sendable {
         case unreachable
     }
 
+    /// Preserve the distinction between denied access, stale URLs and transport errors.
+    struct Check: Equatable, Sendable {
+        let verdict: Verdict
+        var statusCode: Int?
+        static let unreachable = Check(verdict: .unreachable)
+    }
+
     let session: URLSession
     /// Short, because waiting out a long timeout is indistinguishable from the stall being tested for.
     var timeout: TimeInterval = 6
@@ -45,7 +53,11 @@ struct StreamURLProbe: Sendable {
         return start...max(start, end)
     }
 
-    func probe(_ url: URL, headers: [String: String]) async -> Verdict {
+    func probe(_ url: URL, headers: [String: String], videoId: String? = nil) async -> Verdict {
+        await check(url, headers: headers, videoId: videoId).verdict
+    }
+
+    func check(_ url: URL, headers: [String: String], videoId: String?) async -> Check {
         let range = Self.probeRange(for: url)
         var request = URLRequest(url: url)
         request.cachePolicy = .reloadIgnoringLocalCacheData
@@ -55,10 +67,15 @@ struct StreamURLProbe: Sendable {
         let session = self.session
         let timeout = self.timeout
 
-        return await withTaskGroup(of: Verdict?.self) { group in
-            group.addTask { await Self.read(request, session: session) }
+        return await withTaskGroup(of: Check?.self) { group in
+            group.addTask { await Self.read(request, session: session, videoId: videoId) }
             group.addTask {
-                try? await Task.sleep(nanoseconds: UInt64(timeout * 1_000_000_000))
+                do {
+                    try await Task.sleep(nanoseconds: UInt64(timeout * 1_000_000_000))
+                } catch {
+                    // The media request finished before the deadline.
+                    return nil
+                }
                 return nil
             }
             let first = await group.next() ?? nil
@@ -71,23 +88,29 @@ struct StreamURLProbe: Sendable {
         }
     }
 
-    private static func read(_ request: URLRequest, session: URLSession) async -> Verdict {
+    private static func read(_ request: URLRequest, session: URLSession, videoId: String?) async -> Check {
         do {
             let (bytes, response) = try await session.bytes(for: request)
+            // Stop the multi-megabyte transfer once the sample has answered the check.
+            defer { bytes.task.cancel() }
             guard let http = response as? HTTPURLResponse else { return .unreachable }
             let code = http.statusCode
-            if refusalCodes.contains(code) { return .refused }
-            if !(200...299).contains(code) && code != 416 { return .unreachable }
-            // A refusal dressed as a success: an error page, or the consent/captcha
-            // interstitial, rather than audio.
-            let type = http.value(forHTTPHeaderField: "Content-Type") ?? ""
-            if !type.hasPrefix("audio/") { return .refused }
+            let type = http.mimeType?.lowercased() ?? "unknown"
+            guard (200...299).contains(code), type.hasPrefix("audio/") else {
+                // Keep signed URLs and headers out of the shareable track log.
+                let itag = request.url?.streamQueryValue("itag").flatMap(Int.init) ?? 0
+                TrackLog.w("Streams", "Audio check itag \(itag): HTTP \(code), \(type)", about: videoId)
+                if refusalCodes.contains(code) || code == 416 || (200...299).contains(code) {
+                    return Check(verdict: .refused, statusCode: code)
+                }
+                return .unreachable
+            }
             // Headers can arrive long before a body that never does. Insisting on the bytes is
             // the point: a trickle that yields its first byte and stalls is a failure too.
             var received: Int64 = 0
             for try await _ in bytes {
                 received += 1
-                if received >= readBytes { return .ok }
+                if received >= readBytes { return Check(verdict: .ok, statusCode: code) }
             }
             return .unreachable
         } catch {

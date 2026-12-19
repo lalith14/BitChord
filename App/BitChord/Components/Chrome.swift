@@ -270,7 +270,8 @@ struct QueueNoticeOverlay: View {
                             return
                         }
                         guard !Task.isCancelled, player.notice?.id == notice.id else { return }
-                        withAnimation(.easeOut(duration: 0.25)) { player.notice = nil }
+                        // The notice ID animates this overlay locally, including dismissal.
+                        player.notice = nil
                     }
             }
         }

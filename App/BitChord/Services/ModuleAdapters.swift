@@ -38,7 +38,7 @@ struct YouTubeStreamResolving: StreamResolving {
     let resolver: StreamResolver
 
     /// Only a confirmed restriction should stop the engine's automatic retry loop.
-    private struct RestrictedPlayback: PermanentPlaybackError, LocalizedError {
+    private struct RestrictedAudio: PermanentPlaybackError, AudioSourceUnavailable {
         let verdict: String
         var errorDescription: String? { verdict }
     }
@@ -46,17 +46,28 @@ struct YouTubeStreamResolving: StreamResolving {
     func resolveStream(for song: Song, request: StreamRequest) async throws -> ResolvedStream {
         switch request.purpose {
         case .download:
-            // AVPlayer can't play WebM, so a download is always AAC in MP4 (StreamResolution
-            // report); the ceiling is the download quality's.
-            let stream = try await resolver.resolveForDownload(song.videoId, maxKbps: request.maxKbps ?? Int.max, requireM4a: true)
-            return Self.resolved(stream)
+            do {
+                let stream = try await resolver.resolveForDownload(
+                    song.videoId, maxKbps: request.maxKbps ?? Int.max, codec: request.youtubeDownloadCodec ?? .aac
+                )
+                return Self.resolved(stream)
+            } catch StreamResolutionError.permanentlyUnplayable(let reason) {
+                TrackLog.w("Downloads", reason, about: song.videoId)
+                throw RestrictedAudio(verdict: reason)
+            } catch StreamResolutionError.downloadUnavailable(let message) {
+                TrackLog.w("Downloads", message, about: song.videoId)
+                throw AudioSourcesExhausted(L10n.tr("track_audio_unavailable"))
+            }
         case .playback:
             // The playback ceiling is read by the resolver itself through its configuration
             // (`playbackCeilingKbps`), which follows the same per-network setting.
             do {
                 return Self.resolved(try await resolver.resolve(song.videoId))
             } catch StreamResolutionError.permanentlyUnplayable(let reason) {
-                throw RestrictedPlayback(verdict: reason)
+                throw RestrictedAudio(verdict: reason)
+            } catch StreamResolutionError.noPlayableStream(let detail) {
+                TrackLog.w("Player", detail, about: song.videoId)
+                throw AudioSourcesExhausted(L10n.tr("track_audio_unavailable"))
             }
         }
     }

@@ -58,15 +58,10 @@ struct NowPlayingScreen: View {
                 // and 9 pt in the title, wherever the finger was (measured from a screen recording). The landscape
                 // player still reads them as padding, for now.
                 .dockStage()
+                .overlay {
+                    NowPlayingNotice(insets: proxy.safeAreaInsets, landscape: NowPlayingLayout.isLandscape(proxy.size))
+                }
                 .ignoresSafeArea()
-
-                let isError = player.notice?.symbol == AppSymbol.error
-                QueueNoticeOverlay(bottomPadding: isError ? 0 : max(proxy.safeAreaInsets.bottom, 12) + 78)
-                    .padding(.top, isError ? proxy.safeAreaInsets.top + 42 : 0)
-                    .frame(width: fullSize.width, height: fullSize.height, alignment: isError ? .top : .bottom)
-                    .opacity(isError && player.playbackRestriction == player.notice?.message ? 0 : 1)
-                    .allowsHitTesting(false)
-                    .ignoresSafeArea()
 
                 PlayerSongMenuOverlayHost(
                     song: player.currentSong,
@@ -332,6 +327,27 @@ struct NowPlayingScreen: View {
 
     private var bestPartKey: String {
         "\(player.currentSong?.videoId ?? "")|\(model.lyrics.lines?.count ?? -1)|\(settings.showBestPart)"
+    }
+}
+
+/// Observe notices inside the overlay so their arrival and dismissal cannot resize the player.
+private struct NowPlayingNotice: View {
+    let insets: EdgeInsets
+    let landscape: Bool
+    @Environment(PlayerController.self) private var player
+
+    var body: some View {
+        let isError = player.notice?.symbol == AppSymbol.error
+        // In portrait the 32-point volume row sits directly above the bottom actions.
+        let clearance: CGFloat = landscape ? 78 : 78 + 32
+        Color.clear
+            .overlay(alignment: isError ? .top : .bottom) {
+                QueueNoticeOverlay(bottomPadding: 0)
+                    .padding(.top, isError ? insets.top + 42 : 0)
+                    .padding(.bottom, isError ? 0 : max(insets.bottom, 12) + clearance)
+                    .opacity(isError && player.playbackRestriction == player.notice?.message ? 0 : 1)
+            }
+            .allowsHitTesting(false)
     }
 }
 

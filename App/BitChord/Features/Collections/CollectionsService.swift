@@ -49,6 +49,7 @@ protocol CollectionsService: AnyObject {
     func browseSongs(_ browseId: String) async throws -> YTMusicRepository.SongPage
     func moreSongs(_ token: String) async throws -> YTMusicRepository.SongPage
     func artistPage(_ browseId: String) async throws -> ArtistPage
+    /// All pages, including an empty destination playlist. An incomplete read must throw.
     func allSongs(_ browseId: String) async throws -> [Song]
     func spotifyPlaylists() async throws -> [SpotifyPlaylist]
     func spotifyCover(playlistId: String) async -> String?
@@ -197,7 +198,20 @@ final class LiveCollectionsService: CollectionsService {
     func browseSongs(_ browseId: String) async throws -> YTMusicRepository.SongPage { try await repository.browseSongs(browseId: browseId) }
     func moreSongs(_ token: String) async throws -> YTMusicRepository.SongPage { try await repository.moreSongs(token: token) }
     func artistPage(_ browseId: String) async throws -> ArtistPage { try await repository.artistPage(browseId: browseId) }
-    func allSongs(_ browseId: String) async throws -> [Song] { try await repository.allSongs(browseId: browseId) }
+    func allSongs(_ browseId: String) async throws -> [Song] {
+        do {
+            let listing = try await repository.completeListing(browseId: browseId)
+            // A new playlist can have no tracks. An unrecognized response cannot establish that.
+            guard !listing.songs.isEmpty || listing.owned == true ||
+                    (browseId.hasPrefix("VL") && listing.header != nil) else {
+                throw InnerTubeError.missingData(L10n.couldntLoadTracks)
+            }
+            return listing.songs
+        } catch {
+            if !(error is CancellationError) { DebugLog.w("Collections", "Could not load complete listing", error: error) }
+            throw error
+        }
+    }
     func spotifyPlaylists() async throws -> [SpotifyPlaylist] { try await spotifyLibrary().playlists() }
     func spotifyCover(playlistId: String) async -> String? { await spotifyLibrary().cover(playlistId: playlistId) }
     func spotifyTracks(playlistId: String, onPage: @Sendable ([SpotifyTrack]) async -> Void) async throws {

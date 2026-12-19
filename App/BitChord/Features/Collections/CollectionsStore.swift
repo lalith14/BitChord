@@ -303,7 +303,7 @@ final class CollectionsStore {
     @ObservationIgnored private var ownershipInFlight: Set<String> = []
     @ObservationIgnored private var deletingPlaylists: Set<String> = []
     @ObservationIgnored private var savingOrders: Set<String> = []
-    @ObservationIgnored private var pendingSuggestions: [String: Set<String>] = [:]
+    @ObservationIgnored private var pendingPlaylistAdds: [String: Set<String>] = [:]
     @ObservationIgnored private var nativeSuggestionPlaylists: Set<String> = []
     /// Whose `playlists` and `playlistOwned` these are.
     @ObservationIgnored private var playlistsListener: String?
@@ -418,10 +418,7 @@ final class CollectionsStore {
         return unique
     }
 
-    /// Adds `songs` to `playlist` from the picker. Not optimistic: YouTube has no objection to a
-    /// duplicate, so the playlist is checked first (its open page, or a fresh fetch) and a track
-    /// already in it is never sent. Returns whether everything was already there, for the notice;
-    /// nil when the write failed.
+    /// Returns true if all tracks were present, false after adding tracks, or nil on failure.
     @discardableResult
     func addToPlaylist(_ playlist: UserPlaylist, songs: [Song]) async -> Bool? {
         guard service.isSignedIn, !songs.isEmpty else { return nil }
@@ -430,25 +427,52 @@ final class CollectionsStore {
             collectionsLog.error("Add to playlist \(playlist.browseId, privacy: .public) skipped: no YouTube track IDs")
             return nil
         }
-        var known = pages[playlist.browseId]?.songs.value
-        if known == nil { known = try? await service.allSongs(playlist.browseId) }
-        let knownIds = Set((known ?? []).map(\.videoId))
-        let fresh = eligible.filter { !knownIds.contains($0.videoId) }
-        if fresh.isEmpty { return true }
+        let browseId = playlist.browseId
+        let listener = service.listenerKey
+        let generation = playlistsGeneration
+        // Reserve these tracks before awaiting a lookup so two adds cannot both see them missing.
+        let requested = Set(eligible.map(\.videoId))
+        guard pendingPlaylistAdds[browseId, default: []].isDisjoint(with: requested) else { return nil }
+        pendingPlaylistAdds[browseId, default: []].formUnion(requested)
+        defer {
+            pendingPlaylistAdds[browseId]?.subtract(requested)
+            if pendingPlaylistAdds[browseId]?.isEmpty == true { pendingPlaylistAdds[browseId] = nil }
+        }
+        func checkActive() throws {
+            try Task.checkCancellation()
+            guard service.isSignedIn, listener == service.listenerKey, generation == playlistsGeneration else {
+                throw CancellationError()
+            }
+        }
         do {
-            var added: [String: String] = [:]
+            try checkActive()
+            // A partial page proves presence, never absence. A failed continuation leaves
+            // incompletePages set even after the loading indicator disappears.
+            let visible = pages[browseId]?.songs.value
+            var knownIds = Set((visible ?? []).map(\.videoId))
+            if requested.isSubset(of: knownIds) { return true }
+            if visible == nil || isPageLoading(browseId) || incompletePages.contains(browseId) {
+                let complete = try await service.allSongs(browseId)
+                try checkActive()
+                knownIds.formUnion(complete.map(\.videoId))
+            }
+            let fresh = eligible.filter { !knownIds.contains($0.videoId) }
+            if fresh.isEmpty { return true }
             let batchSize = 50
             for start in stride(from: 0, to: fresh.count, by: batchSize) {
-                let chunk = Array(fresh[start..<min(start + batchSize, fresh.count)])
+                let chunk = fresh[start..<min(start + batchSize, fresh.count)]
                 let result = try await service.addToPlaylist(playlistId: playlist.playlistId, videoIds: chunk.map(\.videoId))
-                for (videoId, setVideoId) in result { added[videoId] = setVideoId }
+                try checkActive()
+                // Keep confirmed batches visible so a retry skips them if a later batch fails.
+                libraryStale = true
+                for song in chunk { appendToOpenPlaylist(browseId, song: song, setVideoId: result[song.videoId]) }
             }
-            libraryStale = true
-            for song in fresh { appendToOpenPlaylist(playlist.browseId, song: song, setVideoId: added[song.videoId]) }
-            onPlaylistChanged(playlist.browseId, playlist.title, playlist.thumbnailUrl)
+            onPlaylistChanged(browseId, playlist.title, playlist.thumbnailUrl)
             return false
+        } catch is CancellationError {
+            return nil
         } catch {
-            collectionsLog.error("Add to playlist \(playlist.browseId, privacy: .public) failed: \(error.localizedDescription, privacy: .public)")
+            collectionsLog.error("Add to playlist failed: \(error.localizedDescription, privacy: .private)")
             return nil
         }
     }
@@ -463,9 +487,12 @@ final class CollectionsStore {
     /// Android leaves no notice.
     func addToPlaylists(_ playlists: [UserPlaylist], songs: [Song]) async -> PlaylistAddSummary? {
         guard service.isSignedIn, !songs.isEmpty, !playlists.isEmpty else { return nil }
+        let listener = service.listenerKey
         var summary = PlaylistAddSummary()
         for playlist in playlists {
-            switch await addToPlaylist(playlist, songs: songs) {
+            let outcome = await addToPlaylist(playlist, songs: songs)
+            guard !Task.isCancelled, service.isSignedIn, listener == service.listenerKey else { return nil }
+            switch outcome {
             case true?: summary.alreadyThere += 1
             case false?: summary.added += 1
             case nil: summary.failed += 1
@@ -679,19 +706,39 @@ final class CollectionsStore {
         }
     }
 
-    /// Drops `song` from the playlist page it is being read on, taking the row out from under the
-    /// reader rather than waiting for a re-fetch.
+    private struct PlaylistRemoval: Hashable {
+        let browseId: String
+        let entry: PlaylistEntryRef
+        let generation: Int
+    }
+    @ObservationIgnored private var pendingPlaylistRemovals: Set<PlaylistRemoval> = []
+
+    /// Keep the selected occurrence visible until YouTube Music confirms its removal.
     func removeFromPlaylist(_ browseId: String, song: Song) async {
-        guard let setVideoId = song.setVideoId, service.isSignedIn else { return }
-        let playlistId = browseId.hasPrefix("VL") ? String(browseId.dropFirst(2)) : browseId
+        guard service.isSignedIn, let listener = service.listenerKey,
+              let playlist = editablePlaylist(browseId),
+              let setVideoId = song.setVideoId, !setVideoId.isEmpty, !song.videoId.isEmpty else {
+            notify(L10n.tr("remove_from_playlist_failed"), AppSymbol.error)
+            return
+        }
+        let entry = PlaylistEntryRef(setVideoId: setVideoId, videoId: song.videoId)
+        let removal = PlaylistRemoval(browseId: browseId, entry: entry, generation: playlistsGeneration)
+        guard pendingPlaylistRemovals.insert(removal).inserted else { return }
+        defer { pendingPlaylistRemovals.remove(removal) }
         do {
-            try await service.removeFromPlaylist(playlistId: playlistId, entries: [PlaylistEntryRef(setVideoId: setVideoId, videoId: song.videoId)])
-            libraryStale = true
-            updatePage(browseId) { page in
-                guard let songs = page.songs.value else { return }
-                page.songs = .success(songs.filter { $0.setVideoId != setVideoId })
-            }
-        } catch {}
+            try await service.removeFromPlaylist(playlistId: playlist.playlistId, entries: [entry])
+        } catch {
+            guard removal.generation == playlistsGeneration, listener == service.listenerKey else { return }
+            collectionsLog.error("Playlist song removal failed: \(error.localizedDescription, privacy: .private)")
+            notify(L10n.tr("remove_from_playlist_failed"), AppSymbol.error)
+            return
+        }
+        guard removal.generation == playlistsGeneration, listener == service.listenerKey else { return }
+        libraryStale = true
+        updatePage(browseId) { page in
+            guard let songs = page.songs.value else { return }
+            page.songs = .success(songs.filter { $0.setVideoId != entry.setVideoId || $0.videoId != entry.videoId })
+        }
     }
 
     /// A native add-to-playlist shelf can arrive even if the header omitted its ownership flag.
@@ -707,10 +754,10 @@ final class CollectionsStore {
     func addSuggestedSong(_ browseId: String, song: Song) async {
         guard let page = pages[browseId], page.type == .playlist,
               page.suggestedSongs.contains(where: { $0.videoId == song.videoId }),
-              pendingSuggestions[browseId, default: []].insert(song.videoId).inserted else { return }
+              pendingPlaylistAdds[browseId, default: []].insert(song.videoId).inserted else { return }
         defer {
-            pendingSuggestions[browseId]?.remove(song.videoId)
-            if pendingSuggestions[browseId]?.isEmpty == true { pendingSuggestions[browseId] = nil }
+            pendingPlaylistAdds[browseId]?.remove(song.videoId)
+            if pendingPlaylistAdds[browseId]?.isEmpty == true { pendingPlaylistAdds[browseId] = nil }
         }
         let listener = service.listenerKey
         let generation = pageGeneration[browseId]
