@@ -15,13 +15,23 @@
       "localizedDescription": "Listen on iPhone and iPad with synced lyrics, offline downloads and Listen Together rooms. Import local tracks from Files or connect to your SMB and WebDAV music libraries.",
       "iconURL": "https://raw.githubusercontent.com/lalith14/BitChord/main/docs/assets/bitchord-icon-192.png",
       "version": "1.6.0",
-      "versionDate": "2026-12-19T21:37:49Z",
-      "versionDescription": "What's new in this build:\n• The player background now drifts with the cover's colours and pulses with the bass (switches under Settings > Now Playing).\n• Lyrics move and glow like Apple Music, with letter-by-letter highlighting.\n• Songs without a moving cover now fill the Lock Screen with their cover, and the sideways player shows the cover edge to edge.\n• New pure black (OLED) theme, and you can hide Artists, Subscriptions or Podcasts in Library.\n\nVersion 1.6.0 (34), the same number as the original BitChord 1.6.0, so Feather won't show it as an update over that one: install it from this source to get these changes.\n\nInstall: in Feather, sign it with the same certificate as your installed BitChord and install it over the existing app (don't delete the old one, or your downloads and settings go with it).",
-      "downloadURL": "https://github.com/lalith14/BitChord/releases/download/lalith-1.6.0-34-b08672a/BitChord-1.6.0-34-b08672a.ipa",
-      "size": 54629242,
-      "sha256": "400f0b8a068323727043a3cc6b7ee2cd63cdf74c66886029337d453800da2159",
+      "versionDate": "2026-12-20T03:27:14Z",
+      "versionDescription": "What's new in this build:\n• Fixed songs sometimes racing ahead silently at high speed; the Hi-Res check now waits until the whole song has downloaded before reading it.\n• Removed the Hi-Res check from the player; the stats line is back to how it was.\n\nVersion 1.6.0 (35), the same number as the original BitChord 1.6.0, so Feather won't show it as an update over that one: install it from this source to get these changes.\n\nInstall: in Feather, sign it with the same certificate as your installed BitChord and install it over the existing app (don't delete the old one, or your downloads and settings go with it).",
+      "downloadURL": "https://github.com/lalith14/BitChord/releases/download/lalith-1.6.0-35-6d84813/BitChord-1.6.0-35-6d84813.ipa",
+      "size": 54606245,
+      "sha256": "be23f87ba1f38592889c19d742e0acbf81e1bb77363162868e521e937cd0a4b3",
       "minOSVersion": "17.0",
       "versions": [
+        {
+          "version": "1.6.0",
+          "buildVersion": "35",
+          "date": "2026-12-20T03:27:14Z",
+          "localizedDescription": "What's new in this build:\n• Fixed songs sometimes racing ahead silently at high speed; the Hi-Res check now waits until the whole song has downloaded before reading it.\n• Removed the Hi-Res check from the player; the stats line is back to how it was.\n\nVersion 1.6.0 (35), the same number as the original BitChord 1.6.0, so Feather won't show it as an update over that one: install it from this source to get these changes.\n\nInstall: in Feather, sign it with the same certificate as your installed BitChord and install it over the existing app (don't delete the old one, or your downloads and settings go with it).",
+          "downloadURL": "https://github.com/lalith14/BitChord/releases/download/lalith-1.6.0-35-6d84813/BitChord-1.6.0-35-6d84813.ipa",
+          "size": 54606245,
+          "sha256": "be23f87ba1f38592889c19d742e0acbf81e1bb77363162868e521e937cd0a4b3",
+          "minOSVersion": "17.0"
+        },
         {
           "version": "1.6.0",
           "buildVersion": "34",
@@ -110,16 +120,6 @@
           "downloadURL": "https://github.com/lalith14/BitChord/releases/download/lalith-1.4.0-24-ef6a9ca/BitChord-1.4.0-24-ef6a9ca.ipa",
           "size": 53495681,
           "sha256": "4f46a4b849e416376e5d4df1496f9db82e4821c1b2dd665c004219e26849685e",
-          "minOSVersion": "17.0"
-        },
-        {
-          "version": "1.4.0",
-          "buildVersion": "23",
-          "date": "2026-12-17T04:12:17Z",
-          "localizedDescription": "What's new in this build:\n• New \"Pure YouTube recommendations\" setting (on): Home, AutoPlay and radio come straight from YouTube Music for your account, with none of BitChord's own picks.\n• New \"Recommendations country\" and \"Recommendations language\" settings, set to India and English (India).\n• Songs played from the add-on now count in your YouTube history, and likes on them reach YouTube, so YouTube's suggestions keep learning your taste.\n• Playing from a YouTube playlist, AutoPlay continues with that playlist's mix, as YouTube Music does.\n\nVersion 1.4.0 (23), the same number as the original BitChord 1.4.0, so Feather won't show it as an update over that one: install it from this source to get these changes.\n\nInstall: in Feather, sign it with the same certificate as your installed BitChord and install it over the existing app (don't delete the old one, or your downloads and settings go with it).",
-          "downloadURL": "https://github.com/lalith14/BitChord/releases/download/lalith-1.4.0-23-3014a18/BitChord-1.4.0-23-3014a18.ipa",
-          "size": 53418242,
-          "sha256": "9587cf0562cc6938ed87a480effee8bc5a34676f5269cf133ed148e0d84a7801",
           "minOSVersion": "17.0"
         }
       ],
