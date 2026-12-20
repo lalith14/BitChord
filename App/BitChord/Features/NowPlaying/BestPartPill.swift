@@ -1,5 +1,4 @@
 // Liquid Glass Best Part skip pill anchored over player artwork.
-import AVFoundation
 import BitChordCore
 import Playback
 import SwiftUI
@@ -86,19 +85,10 @@ struct PlayerStatsLineBelow: View {
 
     @State private var shownSince = Date()
     @State private var loggedFor: String?
-    /// The Hi-Res check's short verdict for this song, once it has run.
-    @State private var hiResVerdict: (song: String, text: String)?
-    @Environment(PlayerController.self) private var player
-
-    private var shown: String? {
-        guard let line else { return nil }
-        guard let verdict = hiResVerdict, verdict.song == song.videoId else { return line }
-        return "\(line) · \(verdict.text)"
-    }
 
     var body: some View {
         Button(action: onTap) {
-            Text(shown ?? "Reading audio…")
+            Text(line ?? "Reading audio…")
                 .font(.caption2.weight(.semibold))
                 .monospacedDigit()
                 .foregroundStyle(.white.opacity(line == nil ? 0.45 : 0.72))
@@ -106,7 +96,7 @@ struct PlayerStatsLineBelow: View {
                 .minimumScaleFactor(0.8)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .contentShape(Rectangle())
-                .animation(.easeInOut(duration: 0.25), value: shown)
+                .animation(.easeInOut(duration: 0.25), value: line)
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("nowPlaying.nerdStats")
@@ -118,84 +108,6 @@ struct PlayerStatsLineBelow: View {
             let wait = Date().timeIntervalSince(shownSince)
             TrackLog.d("Player", String(format: "stats line under the cover for '%@': %@ (measured %.1f s after the song came up)",
                                         song.title, now, wait), about: song.videoId)
-        }
-        .task(id: "\(song.videoId)|\(Self.isLossless(line))") { await checkHiRes() }
-    }
-
-    /// Verdicts already worked out this session, by song: the player can close and reopen
-    /// without the check running again or the verdict vanishing for 12 s.
-    @MainActor static var verdicts: [String: String] = [:]
-
-    static func isLossless(_ line: String?) -> Bool {
-        guard let line = line?.uppercased() else { return false }
-        return line.hasPrefix("FLAC") || line.hasPrefix("ALAC") || line.contains("LOSSLESS")
-    }
-
-    /// The Hi-Res check (idea from tcvrf1266-cell's BitChord-iOS fork, which took it from Mornye):
-    /// once a lossless song has played 12 s, three 8 s excerpts are decoded and their spectrum read.
-    /// A brick-wall cut below 20 kHz means the file was made from an MP3/AAC; a hi-res file with
-    /// nothing above the CD band was made from a CD copy. Once per song, logged either way.
-    private func checkHiRes() async {
-        guard Self.isLossless(line) else { return }
-        let id = song.videoId, title = song.title
-        if let known = Self.verdicts[id] {
-            hiResVerdict = (id, known)
-            return
-        }
-        try? await Task.sleep(for: .seconds(12))
-        // A stream is read only once it is whole on the phone (see `currentAssetForAnalysis`):
-        // checked every 10 s while the song plays.
-        var target: (itemID: String, asset: AVURLAsset)?
-        var waited = false
-        while !Task.isCancelled, target == nil {
-            switch await player.engine.currentAssetForAnalysis() {
-            case .success(let found):
-                target = found
-            case .failure(.streamStillLoading):
-                if !waited {
-                    TrackLog.d("Player", "Hi-Res check '\(title)': waiting until the whole song is on the phone", about: id)
-                    waited = true
-                }
-                try? await Task.sleep(for: .seconds(10))
-            case .failure(.nothing):
-                TrackLog.d("Player", "Hi-Res check '\(title)': skipped (nothing readable is playing, e.g. a streamed playlist)", about: id)
-                return
-            }
-        }
-        guard !Task.isCancelled, let target else { return }
-        let itemID = target.itemID, asset = target.asset
-        TrackLog.d("Player", "Hi-Res check '\(title)': reading three 8 s excerpts", about: id)
-        let started = Date()
-        do {
-            let verdict = try await Task.detached(priority: .utility) { try await SpectralCheck.run(asset: asset) }.value
-            guard !Task.isCancelled, player.engine.currentItem?.id == itemID else { return }
-            let khz = String(format: "%.1f", verdict.ceilingHz / 1_000)
-            let rate = String(format: "%.1f", verdict.sampleRate / 1_000)
-            let short: String?
-            let why: String
-            switch verdict.kind {
-            case .fullBand:
-                short = verdict.sampleRate > 50_000 ? "True hi-res" : "Full band"
-                why = "real lossless: sound reaches \(khz) kHz of a \(rate) kHz file"
-            case .lossyOrigin:
-                short = "Maybe from MP3/AAC"
-                why = "sound stops dead at \(khz) kHz, the cut an MP3/AAC encoder leaves"
-            case .upsampledFromCD:
-                short = "CD upscaled"
-                why = "a \(rate) kHz file with nothing above the CD band (\(khz) kHz)"
-            case .inconclusive:
-                short = nil
-                why = "inconclusive (too quiet, short or unusual to tell)"
-            }
-            TrackLog.i("Player", String(format: "Hi-Res check '%@': %@ (%.1f s)", title, why, Date().timeIntervalSince(started)), about: id)
-            if let short {
-                hiResVerdict = (id, short)
-                Self.verdicts[id] = short
-            }
-        } catch is CancellationError {
-            return
-        } catch {
-            TrackLog.w("Player", "Hi-Res check '\(title)': could not read the audio (\(error.localizedDescription))", about: id)
         }
     }
 }
