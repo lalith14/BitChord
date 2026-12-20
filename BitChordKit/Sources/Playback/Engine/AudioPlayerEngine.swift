@@ -287,6 +287,10 @@ public final class AudioPlayerEngine {
     @ObservationIgnored var silenceScanFailures: Set<String> = []
     /// The deck and entry the live skip-silence fallback is fast-forwarding, if it is.
     @ObservationIgnored var liveSkip: (deck: PlaybackDeck, entry: DeckEntry)?
+    /// When the live fast-forward began and from where, for its safety stop.
+    @ObservationIgnored var liveSkipBegan: (at: Date, from: TimeInterval)?
+    /// Items whose live fast-forward hit the safety stop: no more live skipping for them this time.
+    @ObservationIgnored var liveSkipHeld: Set<String> = []
 
     public init(configuration: Configuration = Configuration()) {
         self.configuration = configuration
