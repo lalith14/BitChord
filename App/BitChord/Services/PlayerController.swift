@@ -112,6 +112,8 @@ final class PlayerController {
     @ObservationIgnored let likeState: LikeState
     @ObservationIgnored var localPlaylistStore: () -> LocalPlaylistStore? = { nil }
     @ObservationIgnored let processors: [AudioDSPProcessor]
+    /// The track whose peak-limiter count is being gathered, reported when the song changes.
+    @ObservationIgnored private var limiterTrack: String?
 
     /// The newest bass beat either deck has heard, as ``BassOnsetDetector/Event/packed`` (its time
     /// in the high bits, so the larger is the newer); 0 for none. Only while ``setBassListening(_:)``
@@ -1381,6 +1383,16 @@ extension PlayerController: AudioPlayerEngineDelegate {
     }
 
     func audioPlayerEngine(_ engine: AudioPlayerEngine, didChangeItemTo item: PlayableItem, reason: ItemChangeReason) {
+        let ending = limiterTrack
+        limiterTrack = item.trackID
+        let reports = processors.compactMap { $0.takeLimiterReport() }
+        if let ending, ending != item.trackID, !reports.isEmpty {
+            let caught = reports.reduce(0, +)
+            TrackLog.d("DSP", caught > 0
+                ? "Peak limiter turned down \(caught) loud moments in the last song (they would have crackled)"
+                : "Peak limiter was on for the last song (equaliser or spatial audio) and nothing needed catching",
+                about: ending)
+        }
         switch reason {
         case .requested:
             break

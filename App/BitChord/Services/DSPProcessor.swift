@@ -149,20 +149,20 @@ final class AudioDSPProcessor: PlaybackAudioProcessor, @unchecked Sendable {
     }
 
     func beginItem(_ item: PlayableItem, loudnessDb: Double?) {
+        // Render thread: nothing here may log, allocate or wait on a lock. (Build 33 logged the
+        // limiter's count from here and took a lock, which cost a short gap at each song's start.)
         let figure = loudnessDb ?? facts.loudness(for: item)
-        let previous = began.withLockIfAvailable { $0?.trackID } ?? nil
-        let caught = chain.takeLimiterCount()
-        if let previous, previous != item.trackID {
-            let (eq, spatial) = state.withLock { ($0.settings.equalizer.isEnabled, $0.settings.spatialAudio) }
-            if eq || spatial {
-                TrackLog.d("DSP", caught > 0
-                    ? "Peak limiter turned down \(caught) loud moments in the last song (they would have crackled)"
-                    : "Peak limiter was on for the last song (equaliser or spatial audio) and nothing needed catching",
-                    about: previous)
-            }
-        }
         _ = began.withLockIfAvailable { $0 = (item.trackID, figure != nil) }
         chain.loudness.setTrackLoudness(figure)
+    }
+
+    /// Main actor, when the song changes: how often the peak limiter acted on this deck since the
+    /// last call, or nil while the equaliser and spatial audio are both off (it is idle then).
+    @MainActor
+    func takeLimiterReport() -> Int64? {
+        let caught = chain.takeLimiterCount()
+        let (eq, spatial) = state.withLock { ($0.settings.equalizer.isEnabled, $0.settings.spatialAudio) }
+        return eq || spatial ? caught : nil
     }
 
     /// The track this chain last began, and whether it had a figure then.
