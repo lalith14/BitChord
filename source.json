@@ -14,14 +14,24 @@
       "subtitle": "Open-source YouTube Music client",
       "localizedDescription": "Listen on iPhone and iPad with synced lyrics, offline downloads and Listen Together rooms. Import local tracks from Files or connect to your SMB and WebDAV music libraries.",
       "iconURL": "https://raw.githubusercontent.com/lalith14/BitChord/main/docs/assets/bitchord-icon-192.png",
-      "version": "1.6.0",
-      "versionDate": "2026-12-20T05:20:27Z",
-      "versionDescription": "What's new in this build:\n• Fixed a short pause right after a song starts (since build 33).\n\nVersion 1.6.0 (36), the same number as the original BitChord 1.6.0, so Feather won't show it as an update over that one: install it from this source to get these changes.\n\nInstall: in Feather, sign it with the same certificate as your installed BitChord and install it over the existing app (don't delete the old one, or your downloads and settings go with it).",
-      "downloadURL": "https://github.com/lalith14/BitChord/releases/download/lalith-1.6.0-36-9e98de4/BitChord-1.6.0-36-9e98de4.ipa",
-      "size": 54606294,
-      "sha256": "7d8a24975df6cea699d20dc11f870d8054be0e18ff956f710b15d809714db1f7",
+      "version": "1.7.0",
+      "versionDate": "2026-12-21T07:32:18Z",
+      "versionDescription": "What's new in this build:\n• Merged Karthik's v1.7.0: Liquid Glass look, Pure Audio Mode for USB DACs, an optional proxy, background Drive and playlist sync, and faster music-video matching.\n• The Lock Screen card now checks that it really moved on to the new song, and tries again if it didn't.\n• (no visible change; lets build 37 finish.)\n\nVersion 1.7.0 (37), the same number as the original BitChord 1.7.0, so Feather won't show it as an update over that one: install it from this source to get these changes.\n\nInstall: in Feather, sign it with the same certificate as your installed BitChord and install it over the existing app (don't delete the old one, or your downloads and settings go with it).",
+      "downloadURL": "https://github.com/lalith14/BitChord/releases/download/lalith-1.7.0-37-e75d45e/BitChord-1.7.0-37-e75d45e.ipa",
+      "size": 54800332,
+      "sha256": "c0c860d956540bf955a4aee2b6f0e97c444bdc3f58622b12c70ee14690a99848",
       "minOSVersion": "17.0",
       "versions": [
+        {
+          "version": "1.7.0",
+          "buildVersion": "37",
+          "date": "2026-12-21T07:32:18Z",
+          "localizedDescription": "What's new in this build:\n• Merged Karthik's v1.7.0: Liquid Glass look, Pure Audio Mode for USB DACs, an optional proxy, background Drive and playlist sync, and faster music-video matching.\n• The Lock Screen card now checks that it really moved on to the new song, and tries again if it didn't.\n• (no visible change; lets build 37 finish.)\n\nVersion 1.7.0 (37), the same number as the original BitChord 1.7.0, so Feather won't show it as an update over that one: install it from this source to get these changes.\n\nInstall: in Feather, sign it with the same certificate as your installed BitChord and install it over the existing app (don't delete the old one, or your downloads and settings go with it).",
+          "downloadURL": "https://github.com/lalith14/BitChord/releases/download/lalith-1.7.0-37-e75d45e/BitChord-1.7.0-37-e75d45e.ipa",
+          "size": 54800332,
+          "sha256": "c0c860d956540bf955a4aee2b6f0e97c444bdc3f58622b12c70ee14690a99848",
+          "minOSVersion": "17.0"
+        },
         {
           "version": "1.6.0",
           "buildVersion": "36",
@@ -110,16 +120,6 @@
           "downloadURL": "https://github.com/lalith14/BitChord/releases/download/lalith-1.4.0-26-27b4f31/BitChord-1.4.0-26-27b4f31.ipa",
           "size": 53603915,
           "sha256": "9341c431bce718610a7288e5a183baa9d44920b4bdff21d15cec3d8f427f70ef",
-          "minOSVersion": "17.0"
-        },
-        {
-          "version": "1.4.0",
-          "buildVersion": "25",
-          "date": "2026-12-17T08:25:44Z",
-          "localizedDescription": "What's new in this build:\n• Add-ons are now tried one at a time in your Sources order; a backup copy of an add-on is only used when the first one fails or hits its limit.\n• Swiping a song to queue it is off (Settings, \"Swipe songs to queue\"), which should stop playlists from sticking while you scroll.\n• Removed the extra search button and picture from the top of Home.\n\nVersion 1.4.0 (25), the same number as the original BitChord 1.4.0, so Feather won't show it as an update over that one: install it from this source to get these changes.\n\nInstall: in Feather, sign it with the same certificate as your installed BitChord and install it over the existing app (don't delete the old one, or your downloads and settings go with it).",
-          "downloadURL": "https://github.com/lalith14/BitChord/releases/download/lalith-1.4.0-25-1aa65d7/BitChord-1.4.0-25-1aa65d7.ipa",
-          "size": 53468750,
-          "sha256": "4b0cd9d7922ef299c4da6dee8d976247ce0f9ecea52a9330935dcbfbbf026192",
           "minOSVersion": "17.0"
         }
       ],
