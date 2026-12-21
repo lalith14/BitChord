@@ -26,7 +26,6 @@ Everything in Karthik's version (currently v1.7.0), plus:
 
 ### Settings that make sense
 
-<img src=".github/assets/lalith-settings.png" alt="The Playback page in the new Settings" width="270" align="right">
 
 - Laid out like the iPhone's own Settings: your account at the top, then 15 pages in 5 groups (Listening, What you see, Offline and data, On your iPhone, Help).
 - Every setting has a plain-English name and a one-line description of what it does.
