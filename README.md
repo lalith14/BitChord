@@ -2,216 +2,70 @@
 
 <img src=".github/assets/icon.png" alt="BitChord app icon" width="112" height="112">
 
-# BitChord iOS (iPhone & iPad)
+# BitChord for iPhone (lalith14's build)
 
-**Native iOS client for [BitChord](https://github.com/kushagrasinghx/BitChord) (iPhone &amp; iPad), developed & maintained on iOS by [Karthik (K007-K)](https://github.com/K007-K).**<br>
-Open-source YouTube Music client · Hi-Res Lossless add-ons · Home &amp; Lock Screen widgets · Google Drive backup · Automix · Listen Together.
+A personal build of [Karthik's BitChord for iOS](https://github.com/K007-K/BitChord), the open-source YouTube Music app with lossless add-ons. Same app, with smoother playback, a simpler Settings screen and a few extras.
 
-<br>
-
-[![Website](https://img.shields.io/badge/website-bitchord--ios.vercel.app-000000?style=for-the-badge&logo=vercel&logoColor=white)](https://bitchord-ios.vercel.app)
-[![Discord](https://img.shields.io/badge/Discord-Join_Community-5865F2?style=for-the-badge&logo=discord&logoColor=white)](https://discord.gg/pDdKfrdHY6)
-[![Release](https://img.shields.io/github/v/release/K007-K/BitChord?style=for-the-badge&label=release&color=2F81F7)](https://github.com/K007-K/BitChord/releases/latest)
-[![License](https://img.shields.io/badge/license-GPL--3.0-E8743B?style=for-the-badge)](LICENSE)
-[![Platforms](https://img.shields.io/badge/iOS_17+-F5263F?style=for-the-badge)](#download)
-
-[![Swift](https://img.shields.io/badge/SwiftUI-F05138?logo=swift&logoColor=white)](App)
-[![WidgetKit](https://img.shields.io/badge/WidgetKit-0071E3?logo=apple&logoColor=white)](App/BitChordWidget)
-[![AppIntents](https://img.shields.io/badge/AppIntents-34C759?logo=apple&logoColor=white)](App/BitChord/Intents)
-
-**[Website](https://bitchord-ios.vercel.app)** · **[Discord](https://discord.gg/pDdKfrdHY6)** · **[Download](#download)** · **[Features](#features)** · **[Install](#install)** · **[Build from source](#build-from-source)** · **[Contributing](#contributing)** · **[Disclaimer](#disclaimer--legal-notice)**
-
-<br>
-
-<img src=".github/assets/showcase.png" alt="BitChord on iPhone — Now Playing, Lyrics and Artist view" width="900">
-
-<br>
+**[Install](#install)** · **[What's different](#whats-different)** · **[Credits](#credits)** · **[Disclaimer](#disclaimer)**
 
 </div>
-
-> [!IMPORTANT]
-> BitChord for iPhone is developed and maintained by [K007-K](https://github.com/K007-K), extending an initial base iOS port by [maanya145](https://github.com/maanya145/BitChord-iOS) derived from [BitChord](https://github.com/kushagrasinghx/BitChord) by [Kushagra Singh](https://github.com/kushagrasinghx). It is not affiliated with, endorsed by, or connected to YouTube or Google in any way. Use it at your own discretion.
-
-## Download
-
-<div align="center">
-
-<a href="https://github.com/K007-K/BitChord/releases/latest"><img src="https://img.shields.io/badge/Download_IPA-v1.4.0-2F81F7?style=for-the-badge&logo=apple&logoColor=white" alt="Download IPA" height="52"></a>
-
-<sub><b>iPhone &amp; iPad:</b> sideload IPA for iOS 17 or later &nbsp;·&nbsp; Install via AltStore / SideStore (live widgets) or eSign &nbsp;·&nbsp; In-app updater included</sub>
-
-</div>
-
-The IPA is attached to the [latest release](https://github.com/K007-K/BitChord/releases/latest). Once installed, go to **Settings → Updates → Check for Updates** to download future versions directly from within the app — no Mac needed after the first install.
-
-## Features
-
-<table>
-<tr>
-<td width="50%" valign="top">
-
-<h3>Playback</h3>
-
-<ul>
-  <li><b>Search, browse and play</b> anything available on YouTube Music across home, explore, charts, radio mixes, and playlists.</li>
-  <li><b>Hi-Res lossless &amp; Dolby Atmos</b> — FLAC/ALAC and immersive mixes from configured add-on sources, with YouTube Music as fallback.</li>
-  <li><b>Gapless playback with true crossfade</b>, adjustable <code>0–12s</code>.</li>
-  <li><b>Automix</b> — DJ-style transitions with beat-matching and tempo alignment (Core ML Neural Engine acceleration + DSP fallback).</li>
-  <li><b>Offline downloads</b> — save tracks with embedded metadata and lyrics, plus <b>Keep Liked Songs Downloaded</b> and <b>Auto-Sync Playlists</b>.</li>
-  <li><b>Local &amp; network library</b> — import files from the Files app or stream directly from <b>SMB</b> and <b>WebDAV</b> shares.</li>
-  <li><b>Background &amp; Apple playback</b> — Lock Screen, Control Center, Dynamic Island, and <b>CarPlay</b> integration.</li>
-  <li><b>Apple-like lyrics animation</b> — credit to <a href="https://github.com/binimum/am-lyrics">binimum</a>.</li>
-</ul>
-
-<h3>Connectivity &amp; Accounts</h3>
-
-<ul>
-  <li><b>Sign in with your Google account</b> for personalized feeds, library sync, and multi-channel profile switching.</li>
-  <li><b>Listen Together</b> — host or join live listening parties synced across iOS and Android via code, link, or QR.</li>
-  <li><b>Google Drive &amp; offline backup</b> — back up and restore your library, history, Replay stats, and settings.</li>
-  <li><b>Discord Rich Presence</b> — in-app sign-in with live track, artist, album, progress, and optional audio quality specs.</li>
-  <li><b>Scrobbling</b> to <b>Last.fm</b> and <b>ListenBrainz</b> with offline queuing.</li>
-  <li><b>Pluggable add-on sources</b> — add, test, health-check, enable/disable, and reorder audio sources (available in <a href="https://discord.gg/pDdKfrdHY6">our Discord</a>).</li>
-  <li><b>In-app updates</b> — <b>Settings → Updates → Check for Updates</b> downloads new IPA releases right inside BitChord.</li>
-</ul>
-
-</td>
-<td width="50%" valign="top">
-
-<h3>Experience</h3>
-
-<ul>
-  <li><b>Animated album canvas</b> — optional looping <b>Spotify Canvas</b> motion artwork on the Now Playing screen.</li>
-  <li><b>Word-synced lyrics</b> — word/syllable-level highlighting, line-synced fallback, real-time translation, timing offset control, <b>Best Part</b> jump, and shareable lyric cards.</li>
-  <li><b>Lyrics providers</b> — <b>BiniLyrics</b>, <b>BetterLyrics</b>, <b>LyricsPlus</b>, <b>SimpMusic</b>, <b>Unison</b>, <b>YouTube Captions</b>, <b>YouTube Music</b>, <b>Megalobiz</b>, <b>KuGou</b>, <b>LRCLIB</b>, and <b>Genius</b> fallback.</li>
-  <li><b>Dynamic, artwork-driven theming</b> — mesh gradients and adaptive colors extracted from album art.</li>
-  <li><b>Liquid Glass UI</b> — native SwiftUI translucent floating dock, sheets, and playback controls crafted for <b>iPhone &amp; iPad</b>.</li>
-  <li><b>Home &amp; Lock Screen widgets</b> — 4 Home sizes across 4 styles (<b>Artwork · Glass · Vinyl · Minimal</b>) with transparent wallpaper placement, plus 5 Lock Screen styles.</li>
-  <li><b>Replay stories</b> — listening stats by period with animated story cards and shareable posters.</li>
-  <li><b>Share Extension &amp; App Intents</b> — open YouTube / YouTube Music links in BitChord and control playback via Siri &amp; Shortcuts.</li>
-</ul>
-
-<h3>Controls &amp; Tweaks</h3>
-
-<ul>
-  <li><b>Per-network audio quality</b> — separate quality ceilings for Wi-Fi and mobile data.</li>
-  <li><b>Playback speed &amp; silence skip</b> — adjustable playback speed (<code>0.5×–2.0×</code>) and skip silence.</li>
-  <li><b>Sleep timer</b> — fixed presets or &ldquo;stop after this track&rdquo;.</li>
-  <li><b>Parametric Equalizer &amp; DSP</b> — 7-band EQ (<code>±12 dB</code>), tone pad, loudness normalization, and stereo widening.</li>
-  <li><b>Queue &amp; library tools</b> — swipe-to-remove queue items, drag-and-drop playlist reordering, multi-select actions with undo, and in-playlist search.</li>
-  <li><b>Stats for nerds</b> — codec, bit depth, sample rate, and full audio pipeline inspection from Now Playing, plus custom app icons.</li>
-</ul>
-
-</td>
-</tr>
-</table>
 
 ## Install
 
-### AltStore / SideStore (Recommended for live widgets)
+Add this source to **Feather** (or AltStore / SideStore). New builds appear there automatically:
 
-1. Download the IPA from the [latest release](https://github.com/K007-K/BitChord/releases/latest).
-2. Add and install it via AltStore or SideStore.
-3. Home Screen &amp; Lock Screen widgets show **live now-playing data** because the App Group entitlement is preserved.
-
-### eSign (Mac-free / free certificate)
-
-1. Download the IPA from the [latest release](https://github.com/K007-K/BitChord/releases/latest).
-2. Import into [eSign](https://esign.yyyue.xyz/) and install.
-3. Open BitChord → **Settings → Updates → Check for Updates** for future updates.
-
-> [!NOTE]
-> Free eSign certificates strip the App Group entitlement, so Home &amp; Lock Screen widgets display a styled placeholder instead of live track data. Everything else in the app works fully.
-
-## Build from Source
-
-### Requirements
-
-- macOS with **Xcode 16 or later** (CI builds &amp; tests with **Xcode 26** on `macos-26`).
-- An Apple Developer account (free tier works for local builds and device installs).
-
-### Steps
-
-```sh
-git clone https://github.com/K007-K/BitChord.git
-cd BitChord
-open BitChord.xcworkspace
+```
+https://raw.githubusercontent.com/lalith14/BitChord/feather-source/source.json
 ```
 
-Select the `BitChord` scheme, choose your device or simulator, and build (⌘B). Sign in with your Apple account in Xcode if prompted — a free account is enough.
+Or download the IPA from [Releases](https://github.com/lalith14/BitChord/releases). Needs iOS 17 or later.
 
-> [!NOTE]
-> The project uses a local ONNX Runtime stub so the build works without the upstream Swift package. No extra steps needed.
+## What's different
 
-<details>
-<summary><b>Build unsigned IPA (for eSign)</b></summary>
+Everything in Karthik's version (currently v1.7.0), plus:
 
-<br>
+### Settings that make sense
 
-```sh
-xcodebuild \
-  -workspace BitChord.xcworkspace \
-  -scheme BitChord \
-  -configuration Release \
-  -destination "generic/platform=iOS" \
-  CODE_SIGNING_ALLOWED=NO \
-  CODE_SIGNING_REQUIRED=NO \
-  build
-```
+<img src=".github/assets/lalith-settings.png" alt="The Playback page in the new Settings" width="270" align="right">
 
-Then wrap the `.app` in a `Payload/` folder and zip it as `.ipa`.
+- Laid out like the iPhone's own Settings: your account at the top, then 15 pages in 5 groups (Listening, What you see, Offline and data, On your iPhone, Help).
+- Every setting has a plain-English name and a one-line description of what it does.
+- Search shows which page each result is on.
 
-</details>
+<br clear="right">
 
-<details>
-<summary><b>Optional Listen Together server</b></summary>
+### Playback
 
-<br>
+- **Songs start fast.** If an add-on is busy ("too many requests"), it's rested for a few minutes and the next one is used, so songs start in about 1 to 2 seconds instead of 12.
+- **Add-ons are asked one at a time, in your order.** Your backup copy really is a backup.
+- **Fake "lossless" copies are skipped.** A short preview padded with silence is spotted and passed over.
+- **Adapt to your connection** (on by default): quality steps down on a slow connection instead of stuttering, then back up.
+- **Tamil and English titles** match your add-ons on either half of a two-script title.
+- **Even volume and no crackle:** downloaded files use their own ReplayGain tag, and a limiter stops the equaliser and spatial audio from distorting.
+- **Recommendations country** for YouTube (set to India by default), and a **Pure YouTube** mode that shows Home exactly as YouTube Music does for your account.
 
-The app does not ship with a hosted Listen Together service. Enter a compatible server URL in **Settings → Listen Together**, or leave it blank to use the default community server.
+### Look
 
-</details>
+- **Moving cover colours** behind the player that pulse with the bass (can be turned off).
+- **Apple Music-style lyrics**, with letter-by-letter highlighting.
+- **Lock Screen:** songs without a moving cover still fill the Lock Screen with their cover, and the Live Activity matches iOS's own style.
+- **Pure black (OLED)** option for dark mode.
+- **Hide Artists, Subscriptions or Podcasts** in Library.
 
-<details>
-<summary><b>Optional Automix models</b></summary>
+### Behind the scenes
 
-<br>
+- Detailed logs (Settings › Advanced and logs) that show what the app did and why, which makes problems quick to find.
+- Builds run automatically on GitHub, with Codemagic as a backup, and publish straight to the Feather source.
 
-Automix works without downloaded models using its built-in tempo and DSP fallbacks. When a Core ML beat model is present the Neural Engine accelerates the analysis pass. No model is bundled with the app.
+## Credits
 
-</details>
+- **[Karthik (K007-K)](https://github.com/K007-K/BitChord)** develops and maintains BitChord for iOS. This build follows his releases.
+- **[maanya145](https://github.com/maanya145/BitChord-iOS)** made the first iOS port.
+- **[Kushagra Singh](https://github.com/kushagrasinghx/BitChord)** made the original Android BitChord.
+- Ideas borrowed from other BitChord-iOS forks, each credited in the code: [tcvrf1266-cell](https://github.com/tcvrf1266-cell/BitChord-iOS) (fake-lossless check, ReplayGain, connection-based quality, pure black), [Rapiel](https://github.com/Rapiel/BitChord-iOS) (peak limiter), [hajimAIM](https://github.com/hajimAIM/BitChord-iOS) (two-script titles), [ACOPS1206](https://github.com/ACOPS1206/BitChord-iOS) (moving backdrop and bass pulse, lyrics motion), [Lxxnnc](https://github.com/Lxxnnc/LanceChord) (Lock Screen cover, landscape cover) and [Duduron](https://github.com/Duduron/BitChord-iOS) (hiding Library rows).
 
-## Contributing
+Licensed under [GPL-3.0](LICENSE), the same as BitChord.
 
-Bug reports, ideas and pull requests are welcome in [Issues](https://github.com/K007-K/BitChord/issues) and [Pull requests](https://github.com/K007-K/BitChord/pulls). Please include your device, iOS version, and BitChord version (shown in **Settings → Updates**).
+## Disclaimer
 
-<div align="center">
-
-**Developed & maintained by**
-
-<a href="https://github.com/K007-K"><img src="https://github.com/K007-K.png" width="64" height="64" style="border-radius:50%" alt="K007-K"></a>
-
-</div>
-
-## Disclaimer & Legal Notice
-
-BitChord is an independent, unofficial third-party music player and client. It is not affiliated with or endorsed by Google LLC, YouTube Music, or the providers of any configured sources.
-
-- **No Media Hosting:** BitChord does not operate a hosted music catalog. It plays local libraries and accesses configured sources and third-party services; downloads are stored on the listener's device.
-- **Fair Use & API Usage:** BitChord is created for personal, research, educational and fair-use purposes. It does not grant rights to music or other content. You are responsible for ensuring your use complies with applicable copyright law and the terms of the services and APIs you choose to access, including YouTube and YouTube Music.
-- **No warranty and limitation of liability:** The software is provided without warranty and liability is limited as stated in Sections 15 and 16 of [`LICENSE`](LICENSE).
-- **Copyleft:** GPLv3 allows redistribution, including for a fee, subject to its terms. Distributors of GPLv3-covered binaries must meet the corresponding-source and notice requirements.
-
-## Credits and Licenses
-
-Core iOS features, integrations, widgets, and releases Copyright © 2026 [K007-K](https://github.com/K007-K), licensed under GPLv3, extending an initial base iOS port by [maanya145](https://github.com/maanya145/BitChord-iOS) derived from [BitChord](https://github.com/kushagrasinghx/BitChord) (Copyright © Kushagra Singh and BitChord contributors, GPLv3).
-
-YouTube stream extraction uses [InnerTubeX](https://github.com/MetrolistGroup/innertubex). Some analyzer code was ported from [Orchard](https://github.com/SFG5453/Orchard) by SFG545 through BitChord's Android implementation; those files retain their AGPLv3 terms. The upstream README credits [binimum/am-lyrics](https://github.com/binimum/am-lyrics) for the Apple-like lyrics animation; that credit is preserved here.
-
-Third-party libraries: [AMSMB2](https://github.com/amosavian/AMSMB2) (LGPL-2.1) for SMB shares · [ONNX Runtime](https://github.com/microsoft/onnxruntime-swift-package-manager) (MIT) for Automix models · Beat This! (CPJKU) and Open-Unmix (Inria/SigSep) ML models. See [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) for the full list.
-
-## License
-
-The project is licensed under the **GNU General Public License v3.0 (GPLv3)**; see [`LICENSE`](LICENSE). Some files and bundled dependencies carry additional or separate terms. Read [`THIRD-PARTY-NOTICES.md`](THIRD-PARTY-NOTICES.md) and individual source headers before redistributing or modifying those components.
-
-Binary releases: every GitHub release is built from its tagged commit, and that tag's source archive is the Corresponding Source (GPLv3 §6).
+This is an unofficial, personal build. It is not affiliated with, endorsed by, or connected to YouTube, Google or Apple. Use it at your own discretion.
