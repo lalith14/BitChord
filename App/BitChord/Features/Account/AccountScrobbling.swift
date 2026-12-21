@@ -1,5 +1,6 @@
 import AuthenticationServices
 import BitChordCore
+import CryptoKit
 import Foundation
 import Integrations
 import UIKit
@@ -114,6 +115,39 @@ enum AccountScrobbling {
         }
     }
 
+    /// Bind this browser attempt to a random verifier that never appears in the callback URL.
+    static func managedSignIn() async throws -> LastFMSessionInfo {
+        do {
+            guard let relay = LastFMRelay.url,
+                  var parts = URLComponents(url: relay, resolvingAgainstBaseURL: false) else {
+                throw LastFMError.missingCredentials
+            }
+            let verifier = SymmetricKey(size: .bits256).withUnsafeBytes { bytes in
+                bytes.map { String(format: "%02x", $0) }.joined()
+            }
+            let challenge = SHA256.hash(data: Data(verifier.utf8)).map { String(format: "%02x", $0) }.joined()
+            parts.queryItems = [URLQueryItem(name: "challenge", value: challenge)]
+            guard let url = parts.url else { throw LastFMError.missingCredentials }
+            let result = try await openWebAuthSession(url: url, callbackScheme: "bitchord")
+            guard result.scheme == "bitchord", result.host == "lastfm-auth", result.path.isEmpty,
+                  let items = URLComponents(url: result, resolvingAgainstBaseURL: false)?.queryItems else {
+                throw URLError(.badServerResponse)
+            }
+            if items.contains(where: { $0.name == "error" && $0.value == "denied" }) {
+                throw CancellationError()
+            }
+            guard let code = items.first(where: { $0.name == "code" })?.value, !code.isEmpty else {
+                throw LastFMError(code: 11, message: L10n.tr("lastfm_unavailable"))
+            }
+            return try await LastFMRelay.exchange(code: code, verifier: verifier)
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch {
+            TrackLog.w("Scrobbling", "Managed Last.fm sign-in failed")
+            throw error
+        }
+    }
+
     /// Opens Last.fm's web authorization flow via `ASWebAuthenticationSession` and exchanges the callback
     /// token for a session key. Supports accounts using Google/Apple sign-in or 2FA.
     static func liveLastfmBrowserSignIn(settings: AppSettings) -> () async throws -> LastFMSessionInfo {
@@ -131,6 +165,9 @@ enum AccountScrobbling {
                     throw LastFMError.missingCredentials
                 }
                 let returnedURL = try await openWebAuthSession(url: authURL, callbackScheme: "bitchord")
+                guard returnedURL.host == callbackURL.host, returnedURL.path == callbackURL.path else {
+                    throw URLError(.badServerResponse)
+                }
                 let token = URLComponents(url: returnedURL, resolvingAgainstBaseURL: false)?
                     .queryItems?
                     .first(where: { $0.name == "token" })?

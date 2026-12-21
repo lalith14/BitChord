@@ -15,14 +15,18 @@ import UIKit
 // fades them; only what moves with the clock (the sweep, the lift, the swell) is redrawn per frame,
 // and only on lines the clock is actually inside.
 
-/// How far the word being sung lifts off the line (WORD_RISE).
+/// How far a sung word lifts off the line, and stays (WORD_RISE; Apple Music's, read off a frame by
+/// frame comparison, is about two points, where Android's is three).
 private let wordRise: CGFloat = 2
-/// Extra room above a row holding a swelling letter, in rises (GROW_HEADROOM).
-private let growHeadroom: CGFloat = 3
-/// The sweep's leading edge fades over this rather than ending on a cut (WIPE_FEATHER).
-private let wipeFeather: CGFloat = 30
-/// How far the bloom spreads off a letter (GLOW_RADIUS).
-private let glowRadius: CGFloat = 6
+/// Extra room above a row holding a swelling letter, in rises (GROW_HEADROOM; the same nine
+/// points it was with three-point rises).
+private let growHeadroom: CGFloat = 4.5
+/// The sweep's leading edge fades over this rather than ending on a cut (WIPE_FEATHER; Android's
+/// is 30, Apple Music's a good deal tighter).
+private let wipeFeather: CGFloat = 18
+/// How far the bloom spreads off a letter (Android's GLOW_RADIUS is 6). Apple Music's halo, read
+/// off a recording of a held word, is gone by about 4 pt from the letter.
+private let glowRadius: CGFloat = 2.5
 
 /// What the line view needs to draw one voice.
 struct LyricVoiceStyle: Equatable {
@@ -33,6 +37,8 @@ struct LyricVoiceStyle: Equatable {
     var room: CGFloat = 0
     /// Word-synced lines sweep; others light whole.
     var sweeps = true
+    /// The sweep crosses each word letter by letter (the setting); off, a word lights whole as it starts.
+    var characterSync = true
     /// Words lift and held notes swell (off with Reduce Motion).
     var rises = true
     /// The sweep's edge is feathered (only on the line being sung).
@@ -275,7 +281,7 @@ final class LyricLineUIView: UIView, LyricClockListener {
         } else if position <= line.timeMs {
             return
         } else {
-            revealed = line.revealedChars(position)
+            revealed = line.revealedChars(position, byCharacter: style.characterSync)
         }
         if revealed <= 0 { return }
         if style.feather, revealed < Float(layout.length) {
@@ -390,16 +396,42 @@ final class LyricLineUIView: UIView, LyricClockListener {
             }
             var flat: [Range<Int>] = []
             var at = row.characters.lowerBound
+            // Words that sit at the same height go down as one piece. Once risen a word stays risen,
+            // so by the end of a line nearly all of it is one run, not a draw per word.
+            var run: (range: Range<Int>, lift: CGFloat)?
+            func flushRun() {
+                guard let current = run else { return }
+                context.saveGState()
+                context.translateBy(x: 0, y: -current.lift * wordRise)
+                layout.draw(layout.glyphs(for: current.range), at: origin)
+                context.restoreGState()
+                run = nil
+            }
+            /// Puts `start..<end` at `lift`: on the floor it ends any run it sits after, at the
+            /// run's height it joins it, and otherwise it starts a run of its own.
+            func place(_ start: Int, _ end: Int, lift: CGFloat) {
+                if lift <= 0.01 {
+                    flushRun()
+                    return
+                }
+                if let current = run, abs(current.lift - lift) < 0.001 {
+                    run = (current.range.lowerBound..<end, current.lift)
+                } else {
+                    flushRun()
+                    if start > at { flat.append(at..<start) }
+                    run = (start..<end, lift)
+                }
+                at = end
+            }
             for index in line.words.indices {
                 guard let span = line.wordSpans.kGetSafe(index) else { continue }
                 let start = max(span.lowerBound, row.characters.lowerBound)
                 let end = min(span.upperBound, row.characters.upperBound)
                 guard start < end else { continue }
                 let held = line.growingAt(index).flatMap { position >= $0.startMs && position <= $0.restsAtMs ? $0 : nil }
-                let lift = CGFloat(line.wordLift(index, position))
-                if held == nil && lift <= 0.01 { continue }
-                if start > at { flat.append(at..<start) }
                 if let held {
+                    flushRun()
+                    if start > at { flat.append(at..<start) }
                     let fall = CGFloat(line.wordFall(index, position))
                     let first = span.lowerBound
                     for char in start..<end {
@@ -415,16 +447,18 @@ final class LyricLineUIView: UIView, LyricClockListener {
                         layout.draw(layout.glyphs(for: char..<(char + 1)), at: origin)
                         context.restoreGState()
                     }
+                    at = end
+                } else if style.characterSync {
+                    // The highlight moves letter by letter, so the lift does too: each letter
+                    // climbs as the singer reaches it. Letters at one height still go down as a run.
+                    for char in start..<end { place(char, char + 1, lift: CGFloat(line.charLift(char, position))) }
                 } else {
-                    context.saveGState()
-                    context.translateBy(x: 0, y: -lift * wordRise)
-                    layout.draw(layout.glyphs(for: start..<end), at: origin)
-                    context.restoreGState()
+                    place(start, end, lift: CGFloat(line.wordLift(index, position)))
                 }
-                at = end
             }
+            flushRun()
             if at < row.characters.upperBound { flat.append(at..<row.characters.upperBound) }
-            for run in flat { layout.draw(layout.glyphs(for: run), at: origin) }
+            for piece in flat { layout.draw(layout.glyphs(for: piece), at: origin) }
             context.restoreGState()
         }
     }

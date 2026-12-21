@@ -244,13 +244,13 @@ enum PlayerPipelineWording {
     /// equalizer is set to reaches it.
     @MainActor
     static func dspSettings(_ settings: AppSettings, signalPath: PlaybackSignalPath?) -> AudioPipeline.DSPSettings {
-        let tapped = signalPath.map { $0 == .processed } ?? true
+        let tapped = !settings.pureAudio && (signalPath.map { $0 == .processed } ?? true)
         return AudioPipeline.DSPSettings(
             equalizerEnabled: settings.equalizerEnabled && tapped,
             equalizerDescription: settings.equalizerEnabled ? L10n.equalizer : nil,
             spatialAudio: settings.spatialAudio && tapped,
             loudnessNormalization: settings.effectiveLoudnessNormalization && tapped,
-            playbackSpeed: settings.playbackSpeed,
+            playbackSpeed: settings.effectivePlaybackSpeed,
             tapped: tapped
         )
     }

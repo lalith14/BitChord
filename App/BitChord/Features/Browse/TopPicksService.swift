@@ -44,6 +44,13 @@ final class TopPicksModel {
         let slot: String
         let picks: [TopPick]
         let photos: [String: String]
+        // Optional so existing hourly snapshots still load after an upgrade.
+        let rotation: Rotation?
+    }
+
+    private struct Rotation: Codable {
+        var affinity: [String: Double] = [:]
+        var recent: [String] = []
     }
 
     /// Loads or refreshes picks for `listener` once home shelves or local taste are available.
@@ -52,61 +59,71 @@ final class TopPicksModel {
         homeShelves: [HomeShelf],
         listener: String?,
         signedIn: Bool,
-        stats: ReplayListeningStats
+        stats: ReplayListeningStats,
+        force: Bool = false
     ) {
         let slot = Self.hourSlot(Date())
-        if loadedListener == .some(listener), loadedSlot == slot, picks != nil {
-            return
-        }
-
-        if let stored = readDiskSnapshot(),
-           stored.listener == listener,
-           stored.slot == slot,
-           !stored.picks.isEmpty {
-            picks = stored.picks
+        if loadedListener != .some(listener) {
+            buildTask?.cancel()
+            buildTask = nil
+            loading = false
             loadedListener = .some(listener)
-            loadedSlot = slot
-            let seedPhotos = stored.photos
-            Task { await AppleArtistPhotos.shared.seed(seedPhotos) }
-            return
+            loadedSlot = nil
+            picks = nil
+        }
+        if !force, loadedSlot == slot, loading || picks != nil { return }
+
+        let stored = readDiskSnapshot().flatMap { $0.listener == listener ? $0 : nil }
+        if let stored, !stored.picks.isEmpty {
+            if picks == nil {
+                picks = Self.onePerArtist(stored.picks)
+                let seedPhotos = stored.photos
+                Task { await AppleArtistPhotos.shared.seed(seedPhotos) }
+            }
+            if !force, stored.slot == slot {
+                loadedSlot = slot
+                return
+            }
         }
 
-        let summary = stats.summary(for: .thisYear)
-        let localTaste = Self.localTaste(from: summary)
-        // Avoid firing guest `/browse` calls in unit test environments when there is no session or local taste.
-        guard signedIn || !localTaste.artists.isEmpty || !localTaste.songs.isEmpty else {
-            return
-        }
+        let localTaste = Self.localTaste(from: stats.summary(for: .thisMonth))
+        guard signedIn || !localTaste.artists.isEmpty || !localTaste.songs.isEmpty else { return }
 
-        loadedListener = .some(listener)
+        let previous = stored?.rotation ?? Rotation(recent: Self.recentIdentifiers(
+            for: picks ?? [], artists: picks?.compactMap(\.artistBrowseId) ?? [], previous: []
+        ))
         loadedSlot = slot
         buildTask?.cancel()
         loading = true
 
         buildTask = Task { [weak self] in
-            defer { self?.loading = false }
+            defer {
+                if !Task.isCancelled {
+                    self?.loading = false
+                    self?.buildTask = nil
+                }
+            }
             let built = await Self.buildPicks(
                 catalog: catalog,
                 homeShelves: homeShelves,
                 signedIn: signedIn,
-                localTaste: localTaste
+                localTaste: localTaste,
+                previous: previous
             )
-            guard !Task.isCancelled, let self else { return }
-            if !built.isEmpty {
-                self.picks = built
-                let photoSnapshot = await AppleArtistPhotos.shared.snapshot()
-                self.writeDiskSnapshot(Stored(listener: listener, slot: slot, picks: built, photos: photoSnapshot))
-            } else if self.picks == nil {
-                self.picks = []
+            guard !Task.isCancelled else { return }
+            // Local mood and station fallbacks are available even if every artist request failed.
+            // Keep the cached row in that case and allow a retry when Home becomes active again.
+            if built.artistLookupFailed, self?.picks?.contains(where: { $0.artistName != nil }) == true {
+                self?.loadedSlot = nil
+                return
             }
+            let photos = await AppleArtistPhotos.shared.snapshot()
+            guard !Task.isCancelled, let self else { return }
+            self.picks = built.picks
+            self.writeDiskSnapshot(Stored(
+                listener: listener, slot: slot, picks: built.picks, photos: photos, rotation: built.rotation
+            ))
         }
-    }
-
-    /// Invalidates cached picks for the current session so pull-to-refresh rebuilds them.
-    func resetForRefresh() {
-        buildTask?.cancel()
-        loadedSlot = nil
-        picks = nil
     }
 
     /// Builds the watch queue behind a station, mood, or artist Top Pick card when tapped.
@@ -140,7 +157,7 @@ final class TopPicksModel {
     // MARK: - Card assembly
 
     private struct LocalTaste {
-        let artists: [(name: String, browseId: String?)]
+        let artists: [ReplayRankedEntry]
         let songs: [Song]
         let genres: [String]
     }
@@ -172,9 +189,9 @@ final class TopPicksModel {
 
     private static func localTaste(from summary: ReplaySummary) -> LocalTaste {
         LocalTaste(
-            artists: summary.artists.map { ($0.title, $0.browseId) },
-            songs: summary.songs.map(\.song),
-            genres: summary.genres.map(\.title)
+            artists: Array(summary.artists.prefix(artistPoolSize)),
+            songs: summary.songs.prefix(5).map(\.song),
+            genres: summary.genres.prefix(3).map(\.title)
         )
     }
 
@@ -182,17 +199,23 @@ final class TopPicksModel {
         catalog: BrowseCatalog,
         homeShelves: [HomeShelf],
         signedIn: Bool,
-        localTaste: LocalTaste
-    ) async -> [TopPick] {
+        localTaste: LocalTaste,
+        previous: Rotation
+    ) async -> (picks: [TopPick], rotation: Rotation, artistLookupFailed: Bool) {
         async let historyTask: [Song] = signedIn ? catalog.recentHistory() : []
         async let mixesTask: [MixKind: ShelfItem] = findMixes(homeShelves: homeShelves, signedIn: signedIn, catalog: catalog)
 
         let history = await historyTask
-        let rankedArtists = weightedSample(
-            rankArtists(history: history, local: localTaste.artists),
-            limit: artistPoolSize,
-            count: artistsToFetch
-        )
+        var rotation = previous
+        let recent = Set(previous.recent)
+        let pool = rankArtists(history: history, local: localTaste.artists, affinity: &rotation.affinity)
+            .prefix(artistPoolSize)
+        let fresh = pool.filter { !recent.contains("artist:" + $0.browseId) }
+        var rankedArtists = weightedSample(fresh, count: artistsToFetch)
+        if rankedArtists.count < artistsToFetch {
+            let repeats = pool.filter { recent.contains("artist:" + $0.browseId) }
+            rankedArtists += weightedSample(repeats, count: artistsToFetch - rankedArtists.count)
+        }
 
         var artistEntries: [ArtistEntry] = []
         await withTaskGroup(of: (Int, ArtistEntry?).self) { group in
@@ -226,7 +249,7 @@ final class TopPicksModel {
         let photos = await resolveArtistPhotos(for: artistEntries, catalog: catalog)
         let mixes = await mixesTask
 
-        let lead = latestRelease(from: artistEntries)
+        let lead = latestRelease(from: artistEntries, recent: recent)
         var rest: [TopPick] = []
 
         if let station = personalStation(mixes: mixes, history: history, local: localTaste) {
@@ -260,7 +283,31 @@ final class TopPicksModel {
             rest.append(discovery)
         }
 
-        return (lead.map { [$0] } ?? []) + rest.shuffled()
+        let others = onePerArtist(rest, excluding: lead?.artistName)
+        let picks = (lead.map { [$0] } ?? []) + others.shuffled()
+        rotation.recent = recentIdentifiers(for: picks, artists: rankedArtists.map(\.browseId), previous: previous.recent)
+        return (picks, rotation, !rankedArtists.isEmpty && artistEntries.isEmpty)
+    }
+
+    private static func onePerArtist(_ picks: [TopPick], excluding lead: String? = nil) -> [TopPick] {
+        var used = Set<String>()
+        if let lead { used.insert(AppleArtistCatalogue.matchKey(lead)) }
+        return picks.filter { pick in
+            guard let name = pick.artistName else { return true }
+            return used.insert(AppleArtistCatalogue.matchKey(name)).inserted
+        }
+    }
+
+    private static func signature(_ kind: TopPickKind, artist: String?, title: String) -> String {
+        let name = AppleArtistCatalogue.matchKey(artist ?? "")
+        return "pick:\(kind.rawValue):\(name):\(title.trimmingCharacters(in: .whitespacesAndNewlines).lowercased())"
+    }
+
+    private static func recentIdentifiers(for picks: [TopPick], artists: [String], previous: [String]) -> [String] {
+        let cards = picks.map { signature($0.kind, artist: $0.artistName, title: $0.title) }
+        let channels = artists.filter { $0.hasPrefix("UC") }.map { "artist:" + $0 }
+        var seen = Set<String>()
+        return Array((cards + channels + previous).filter { seen.insert($0).inserted }.prefix(60))
     }
 
     private static func resolveArtistPhotos(for entries: [ArtistEntry], catalog: BrowseCatalog) async -> [String: String] {
@@ -312,12 +359,13 @@ final class TopPicksModel {
         return results
     }
 
-    private static func latestRelease(from entries: [ArtistEntry]) -> TopPick? {
+    private static func latestRelease(from entries: [ArtistEntry], recent: Set<String>) -> TopPick? {
         struct Candidate {
             let rank: Int
             let artistName: String
             let item: ShelfItem
             let year: Int
+            let shown: Bool
             let isSingle: Bool
         }
         var candidates: [Candidate] = []
@@ -335,12 +383,14 @@ final class TopPicksModel {
                         artistName: entry.name,
                         item: first,
                         year: yearOf(first.subtitle),
+                        shown: recent.contains(signature(.latestRelease, artist: entry.name, title: first.title)),
                         isSingle: first.subtitle.range(of: #"\b(Single|EP)\b"#, options: .regularExpression) != nil
                     )
                 )
             }
         }
         guard let best = candidates.max(by: { lhs, rhs in
+            if lhs.shown != rhs.shown { return lhs.shown }
             if lhs.year != rhs.year { return lhs.year < rhs.year }
             if lhs.isSingle != rhs.isSingle { return !lhs.isSingle && rhs.isSingle }
             return lhs.rank > rhs.rank
@@ -532,32 +582,47 @@ final class TopPicksModel {
 
     // MARK: - Helpers
 
-    private static func rankArtists(history: [Song], local: [(name: String, browseId: String?)]) -> [(name: String, browseId: String)] {
+    private static func rankArtists(
+        history: [Song],
+        local: [ReplayRankedEntry],
+        affinity: inout [String: Double]
+    ) -> [(name: String, browseId: String)] {
+        // Match Android's per-build decay. Only artists in current listening data can be selected.
+        var learned = affinity.filter { $0.key.hasPrefix("UC") && $0.value > 0 }.mapValues { $0 * 0.6 }
         var scores: [String: (name: String, score: Double)] = [:]
-        func credit(id: String?, name: String, weight: Double) {
+        func credit(id: String?, name: String, weight: Double, memory: Double) {
             guard let id, id.hasPrefix("UC"), !name.trimmingCharacters(in: .whitespaces).isEmpty else { return }
             if name.caseInsensitiveCompare("Various Artists") == .orderedSame { return }
             let existing = scores[id]
             scores[id] = (existing?.name ?? name, (existing?.score ?? 0) + weight)
+            learned[id, default: 0] += memory
         }
-        let total = max(history.count, 1)
         for (index, song) in history.enumerated() {
-            let recency = 1.0 - Double(index) / Double(total)
-            credit(id: song.artistId, name: song.artist, weight: 1.0 + recency * 0.5)
+            let recency = 1.0 - Double(index) / Double(history.count)
+            let lead = song.artists.first { $0.browseId?.hasPrefix("UC") == true }
+            credit(id: lead?.browseId ?? song.artistId, name: lead?.name ?? song.artist,
+                   weight: 1 + recency * 0.5, memory: 1 + recency * 0.75)
         }
         for (index, artist) in local.enumerated() {
-            credit(id: artist.browseId, name: artist.name, weight: Double(local.count - index) * 0.5)
+            let weight = Double(local.count - index) * 0.5
+            credit(id: artist.browseId, name: artist.title, weight: weight,
+                   memory: weight + Double(min(artist.plays, 50)) * 0.2)
+        }
+        let strongest = learned.filter { $0.value > 0.01 }.sorted { $0.value > $1.value }.prefix(200)
+        affinity = Dictionary(uniqueKeysWithValues: strongest.map { ($0.key, $0.value) })
+        for (id, bonus) in affinity {
+            scores[id]?.score += bonus * 1.5
         }
         return scores
             .sorted { $0.value.score > $1.value.score }
             .map { (name: $0.value.name, browseId: $0.key) }
     }
 
-    private static func weightedSample<T>(_ ranked: [T], limit: Int, count: Int) -> [T] {
-        var pool = Array(ranked.prefix(limit).enumerated())
+    private static func weightedSample<T>(_ ranked: [T], count: Int) -> [T] {
+        var pool = Array(ranked.enumerated())
         var chosen: [T] = []
         while chosen.count < count, !pool.isEmpty {
-            let weights = pool.map { Double(min(ranked.count, limit) - $0.offset) }
+            let weights = pool.map { Double(ranked.count - $0.offset) }
             let total = weights.reduce(0, +)
             var roll = Double.random(in: 0..<max(total, 1))
             var pickIndex = 0

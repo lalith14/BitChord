@@ -49,6 +49,7 @@ protocol CollectionsService: AnyObject {
     func browseSongs(_ browseId: String) async throws -> YTMusicRepository.SongPage
     func moreSongs(_ token: String) async throws -> YTMusicRepository.SongPage
     func artistPage(_ browseId: String) async throws -> ArtistPage
+    /// All pages, including an empty destination playlist. An incomplete read must throw.
     func allSongs(_ browseId: String) async throws -> [Song]
     func spotifyPlaylists() async throws -> [SpotifyPlaylist]
     func spotifyCover(playlistId: String) async -> String?
@@ -61,9 +62,11 @@ protocol CollectionsService: AnyObject {
         onProgress: @MainActor @Sendable (Int, Int) -> Void
     ) async -> (songs: [Song], unmatched: [SpotifyImportTrack])
     var localPlaylists: [LocalPlaylistStore.LocalPlaylist] { get }
+    func suggestionStations(for seeds: [String]) async -> [[Song]]
+    func appendLocalSong(_ song: Song, to browseId: String) throws
     func localPlaylist(_ browseId: String) -> LocalPlaylistStore.LocalPlaylist?
-    func saveLocalPlaylist(title: String, thumbnailUrl: String?, songs: [Song]) -> LocalPlaylistStore.LocalPlaylist
-    func deleteLocalPlaylist(_ browseId: String)
+    func saveLocalPlaylist(title: String, thumbnailUrl: String?, songs: [Song]) throws -> LocalPlaylistStore.LocalPlaylist
+    func deleteLocalPlaylist(_ browseId: String) throws
     func shelfItems(_ browseId: String) async throws -> [ShelfItem]
     func playlistOwned(_ browseId: String) async throws -> Bool?
 
@@ -135,11 +138,13 @@ extension CollectionsService {
         ([], tracks)
     }
     var localPlaylists: [LocalPlaylistStore.LocalPlaylist] { [] }
+    func suggestionStations(for seeds: [String]) async -> [[Song]] { [] }
+    func appendLocalSong(_ song: Song, to browseId: String) throws { throw CocoaError(.fileNoSuchFile) }
     func localPlaylist(_ browseId: String) -> LocalPlaylistStore.LocalPlaylist? { nil }
-    func saveLocalPlaylist(title: String, thumbnailUrl: String?, songs: [Song]) -> LocalPlaylistStore.LocalPlaylist {
-        LocalPlaylistStore.LocalPlaylist(id: "sp_local_stub", title: title, thumbnailUrl: thumbnailUrl, songs: songs)
+    func saveLocalPlaylist(title: String, thumbnailUrl: String?, songs: [Song]) throws -> LocalPlaylistStore.LocalPlaylist {
+        throw CocoaError(.featureUnsupported)
     }
-    func deleteLocalPlaylist(_ browseId: String) {}
+    func deleteLocalPlaylist(_ browseId: String) throws { throw CocoaError(.featureUnsupported) }
 }
 
 /// The app's service: the shared repository, the account manager and the download library.
@@ -151,7 +156,7 @@ final class LiveCollectionsService: CollectionsService {
     private let replayStats: () -> ReplayListeningStats
     private let downloads: () -> DownloadManager
     private let canvas: () -> CanvasRepository
-    private let spotifyLibrary: () -> SpotifyLibraryClient
+    private let spotifyLibrary: () -> any SpotifyLibraryReading
     private let localPlaylistStore: () -> LocalPlaylistStore
 
     init(
@@ -161,7 +166,7 @@ final class LiveCollectionsService: CollectionsService {
         downloads: @escaping () -> DownloadManager,
         replayStats: @escaping () -> ReplayListeningStats,
         canvas: @escaping () -> CanvasRepository,
-        spotifyLibrary: @escaping () -> SpotifyLibraryClient,
+        spotifyLibrary: @escaping () -> any SpotifyLibraryReading,
         localPlaylistStore: @escaping () -> LocalPlaylistStore
     ) {
         self.canvas = canvas
@@ -193,7 +198,20 @@ final class LiveCollectionsService: CollectionsService {
     func browseSongs(_ browseId: String) async throws -> YTMusicRepository.SongPage { try await repository.browseSongs(browseId: browseId) }
     func moreSongs(_ token: String) async throws -> YTMusicRepository.SongPage { try await repository.moreSongs(token: token) }
     func artistPage(_ browseId: String) async throws -> ArtistPage { try await repository.artistPage(browseId: browseId) }
-    func allSongs(_ browseId: String) async throws -> [Song] { try await repository.allSongs(browseId: browseId) }
+    func allSongs(_ browseId: String) async throws -> [Song] {
+        do {
+            let listing = try await repository.completeListing(browseId: browseId)
+            // A new playlist can have no tracks. An unrecognized response cannot establish that.
+            guard !listing.songs.isEmpty || listing.owned == true ||
+                    (browseId.hasPrefix("VL") && listing.header != nil) else {
+                throw InnerTubeError.missingData(L10n.couldntLoadTracks)
+            }
+            return listing.songs
+        } catch {
+            if !(error is CancellationError) { DebugLog.w("Collections", "Could not load complete listing", error: error) }
+            throw error
+        }
+    }
     func spotifyPlaylists() async throws -> [SpotifyPlaylist] { try await spotifyLibrary().playlists() }
     func spotifyCover(playlistId: String) async -> String? { await spotifyLibrary().cover(playlistId: playlistId) }
     func spotifyTracks(playlistId: String, onPage: @Sendable ([SpotifyTrack]) async -> Void) async throws {
@@ -213,11 +231,46 @@ final class LiveCollectionsService: CollectionsService {
         await SpotifyTrackMatcher.resolveImportedTracks(tracks, language: language, using: repository, onProgress: onProgress)
     }
     var localPlaylists: [LocalPlaylistStore.LocalPlaylist] { localPlaylistStore().playlists }
-    func localPlaylist(_ browseId: String) -> LocalPlaylistStore.LocalPlaylist? { localPlaylistStore().playlist(for: browseId) }
-    func saveLocalPlaylist(title: String, thumbnailUrl: String?, songs: [Song]) -> LocalPlaylistStore.LocalPlaylist {
-        localPlaylistStore().savePlaylist(title: title, thumbnailUrl: thumbnailUrl, songs: songs)
+    /// Keep the newest seed first even when its station arrives last. A failed station is optional.
+    func suggestionStations(for seeds: [String]) async -> [[Song]] {
+        await withTaskGroup(of: (Int, [Song]).self) { group in
+            for (index, id) in seeds.enumerated() {
+                group.addTask { [repository] in
+                    do {
+                        try Task.checkCancellation()
+                        let tracks = try await repository.radio(videoId: id)
+                        // A music video can return an entirely video-only station. Try its
+                        // catalogue recording once, without ever recommending the video.
+                        guard tracks.allSatisfy(\.isVideo),
+                              let video = tracks.first(where: { $0.videoId == id && !$0.isPodcast }) else {
+                            return (index, tracks)
+                        }
+                        try Task.checkCancellation()
+                        let audio = await repository.resolveAudio(for: video, using: TrackMatcherVersions())
+                        guard !audio.isVideo, !audio.isPodcast, audio.videoId != id else { return (index, []) }
+                        try Task.checkCancellation()
+                        let songs = try await repository.radio(videoId: audio.videoId)
+                        return (index, songs.filter { $0.videoId != audio.videoId })
+                    } catch {
+                        if !Task.isCancelled { DebugLog.w("PlaylistSuggestions", "Radio unavailable: \(error.localizedDescription)") }
+                        return (index, [])
+                    }
+                }
+            }
+            var results = Array(repeating: [Song](), count: seeds.count)
+            for await (index, tracks) in group { results[index] = tracks }
+            return results
+        }
     }
-    func deleteLocalPlaylist(_ browseId: String) { localPlaylistStore().deletePlaylist(browseId) }
+
+    func appendLocalSong(_ song: Song, to browseId: String) throws {
+        try localPlaylistStore().appendSong(song, to: browseId)
+    }
+    func localPlaylist(_ browseId: String) -> LocalPlaylistStore.LocalPlaylist? { localPlaylistStore().playlist(for: browseId) }
+    func saveLocalPlaylist(title: String, thumbnailUrl: String?, songs: [Song]) throws -> LocalPlaylistStore.LocalPlaylist {
+        try localPlaylistStore().savePlaylist(title: title, thumbnailUrl: thumbnailUrl, songs: songs)
+    }
+    func deleteLocalPlaylist(_ browseId: String) throws { try localPlaylistStore().deletePlaylist(browseId) }
     func shelfItems(_ browseId: String) async throws -> [ShelfItem] { try await repository.shelfItems(browseId: browseId) }
     func playlistOwned(_ browseId: String) async throws -> Bool? { try await repository.playlistOwned(browseId: browseId) }
     func setSaved(playlistId: String, saved: Bool) async throws { try await repository.setSaved(playlistId: playlistId, saved: saved) }

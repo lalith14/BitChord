@@ -35,6 +35,14 @@ struct AppShell: View {
     @State private var onboardingPresented = false
     @State private var pendingSignIn = false
     @State private var askingForAnalytics = false
+    @State private var playlistApproval: OfflineSyncController.Approval?
+
+    private var nextPlaylistApproval: OfflineSyncController.Approval? {
+        guard scenePhase == .active, onboardingDone, !onboardingPresented, !pendingSignIn,
+              !askingForAnalytics, !canAskForAnalytics, model.router.sheet == nil,
+              !model.router.nowPlaying.isPresented else { return nil }
+        return model.offlineSync.approvals.first
+    }
 
     private var canAskForAnalytics: Bool {
         AppUsageReporter.isConfigured && !model.launch.isUITest &&
@@ -85,6 +93,31 @@ struct AppShell: View {
                 Button(L10n.appAnalyticsDecline, role: .cancel) { model.settings.appAnalyticsChoice = .declined }
             } message: {
                 Text(L10n.appAnalyticsMessage)
+            }
+            .task(id: nextPlaylistApproval?.id) {
+                playlistApproval = nil
+                guard let next = nextPlaylistApproval else { return }
+                do {
+                    // Settings also presents sheets locally, outside the router.
+                    repeat {
+                        try await Task.sleep(for: .milliseconds(400))
+                    } while AppRouter.hasActiveModalPresentation()
+                    if nextPlaylistApproval?.id == next.id { playlistApproval = next }
+                } catch is CancellationError {
+                    return
+                } catch {
+                    DebugLog.d("Downloads", "Playlist confirmation interrupted")
+                }
+            }
+            .alert(item: $playlistApproval) { approval in
+                Alert(title: Text(approval.title),
+                      message: Text(L10n.playlistSyncConfirm(approval.count)),
+                      primaryButton: .default(Text(L10n.download)) {
+                          model.offlineSync.respond(to: approval, download: true)
+                      },
+                      secondaryButton: .cancel(Text(L10n.later)) {
+                          model.offlineSync.respond(to: approval, download: false)
+                      })
             }
             .task { model.start() }
             .task {

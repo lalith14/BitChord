@@ -1,3 +1,4 @@
+import AVFoundation
 import CryptoKit
 import Foundation
 import BitChordCore
@@ -33,7 +34,8 @@ public enum LocalMediaFilter {
     /// not under a folder of recordings or ringtones. The check leans on the path and the duration
     /// rather than on tags, so the same bad files stay out whatever wrote them.
     public static func isEligibleLocalMusic(durationMs: Int64, displayName: String, path: String?) -> Bool {
-        guard durationMs >= minimumMusicMillis else { return false }
+        // A missing duration is unknown, not evidence of a short clip.
+        if durationMs > 0 && durationMs < minimumMusicMillis { return false }
         let fileName = path.flatMap { path -> String? in
             let last = (path as NSString).lastPathComponent
             return last.isBlank ? nil : last
@@ -77,8 +79,11 @@ public struct LocalImportResult: Sendable {
 public final class LocalMusicImporter {
     public let library: DownloadLibrary
 
-    public init(library: DownloadLibrary) {
+    private let filterNonMusicAudio: @MainActor () -> Bool
+
+    public init(library: DownloadLibrary, filterNonMusicAudio: @escaping @MainActor () -> Bool = { true }) {
         self.library = library
+        self.filterNonMusicAudio = filterNonMusicAudio
     }
 
     /// The id an imported track is filed under. Opaque and stable: the file's name or place in the
@@ -91,7 +96,7 @@ public final class LocalMusicImporter {
     /// Imports every picked file, and every music file inside a picked folder.
     ///
     /// Files picked one by one are taken as the user's decision: any playable format, any length.
-    /// Files found by walking a folder go through ``LocalMediaFilter/isEligibleLocalMusic`` first,
+    /// By default, files found by walking a folder go through ``LocalMediaFilter/isEligibleLocalMusic`` first,
     /// the same gate Android put on MediaStore rows, because a folder is where voice notes and
     /// ringtones hide.
     public func importItems(at urls: [URL]) async -> LocalImportResult {
@@ -173,8 +178,22 @@ public final class LocalMusicImporter {
             return nil
         }
         let durationMs = Int64((tags.durationSeconds ?? 0) * 1_000)
-        if fromFolder, !LocalMediaFilter.isEligibleLocalMusic(durationMs: durationMs, displayName: name, path: source.path(percentEncoded: false)) {
-            return nil
+        if fromFolder {
+            if filterNonMusicAudio() {
+                guard LocalMediaFilter.isEligibleLocalMusic(
+                    durationMs: durationMs, displayName: name, path: source.path(percentEncoded: false)
+                ) else { return nil }
+            } else if source.pathExtension.lowercased() == "mp4" {
+                // A playable MP4 may be a movie. Folder sync only imports audio.
+                do {
+                    let asset = AVURLAsset(url: source)
+                    guard try await asset.loadTracks(withMediaType: .video).isEmpty,
+                          try await !asset.loadTracks(withMediaType: .audio).isEmpty else { return nil }
+                } catch {
+                    DebugLog.w("Downloads", "Could not inspect MP4 tracks", error: error)
+                    return nil
+                }
+            }
         }
 
         let store = library.store

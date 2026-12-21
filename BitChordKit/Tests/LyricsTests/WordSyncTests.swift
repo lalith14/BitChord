@@ -339,6 +339,8 @@ final class WordSyncTests: XCTestCase {
 
     // MARK: The sweep's own arithmetic
 
+    private func lyricSmoothForTest(_ fraction: Float) -> Float { fraction * fraction * (3 - 2 * fraction) }
+
     private let line = LyricLine(
         timeMs: 1_000,
         text: "one two",
@@ -385,16 +387,61 @@ final class WordSyncTests: XCTestCase {
         XCTAssertEqual(emoji.revealedChars(200), 5, accuracy: 0.01)
     }
 
-    func testTheLiftRisesAndSettlesAroundEachWord() {
+    func testWithoutLetterSyncEachWordLightsWholeAsItStarts() {
+        XCTAssertEqual(line.revealedChars(999, byCharacter: false), 0)
+        XCTAssertEqual(line.revealedChars(1_000, byCharacter: false), 3, "\"one\", whole, at its first instant")
+        XCTAssertEqual(line.revealedChars(1_200, byCharacter: false), 3)
+        XCTAssertEqual(line.revealedChars(1_800, byCharacter: false), 3, "held through the pause")
+        XCTAssertEqual(line.revealedChars(2_000, byCharacter: false), 7)
+        // On, the highlight crosses the word as it is sung.
+        XCTAssertEqual(line.revealedChars(1_250), 1.5, accuracy: 0.01)
+        XCTAssertEqual(line.revealedChars(1_250, byCharacter: true), line.revealedChars(1_250))
+    }
+
+    func testEachWordRisesAndStaysUntilTheLineIsOver() {
         XCTAssertEqual(line.wordLift(0, 1_000), 0, accuracy: 0.001)
         XCTAssertGreaterThan(line.wordLift(0, 1_300), 0)
-        // Past its own end by the whole rise, it has settled.
-        XCTAssertEqual(line.wordLift(0, 2_300), 0, accuracy: 0.001)
+        // Up the whole rise after its start, and still up while the next word is sung.
+        XCTAssertEqual(line.wordLift(0, 1_700), 1, accuracy: 0.001)
+        XCTAssertEqual(line.wordLift(0, 2_300), 1, accuracy: 0.001)
+        XCTAssertEqual(line.wordLift(1, 2_300), lyricSmoothForTest(300 / 700), accuracy: 0.001)
+        // Down together over a rise's time from the end of the last word.
+        XCTAssertEqual(line.wordLift(0, 2_750), 0.5, accuracy: 0.001)
+        XCTAssertEqual(line.wordLift(1, 2_750), 0.5, accuracy: 0.001)
+        XCTAssertEqual(line.wordLift(0, 3_100), 0, accuracy: 0.001)
         XCTAssertEqual(line.wordFall(0, 1_400), 1, accuracy: 0.001)
+        XCTAssertEqual(line.wordFall(0, 2_300), 1, accuracy: 0.001, "a word that is over keeps its lift while the line is still being sung")
+        XCTAssertEqual(line.wordFall(0, 2_750), 0.5, accuracy: 0.001)
+        XCTAssertEqual(line.wordFall(1, 3_100), 0, accuracy: 0.001)
         XCTAssertEqual(line.wordLift(9, 1_300), 0)
         XCTAssertFalse(line.isLifted(1_000))
         XCTAssertTrue(line.isLifted(1_200))
         XCTAssertFalse(line.isLifted(3_200))
+    }
+
+    func testWithLetterSyncEachLetterRisesAsTheSingerReachesIt() {
+        // One word, "abcd", sung over 800 ms: a letter every 200 ms, each climbing over 600 ms.
+        let word = LyricLine(timeMs: 0, text: "abcd", words: [LyricWord(startMs: 1_000, endMs: 1_800, text: "abcd")])
+        XCTAssertEqual(word.charLift(0, 1_000), 0, accuracy: 0.001)
+        XCTAssertGreaterThan(word.charLift(0, 1_200), 0)
+        XCTAssertEqual(word.charLift(0, 1_600), 1, accuracy: 0.001, "up the whole rise after its start")
+        XCTAssertEqual(word.charLift(3, 1_500), 0, accuracy: 0.001, "the last letter has not been reached")
+        XCTAssertGreaterThan(word.charLift(3, 1_700), 0)
+        XCTAssertGreaterThan(word.charLift(0, 1_300), word.charLift(1, 1_300), "earlier letters are further up")
+        XCTAssertGreaterThan(word.charLift(1, 1_300), word.charLift(2, 1_300))
+        // Down together, as the words are.
+        XCTAssertEqual(word.charLift(0, 2_150), 0.5, accuracy: 0.001)
+        XCTAssertEqual(word.charLift(3, 2_150), 0.5, accuracy: 0.001)
+        XCTAssertEqual(word.charLift(0, 2_500), 0, accuracy: 0.001)
+        XCTAssertEqual(word.charLift(0, 5_000), 0)
+    }
+
+    func testASpaceRisesWithTheWordBeforeIt() {
+        let two = LyricLine(timeMs: 0, text: "ab cd", words: [
+            LyricWord(startMs: 0, endMs: 400, text: "ab"), LyricWord(startMs: 1_000, endMs: 1_400, text: "cd")])
+        XCTAssertGreaterThan(two.charLift(2, 450), 0, "from the end of ab")
+        XCTAssertEqual(two.charLift(3, 900), 0, accuracy: 0.001, "c not yet sung")
+        XCTAssertGreaterThan(two.charLift(3, 1_100), 0)
     }
 
     // MARK: Words held long enough to animate letter by letter
@@ -442,11 +489,15 @@ final class WordSyncTests: XCTestCase {
         XCTAssertEqual(settled.bloom, 0, accuracy: 0.001)
     }
 
-    func testTheBloomPeaksPartwayUpAndIsGoneBeforeTheLetterSettles() throws {
+    func testTheBloomComesUpAtOnceStaysWhileTheWordIsHeldAndGoesOutAfterIt() throws {
         let word = try XCTUnwrap(held("golden", 2_000).growingWords.first)
         XCTAssertEqual(word.sample(0, 0).bloom, 0, accuracy: 0.001)
-        XCTAssertGreaterThan(word.sample(0, 800).bloom, 0.3)
-        XCTAssertEqual(word.sample(0, 2_400).bloom, 0, accuracy: 0.001)
+        XCTAssertGreaterThan(word.sample(0, 500).bloom, 0.25, "up within a third of a second")
+        XCTAssertEqual(word.sample(0, 1_900).bloom, word.sample(0, 800).bloom, accuracy: 0.001, "held at its peak while the word is held")
+        XCTAssertGreaterThan(word.sample(0, 2_200).bloom, 0, "easing out after the word ends")
+        XCTAssertLessThan(word.sample(0, 2_200).bloom, word.sample(0, 1_900).bloom)
+        XCTAssertEqual(word.sample(0, 2_400).bloom, 0, accuracy: 0.001, "gone 400 ms after it")
+        XCTAssertGreaterThanOrEqual(word.restsAtMs, 2_400)
     }
 
     func testLettersLeanAwayFromTheMiddleOfTheWordAsItSwells() throws {

@@ -59,6 +59,18 @@ extension AudioPlayerEngine {
 
     /// Routes a remote command to the delegate, or performs the default when there is none.
     func dispatchRemoteCommand(_ command: RemoteCommand) -> RemoteCommandResult {
+        // Skips from outside the app: a common cause of "it skipped by itself" (an AirPods tap, a
+        // car, a headphone button), so they are named in the log.
+        switch command {
+        case .nextTrack:
+            PlaybackLog.info("the system asked for the next song (Lock Screen, Control Center, headphones, "
+                + "AirPods, a watch or a car)", about: currentItem?.trackID)
+        case .previousTrack:
+            PlaybackLog.info("the system asked for the previous song (Lock Screen, Control Center, headphones, "
+                + "AirPods, a watch or a car)", about: currentItem?.trackID)
+        default:
+            break
+        }
         if let delegate { return delegate.audioPlayerEngine(self, handle: command) }
         return performDefault(command)
     }
@@ -102,18 +114,31 @@ extension AudioPlayerEngine {
         switch event {
         case .interruptionBegan:
             // The system has already silenced us; remember whether to come back.
+            canResumeOnBluetooth = false
             resumeAfterInterruption = playWhenReady
+            PlaybackLog.info("audio interrupted by iOS (a call, Siri, an alarm or another app) at "
+                + String(format: "%.1f", position) + "s" + (playWhenReady ? "; pausing" : "; it was already paused"),
+                about: currentItem?.trackID)
             if playWhenReady { pausePlayback() }
         case .interruptionEnded(let shouldResume):
-            if shouldResume, resumeAfterInterruption { play() }
+            let resuming = shouldResume && resumeAfterInterruption
+            PlaybackLog.info("audio interruption ended; " + (resuming ? "resuming"
+                : !resumeAfterInterruption ? "staying paused (it was paused before)" : "staying paused (iOS said not to resume)"),
+                about: currentItem?.trackID)
+            if resuming { play() }
             resumeAfterInterruption = false
         case .outputDeviceUnavailable:
-            // Headphones out: pause, and don't come back on our own.
+            // A disconnect must never turn a prior manual pause into a resumable one.
             resumeAfterInterruption = false
             if playWhenReady {
                 PlaybackLog.info("output went away; pausing", about: currentItem?.trackID)
                 pausePlayback()
+                canResumeOnBluetooth = true
             }
+        case .bluetoothOutputConnected:
+            guard canResumeOnBluetooth, currentItem != nil, !playWhenReady, !isPlaying,
+                  !hasEnded, lastError == nil, shouldResumeOnBluetooth?() == true else { return }
+            play()
         case .mediaServicesReset:
             PlaybackLog.warning("media services were reset; rebuilding the players", about: currentItem?.trackID)
             recovery.mediaServicesCameBack()

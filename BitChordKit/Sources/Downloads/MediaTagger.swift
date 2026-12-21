@@ -127,7 +127,7 @@ actor MediaTagger {
         request.allowsExpensiveNetworkAccess = allowsMeteredNetwork
         request.allowsConstrainedNetworkAccess = allowsMeteredNetwork
         do {
-            let (data, response) = try await http.data(for: request)
+            let (data, response) = try await http.musicSession().data(for: request)
             guard let status = (response as? HTTPURLResponse)?.statusCode, (200..<300).contains(status),
                   let jpeg = Self.normalizedCover(data) else { return nil }
             return DownloadArtwork(data: jpeg, mime: "image/jpeg")

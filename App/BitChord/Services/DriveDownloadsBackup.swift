@@ -54,6 +54,11 @@ final class DriveDownloadsBackup {
 
     var autoBackupEnabled: Bool
     var lastBackupAt: Date?
+    // An empty library completes a scheduled check without claiming a backup exists.
+    private var lastEmptyCheck: Date?
+    var lastCheckAt: Date? {
+        [lastBackupAt, lastEmptyCheck].compactMap { $0 }.max()
+    }
     var isRunning: Bool = false
     var isCancelling: Bool = false
     var statusText: String?
@@ -73,6 +78,7 @@ final class DriveDownloadsBackup {
     private static let checkpointInterval = 5
 
     private enum Keys {
+        static let emptyCheck = "drive_downloads_empty_check"
         static let autoBackup = "drive_downloads_auto_backup"
         static let lastBackup = "drive_downloads_last_backup"
         static let backedUpPaths = "drive_downloads_backed_up_sigs"
@@ -80,6 +86,7 @@ final class DriveDownloadsBackup {
 
     private init() {
         autoBackupEnabled = defaults.bool(forKey: Keys.autoBackup)
+        lastEmptyCheck = defaults.object(forKey: Keys.emptyCheck) as? Date
         let ts = defaults.double(forKey: Keys.lastBackup)
         lastBackupAt = ts > 0 ? Date(timeIntervalSince1970: ts) : nil
         backedUpSignatures = defaults.dictionary(forKey: Keys.backedUpPaths) as? [String: String] ?? [:]
@@ -106,6 +113,8 @@ final class DriveDownloadsBackup {
         totalCount = 0
         remoteSummary = nil
         lastBackupAt = nil
+        lastEmptyCheck = nil
+        defaults.removeObject(forKey: Keys.emptyCheck)
         backedUpSignatures = [:]
         defaults.removeObject(forKey: Keys.lastBackup)
         defaults.removeObject(forKey: Keys.backedUpPaths)
@@ -214,13 +223,18 @@ final class DriveDownloadsBackup {
     }
 
     func backUpDownloads(library: DownloadLibrary, interactive: Bool = true) async {
-        guard !isRunning else { return }
+        guard !isRunning, !Task.isCancelled else { return }
+        isRunning = true
         lastError = nil
         let task = Task { @MainActor in
             await performBackup(library: library, interactive: interactive)
         }
         activeTask = task
-        await task.value
+        await withTaskCancellationHandler {
+            await task.value
+        } onCancel: {
+            task.cancel()
+        }
         activeTask = nil
     }
 
@@ -253,6 +267,8 @@ final class DriveDownloadsBackup {
             }
             remoteSummary = DriveDownloadsRemoteSummary(trackCount: 0, totalBytes: 0, updatedAt: nil)
             lastBackupAt = nil
+            lastEmptyCheck = nil
+            defaults.removeObject(forKey: Keys.emptyCheck)
             backedUpSignatures = [:]
             defaults.removeObject(forKey: Keys.lastBackup)
             defaults.removeObject(forKey: Keys.backedUpPaths)
@@ -267,7 +283,6 @@ final class DriveDownloadsBackup {
     // MARK: - Backup Implementation
 
     private func performBackup(library: DownloadLibrary, interactive: Bool) async {
-        isRunning = true
         isCancelling = false
         completedCount = 0
         totalCount = 0
@@ -287,6 +302,12 @@ final class DriveDownloadsBackup {
         do {
             try Task.checkCancellation()
             let localTracks = uniqueLocalDownloads(from: library)
+            if !interactive && localTracks.isEmpty {
+                lastEmptyCheck = Date()
+                defaults.set(lastEmptyCheck, forKey: Keys.emptyCheck)
+                statusText = nil
+                return
+            }
             let token = try await DriveBackupManager.shared.accessToken(requiringFileScope: true, interactive: interactive)
             flushedToken = token
             guard let folders = try await resolveFolders(token: token, createIfMissing: true),
@@ -321,14 +342,14 @@ final class DriveDownloadsBackup {
             var mergedEntriesByVideoId: [String: DriveDownloadsManifest.Entry] = [:]
             var mergedCollectionsById: [String: SavedCollection] = [:]
             if let existingManifestFile {
-                if let manifestData = try? await DriveApi.download(token: token, fileId: existingManifestFile.id),
-                   let previous = try? JSONDecoder().decode(DriveDownloadsManifest.self, from: manifestData) {
-                    for entry in previous.entries {
-                        mergedEntriesByVideoId[entry.record.videoId] = entry
-                    }
-                    for col in previous.collections {
-                        mergedCollectionsById[col.id] = col
-                    }
+                // Never replace the remote index with a partial one after a failed read.
+                let data = try await DriveApi.download(token: token, fileId: existingManifestFile.id)
+                let previous = try JSONDecoder().decode(DriveDownloadsManifest.self, from: data)
+                for entry in previous.entries {
+                    mergedEntriesByVideoId[entry.record.videoId] = entry
+                }
+                for col in previous.collections {
+                    mergedCollectionsById[col.id] = col
                 }
             }
 
@@ -496,9 +517,8 @@ final class DriveDownloadsBackup {
                 )
             }
 
-            let now = Date()
-            lastBackupAt = now
-            defaults.set(now.timeIntervalSince1970, forKey: Keys.lastBackup)
+            try Task.checkCancellation()
+            recordCompletedBackup()
             await refreshRemoteSummary()
             if uploadedCount == 0 {
                 statusText = "All \(localTracks.count) downloaded songs already backed up"
@@ -506,6 +526,10 @@ final class DriveDownloadsBackup {
                 statusText = "Backed up \(uploadedCount) song\(uploadedCount == 1 ? "" : "s")"
             }
         } catch is CancellationError {
+            guard interactive else {
+                statusText = nil
+                return
+            }
             if flushedDirty, let folderId = flushedFolderId, let token = flushedToken, !flushedEntries.isEmpty {
                 let entries = flushedEntries
                 let cols = flushedCollections
@@ -531,6 +555,12 @@ final class DriveDownloadsBackup {
             lastError = error.localizedDescription
             statusText = nil
         }
+    }
+
+    private func recordCompletedBackup() {
+        let now = Date()
+        lastBackupAt = now
+        defaults.set(now.timeIntervalSince1970, forKey: Keys.lastBackup)
     }
 
     // MARK: - Restore Implementation
@@ -733,7 +763,7 @@ final class DriveDownloadsBackup {
     }
 
     private static func computeSHA256(at url: URL) async throws -> String {
-        try await Task.detached(priority: .utility) {
+        let hash = Task.detached(priority: .utility) {
             do {
                 let handle = try FileHandle(forReadingFrom: url)
                 defer { try? handle.close() }
@@ -751,7 +781,12 @@ final class DriveDownloadsBackup {
                 downloadsDriveLog.error("SHA-256 read failed for \(url.lastPathComponent, privacy: .public): \(error.localizedDescription, privacy: .public)")
                 throw error
             }
-        }.value
+        }
+        return try await withTaskCancellationHandler {
+            try await hash.value
+        } onCancel: {
+            hash.cancel()
+        }
     }
 
     private static func mimeType(forExtension ext: String) -> String {

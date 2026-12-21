@@ -10,11 +10,14 @@ extension AppSettings {
         case audioQualityLegacy = "audio_quality"
         case audioQualityWifi = "audio_quality_wifi"
         case audioQualityCellular = "audio_quality_cellular"
+        /// iOS only: Android has no such setting, and ignores the key in a backup.
+        case adaptiveQuality = "adaptive_audio_quality"
         case upgradeLengthSlackSeconds = "upgrade_length_slack_seconds"
         case downloadQuality = "audio_quality_download"
         case youtubePremiumAudio = "youtube_premium_audio"
         case youtubeAudioCodec = "youtube_audio_codec"
         case wifiOnlyDownloads = "wifi_only_downloads"
+        case exportCompatibleDownloads = "export_downloads"
         case downloadCanvas = "download_canvas"
         case keepLikedDownloaded = "keep_liked_downloaded"
         case autoSyncPlaylists = "auto_sync_playlists"
@@ -22,10 +25,13 @@ extension AppSettings {
 
         // Playback
         case crossfadeSeconds = "crossfade_seconds"
+        case pureAudio = "pure_audio"
         case smartFadeEnabled = "smart_fade_enabled"
         case automixPerformanceMode = "automix_performance_mode"
         case skipSilence = "skip_silence"
+        case hapticFeedbackEnabled = "haptic_feedback_enabled"
         case sleepTimerFadeOut = "sleep_timer_fade_out"
+        case bluetoothAutoPlay = "auto_play_on_bluetooth_connection"
         case loudnessNormalization = "loudness_normalization"
         case loudnessOffOnSpeaker = "loudness_off_on_speaker"
         case dolbyAtmos = "dolby_atmos"
@@ -45,6 +51,7 @@ extension AppSettings {
         case smartVersionAlignment = "smart_version_alignment"
         case showBestPart = "show_best_part"
         case audioCacheLimitBytes = "audio_cache_limit_bytes"
+        case filterNonMusicAudio = "filter_non_music_audio"
         case showCacheFolder = "show_cache_folder"
 
         // Equalizer
@@ -64,12 +71,20 @@ extension AppSettings {
         case showListenTogetherButton = "show_listen_together_button"
         case showNerdStats = "show_nerd_stats"
         case reduceAnimation = "reduce_animation"
+        case liquidGlass = "liquid_glass"
+        case glassPerformance = "glass_performance"
+        case progressiveBlur = "progressive_blur"
         case reduceDynamicBlur = "reduce_dynamic_blur"
         case hideVolumeBar = "hide_volume_bar"
+        case hidePlayerHandle = "hide_player_handle"
+        case keepScreenOn = "keep_screen_on"
         case hideStatusBarInPlayer = "hide_status_bar_in_player"
         case showQueueHistory = "show_queue_history"
         case hideSongStatus = "hide_song_status"
         case hideTopPicks = "hide_top_picks"
+        case homeLayout = "home_layout"
+        case homeSpeedDial = "home_speed_dial"
+        case hideHomeChips = "hide_home_chips"
         case hideRecents = "hide_recents"
         case hideHomeVideos = "hide_home_videos"
         case hideHomeMoods = "hide_home_moods"
@@ -83,6 +98,7 @@ extension AppSettings {
 
         // Canvas
         case animatedCanvas = "animated_canvas"
+        case disableArtistVideo = "disable_artist_video"
         case signatureAPIEnabled = "signature_api_enabled"
         case signatureAPIURL = "signature_api_url"
         case canvasOverCellular = "canvas_over_cellular"
@@ -95,6 +111,15 @@ extension AppSettings {
         case hideLyricsPreview = "hide_lyrics_preview"
         case lyricsBlur = "lyrics_blur"
         case lyricsCanvasBlurRadius = "lyrics_canvas_blur_radius"
+        case lyricsCharacterSync = "lyrics_character_sync"
+        /// iOS only.
+        case pureBlack = "pure_black_oled"
+        case hideLibraryArtists = "hide_library_artists"
+        case hideLibrarySubscriptions = "hide_library_subscriptions"
+        case hideLibraryPodcasts = "hide_library_podcasts"
+        case driftingBackdrop = "drifting_backdrop"
+        case bassPulse = "bass_pulse"
+        case driftingBackdropOffInLowPower = "drifting_backdrop_off_in_low_power"
         case lyricsOffsetMs = "lyrics_offset_ms"
         case translationLanguage = "translation_language"
         case lyricsSources = "lyrics_sources"
@@ -168,6 +193,10 @@ extension AppSettings {
         case localMusicFolderBookmark = "local_music_folder_bookmark"
         case localMusicFolderName = "local_music_folder_name"
         case localMusicMediaLibraryEnabled = "local_music_media_library_enabled"
+        case pureYouTubeRecommendations = "pure_youtube_recommendations"
+        case swipeSongsToQueue = "swipe_songs_to_queue"
+        case recommendationsCountry = "recommendations_country"
+        case recommendationsLanguage = "recommendations_language"
 
         enum Kind {
             case bool, int, long, float, string
@@ -191,12 +220,13 @@ extension AppSettings {
                  .lyricsSourceOrder, .localMusicSort, .downloadedMusicSort, .localMusicOrder,
                  .downloadedMusicOrder, .cachedMusicSort, .cachedMusicOrder, .cachedMusicViewType, .librarySort,
                  .detailSongSorts, .localMusicViewType, .downloadedMusicViewType,
-                 .homeRecentsViewType, .pinnedPlaylists, .syncedPlaylistIds, .searchHistory,
+                 .homeLayout, .homeRecentsViewType, .pinnedPlaylists, .syncedPlaylistIds, .searchHistory,
                  .searchVideoIDs, .addonSearchHistory, .webdavUrl, .signatureAPIURL,
                  .webdavUsername, .smbHost, .smbShare, .smbBasePath, .smbUsername, .lastfmUsername,
                  .lastfmEndpoint, .discordUsername, .discordName, .discordAvatar, .discordStatus,
                  .discordActivityType, .discordActivityName, .discordButton1Text,
-                 .discordButton2Text, .localMusicFolderBookmark, .localMusicFolderName:
+                 .discordButton2Text, .localMusicFolderBookmark, .localMusicFolderName,
+                 .recommendationsCountry, .recommendationsLanguage:
                 return .string
             default:
                 return .bool

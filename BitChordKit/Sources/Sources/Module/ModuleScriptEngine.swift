@@ -198,7 +198,7 @@ final class ModuleScriptEngine: @unchecked Sendable {
             request.httpBody = Data((body ?? "").utf8)
             if !hasContentType { request.setValue("application/json; charset=utf-8", forHTTPHeaderField: "Content-Type") }
         }
-        let (data, response) = try await session.data(for: request)
+        let (data, response) = try await session.musicSession().data(for: request)
         let status = (response as? HTTPURLResponse)?.statusCode ?? 200
         let text = String(decoding: data, as: UTF8.self)
         SourcesLog.d("    HTTP \(status) (\(data.count) bytes)")

@@ -4,6 +4,7 @@ import BitChordCore
 import os
 import Playback
 import PlaybackPolicy
+import Sources
 
 // Plugs the AudioDSP chain into the engine's processing tap (Playback report: "DSP"), one chain
 // per deck, and maps the listener's settings onto it.
@@ -91,7 +92,7 @@ extension AppSettings {
     /// Read the live route inside the player's settings tracker so changing outputs updates both decks.
     @MainActor
     var effectiveLoudnessNormalization: Bool {
-        guard loudnessNormalization else { return false }
+        guard !pureAudio, loudnessNormalization else { return false }
         guard loudnessOffOnSpeaker else { return true }
         // The phone route kind also includes the receiver. Only bypass a speaker-only route.
         let outputs = AudioOutputStatus.shared.current.outputs
@@ -108,7 +109,7 @@ extension AudioDSPSettings {
     static func from(_ settings: AppSettings) -> AudioDSPSettings {
         AudioDSPSettings(
             equalizer: EqualizerSettings(
-                isEnabled: settings.equalizerEnabled,
+                isEnabled: !settings.pureAudio && settings.equalizerEnabled,
                 mode: EqualizerSettings.Mode(rawValue: settings.equalizerMode.rawValue) ?? .dynamic,
                 toneX: settings.equalizerToneX,
                 toneY: settings.equalizerToneY,
@@ -116,7 +117,7 @@ extension AudioDSPSettings {
                 balance: settings.equalizerBalance,
                 bandsDb: settings.equalizerBands
             ),
-            spatialAudio: settings.spatialAudio,
+            spatialAudio: !settings.pureAudio && settings.spatialAudio,
             loudnessNormalization: settings.effectiveLoudnessNormalization,
             skipSilence: false
         )
@@ -148,9 +149,20 @@ final class AudioDSPProcessor: PlaybackAudioProcessor, @unchecked Sendable {
     }
 
     func beginItem(_ item: PlayableItem, loudnessDb: Double?) {
+        // Render thread: nothing here may log, allocate or wait on a lock. (Build 33 logged the
+        // limiter's count from here and took a lock, which cost a short gap at each song's start.)
         let figure = loudnessDb ?? facts.loudness(for: item)
         _ = began.withLockIfAvailable { $0 = (item.trackID, figure != nil) }
         chain.loudness.setTrackLoudness(figure)
+    }
+
+    /// Main actor, when the song changes: how often the peak limiter acted on this deck since the
+    /// last call, or nil while the equaliser and spatial audio are both off (it is idle then).
+    @MainActor
+    func takeLimiterReport() -> Int64? {
+        let caught = chain.takeLimiterCount()
+        let (eq, spatial) = state.withLock { ($0.settings.equalizer.isEnabled, $0.settings.spatialAudio) }
+        return eq || spatial ? caught : nil
     }
 
     /// The track this chain last began, and whether it had a figure then.
@@ -168,12 +180,23 @@ final class AudioDSPProcessor: PlaybackAudioProcessor, @unchecked Sendable {
         }
         guard waiting, let figure = facts.trackLoudness(videoId) else { return }
         chain.loudness.setTrackLoudness(figure)
+        TrackLog.d("DSP", "loudness figure \(String(format: "%.1f", figure)) dB applied inside the running tap, with no reopen", about: videoId)
     }
 
     func process(_ buffers: UnsafeMutableAudioBufferListPointer, frameCount: Int, format: AudioTapFormat, timing: AudioTapTiming) {
-        chain.process(bufferList: buffers.unsafeMutablePointer, frameCount: frameCount, sourceFramePosition: timing.sourceFramePosition)
+        chain.process(bufferList: buffers.unsafeMutablePointer, frameCount: frameCount,
+                      sourceFramePosition: timing.sourceFramePosition, sourceFrameEnd: timing.sourceFrameEnd)
         if timing.isEndOfStream { chain.finish() }
     }
+
+    /// Whether the chain listens for the bass beat (nothing is heard while it is off). Any thread.
+    /// (ACOPS1206's fork.)
+    func setBassListening(_ listening: Bool) {
+        chain.bass.isEnabled = listening
+    }
+
+    /// The last bass beat this deck heard, as ``BassOnsetDetector/Event/packed``; 0 for none.
+    var latestBassEvent: UInt64 { chain.bass.latestEvent }
 
     func setTransitionFilter(_ cutoffs: TransitionFilterCutoffs) {
         if cutoffs.isOpen {
@@ -190,13 +213,30 @@ final class AudioDSPProcessor: PlaybackAudioProcessor, @unchecked Sendable {
     /// Whether the chain would change `item`'s samples: EQ, widening, a normalization gain other
     /// than 0 dB, or Automix (whose transition filter may ride the item). A lossless item for which
     /// this is false plays with no tap, so the pipeline dialog can honestly say "unaltered".
+    ///
+    /// With normalization on and YouTube's figure not known yet but still on its way (an add-on's
+    /// copy carries none; it is looked up seconds into the track), the answer is yes: the tap goes
+    /// on as the item is built, at unity gain, and ``loudnessArrived(forTrack:)`` sets the gain in
+    /// it when the figure lands. Attached to the item only then, mid-song, AVFoundation rebuilt the
+    /// item's audio path under the music, heard as a drop of about 170 ms a couple of seconds in.
     func altersSignal(for item: PlayableItem, loudnessDb: Double?) -> Bool {
         let (settings, automix) = state.withLock { $0 }
-        return Self.alters(settings: settings, automix: automix, loudnessDb: loudnessDb ?? facts.loudness(for: item))
+        return Self.alters(settings: settings, automix: automix, loudnessDb: loudnessDb ?? facts.loudness(for: item),
+                           figureMayArrive: Self.loudnessFigureMayArrive(for: item))
     }
 
-    static func alters(settings: AudioDSPSettings, automix: Bool, loudnessDb: Double?) -> Bool {
+    /// Whether YouTube's loudness figure can still be learned for `item` while it plays
+    /// (``PlaybackSourceFactory/learnLoudness(of:)``): a YouTube recording, not a source's own
+    /// catalogue row or a file on this device, which never get one.
+    static func loudnessFigureMayArrive(for item: PlayableItem) -> Bool {
+        guard let song = item.song, !song.isVideo else { return false }
+        return SourceRegistry.parseTrackKey(song.videoId) == nil && !PlaybackSourceFactory.isLocalDeviceTrack(song)
+    }
+
+    static func alters(settings: AudioDSPSettings, automix: Bool, loudnessDb: Double?, figureMayArrive: Bool = false) -> Bool {
         if settings.equalizer.isEnabled || settings.spatialAudio || automix { return true }
+        // A figure on its way: keep a tap ready for it rather than attach one mid-song.
+        if settings.loudnessNormalization, loudnessDb == nil, figureMayArrive { return true }
         let readout = LoudnessNormalizer.readout(enabled: settings.loudnessNormalization, loudnessDb: loudnessDb)
         if let gain = readout.gainDb, gain != 0 { return true }
         return false

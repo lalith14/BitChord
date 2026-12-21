@@ -229,15 +229,20 @@ final class LiveDownloadsService: DownloadsService {
     func delete(_ videoIds: [String]) -> DownloadDeletion { library.delete(videoIds) }
 
     func importFiles(at urls: [URL]) async -> LocalImportResult {
-        await LocalMusicImporter(library: library).importItems(at: urls)
+        let importer = LocalMusicImporter(library: library) { [settings] in settings.filterNonMusicAudio }
+        return await importer.importItems(at: urls)
     }
 
     func syncLocalMusic(force: Bool) async -> Int {
         var added = 0
+        var folderUnreadable = false
         if let bookmark = settings.localMusicFolderBookmark {
             let syncer = LocalFolderSync(library: library)
-            let outcome = await syncer.sync(bookmarkData: bookmark)
-            if let refreshed = outcome.refreshedBookmark {
+            let outcome = await syncer.sync(bookmarkData: bookmark) { [settings] in
+                settings.filterNonMusicAudio
+            }
+            folderUnreadable = outcome.bookmarkUnreadable
+            if let refreshed = outcome.refreshedBookmark, settings.localMusicFolderBookmark == bookmark {
                 settings.setLinkedLocalFolder(bookmark: refreshed, name: settings.localMusicFolderName)
             }
             added += outcome.importedCount
@@ -254,7 +259,7 @@ final class LiveDownloadsService: DownloadsService {
         } else if added > 0 {
             model.localMusicSyncRevision &+= 1
         }
-        return added
+        return folderUnreadable ? -1 : added
     }
 
     func linkLocalFolder(at folderURL: URL) async -> Int {
@@ -262,11 +267,11 @@ final class LiveDownloadsService: DownloadsService {
         do {
             let bookmark = try syncer.createBookmark(for: folderURL)
             let name = folderURL.lastPathComponent.isEmpty ? L10n.localMusicFolder : folderURL.lastPathComponent
-            settings.setLinkedLocalFolder(bookmark: bookmark, name: name)
-            let outcome = await syncer.sync(bookmarkData: bookmark)
-            if let refreshed = outcome.refreshedBookmark {
-                settings.setLinkedLocalFolder(bookmark: refreshed, name: name)
+            let outcome = await syncer.sync(bookmarkData: bookmark, replacingFolder: true) { [settings] in
+                settings.filterNonMusicAudio
             }
+            guard !outcome.bookmarkUnreadable else { return -1 }
+            settings.setLinkedLocalFolder(bookmark: outcome.refreshedBookmark ?? bookmark, name: name)
             model.localMusicSyncRevision &+= 1
             return outcome.importedCount
         } catch {
@@ -399,27 +404,40 @@ final class DownloadsContext {
     /// Coalesces concurrent Local Music folder/media sync scans.
     @ObservationIgnored private var localSyncTask: Task<Int, Never>?
     @ObservationIgnored private var lastLocalAutoSyncAt: Date?
+    @ObservationIgnored private var needsFolderRescan = false
 
-    /// Runs a Local Music auto-sync scan (linked folder + enabled Media Library), coalescing overlapping calls.
-    func syncLocalMusic(force: Bool, notifyWhenEmpty: Bool = false) async {
+    /// Coalesce concurrent calls, but revisit files skipped before a filter change.
+    func syncLocalMusic(force: Bool, notifyWhenEmpty: Bool = false, filterDisabled: Bool = false) async {
         if let running = localSyncTask {
+            if filterDisabled { needsFolderRescan = true }
             _ = await running.value
             return
         }
         if !force, let lastLocalAutoSyncAt, Date().timeIntervalSince(lastLocalAutoSyncAt) < 30 {
             return
         }
-        let task = Task { @MainActor [weak self] () -> Int in
-            guard let self else { return 0 }
-            return await self.service.syncLocalMusic(force: force)
-        }
-        localSyncTask = task
-        let added = await task.value
+        var added = 0
+        var reportEmpty = notifyWhenEmpty
+        repeat {
+            if needsFolderRescan { reportEmpty = true }
+            needsFolderRescan = false
+            let task = Task { @MainActor [weak self] () -> Int in
+                guard let self else { return 0 }
+                return await self.service.syncLocalMusic(force: force)
+            }
+            localSyncTask = task
+            let count = await task.value
+            added = count < 0 ? count : max(0, added) + count
+        } while needsFolderRescan
         localSyncTask = nil
         lastLocalAutoSyncAt = Date()
-        if added > 0 {
+        if added < 0 {
+            if reportEmpty {
+                notify(DownloadsText.linkedFolderUnreadable(L10n.localMusicFolder), AppSymbol.error)
+            }
+        } else if added > 0 {
             notify(DownloadsText.localSyncAdded(added), "arrow.triangle.2.circlepath")
-        } else if notifyWhenEmpty {
+        } else if reportEmpty {
             notify(DownloadsText.localSyncUpToDate, "checkmark.circle")
         }
     }

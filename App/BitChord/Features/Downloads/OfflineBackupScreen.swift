@@ -630,7 +630,7 @@ private struct CachedSongRow: View {
             .accessibilityLabel(L10n.more)
         }
         .padding(.leading, AppTheme.gutter)
-        .modifier(SwipeToQueue(enabled: true, playNext: player.settings.swipeToPlayNext) {
+        .modifier(SwipeToQueue(enabled: player.settings.swipeSongsToQueue, playNext: player.settings.swipeToPlayNext) {
             player.queueFromSwipe(song)
         })
     }

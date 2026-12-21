@@ -315,10 +315,10 @@ enum NowPlayingLayout {
         width <= maxWidth + gutter * 2
     }
 
-    /// The expanded sleeve's side: square, bounded by whichever axis runs out first once the
+    /// The expanded sleeve’s width, bounded by whichever axis runs out first once the
     /// credits and the gap above them have had theirs.
-    static func sleeveSide(width: CGFloat, height: CGFloat) -> CGFloat {
-        max(min(width, height - artTitleGap - headerHeight), thumbSize)
+    static func sleeveSide(width: CGFloat, height: CGFloat, aspect: CGFloat = 1) -> CGFloat {
+        max(min(width, (height - artTitleGap - headerHeight) * aspect), thumbSize)
     }
 }
 

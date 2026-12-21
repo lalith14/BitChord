@@ -180,8 +180,7 @@ final class PlaybackDeck: TransitionDeck {
     /// The listener's intent on this deck, which is what the play/pause glyph shows. AVPlayer's own
     /// rate drops to 0 at the end of an item and while waiting, so it can't answer this.
     private(set) var wantsToPlay = false
-    /// Whether an item that ends moves straight on to the queued one. Off while "sleep after this
-    /// track" is armed, so the next track is never heard.
+    /// Off for sleep after this track and while a standard crossfade owns the next start.
     var advancesAutomatically = true { didSet { updateActionAtItemEnd() } }
     private var pendingSeek: TimeInterval?
     /// Preroll state for a deck armed to start a crossfade: requested, running, done.
@@ -195,6 +194,15 @@ final class PlaybackDeck: TransitionDeck {
     /// Where the buffer ended when ``startIfBuffered()`` last started the current entry: it starts it
     /// again only on more than that, so a stream that won't play what it has isn't kicked in a loop.
     private var startedOnBufferEnd: TimeInterval?
+    /// The first buffered end seen at the playhead since the entry started (or was sought), and when:
+    /// what tells a buffer filling faster than it plays from one that would run dry at once.
+    private var fillSample: (at: ContinuousClock.Instant, end: TimeInterval)?
+    /// A look at the buffer again after a start held for it to fill (``startIfBuffered()``).
+    private var fillRecheck: Task<Void, Never>?
+    /// The current entry's held start was logged: once per entry (or seek) is enough.
+    private var reportedFillHold = false
+    /// When and where the current entry last stalled mid-play, until it plays again.
+    private var stalledSince: (at: ContinuousClock.Instant, position: TimeInterval)?
     /// The current entry's "nothing buffered at the playhead" was logged: once per entry is enough.
     private var reportedNothingBuffered = false
     /// Stopped at the end of what AVFoundation has read of a copy still arriving, until more has
@@ -219,6 +227,7 @@ final class PlaybackDeck: TransitionDeck {
                 MainActor.assumeIsolated {
                     guard let self else { return }
                     self.startIfBuffered()
+                    self.noteStallEnded()
                     self.onEvent?(self, .timeControlChanged)
                 }
             }
@@ -290,6 +299,10 @@ final class PlaybackDeck: TransitionDeck {
     /// the link really is struggling and a second in hand only buys the next one.
     static let startBuffer: TimeInterval = 0.5
     static let resumeBuffer: TimeInterval = 2
+    /// How long the buffer is watched filling before a first start on less than ``resumeBuffer``.
+    static let fillWindow: Duration = .milliseconds(300)
+    /// The longest a first start holds out for the buffer to keep up before starting on what it has.
+    static let fillPatience: Duration = .seconds(3)
 
     /// Starts a deck that wants to play and is waiting for AVPlayer to judge its stream fast enough,
     /// once ``startBuffer`` (``resumeBuffer`` after a stall) is buffered at the playhead.
@@ -317,7 +330,34 @@ final class PlaybackDeck: TransitionDeck {
             return
         }
         let ahead = end - (now.isNumeric ? now.seconds : 0)
+        let sample = fillSample ?? (at: ContinuousClock.now, end: end)
+        if fillSample == nil { fillSample = sample }
         guard ahead >= (rebuffering ? Self.resumeBuffer : Self.startBuffer), end > (startedOnBufferEnd ?? -1) else { return }
+        // A first start on less than ``resumeBuffer`` only while the buffer fills faster than it
+        // plays. Started on half a second of a hi-res copy arriving slower than that, the track
+        // sounded, ran dry, stalled, waited two seconds, sounded again: the stutter at the start of
+        // a song, with the play button flipping back to the spinner, until the fetch got ahead.
+        // Bounded: past ``fillPatience`` it starts on what it has, as it always did.
+        let whole = entry.duration.map { end >= $0 - 0.1 } ?? false
+        if !rebuffering, ahead < Self.resumeBuffer, !whole, sample.at.duration(to: ContinuousClock.now) < Self.fillPatience,
+           !Self.fillsFasterThanPlayback(from: sample, to: (at: ContinuousClock.now, end: end), rate: player.defaultRate > 0 ? player.defaultRate : 1) {
+            if !reportedFillHold {
+                reportedFillHold = true
+                PlaybackLog.info("\(entry.item.id): holding the start on \(String(format: "%.1f", ahead))s buffered: it isn't arriving "
+                    + "faster than it plays yet, so it waits for \(String(format: "%.0f", Self.resumeBuffer))s or "
+                    + "\(Self.fillPatience), whichever comes first, rather than start and stall", about: entry.item.trackID)
+            }
+            // Asked again shortly even if no more bytes come to prompt it.
+            if fillRecheck == nil {
+                fillRecheck = Task { [weak self] in
+                    try? await Task.sleep(for: Self.fillWindow)
+                    guard !Task.isCancelled, let self else { return }
+                    self.fillRecheck = nil
+                    self.startIfBuffered()
+                }
+            }
+            return
+        }
         startedOnBufferEnd = end
         PlaybackLog.debug("\(entry.item.id): starting on \(String(format: "%.1f", ahead))s buffered rather than waiting "
             + "for the stream to look fast enough" + (rebuffering ? " (after a stall)" : ""), about: entry.item.trackID)
@@ -329,6 +369,39 @@ final class PlaybackDeck: TransitionDeck {
         rebuffering = false
         startedOnBufferEnd = nil
         reportedNothingBuffered = false
+        fillSample = nil
+        reportedFillHold = false
+        stalledSince = nil
+        fillRecheck?.cancel()
+        fillRecheck = nil
+    }
+
+    /// Logs a stall mid-play: where, and how much was ready past the playhead (a stall with seconds
+    /// ready is the player's doing; with none, the download's).
+    private func noteStall(_ entry: DeckEntry) {
+        guard stalledSince == nil, wantsToPlay else { return }
+        let at = position
+        stalledSince = (ContinuousClock.now, at)
+        PlaybackLog.info("\(entry.item.id): stalled at \(String(format: "%.1f", at))s of \(String(format: "%.1f", entry.duration ?? 0))s, "
+            + "\(String(format: "%.1f", loadedAhead(of: entry)))s ready ahead, loaded [\(entry.loadedDescription)]", about: entry.item.trackID)
+    }
+
+    /// Logs how long a stall lasted, once the deck plays again.
+    private func noteStallEnded() {
+        guard let stall = stalledSince, player.timeControlStatus == .playing, let entry = current else { return }
+        stalledSince = nil
+        PlaybackLog.info("\(entry.item.id): playing again after \(TrackLog.ms(since: stall.at)) ms stalled at "
+            + "\(String(format: "%.1f", stall.position))s", about: entry.item.trackID)
+    }
+
+    /// Whether audio arrived between the two readings of the buffered end at least as fast as it
+    /// plays at `rate`, over at least ``fillWindow``. Too short a window to judge is a no.
+    static func fillsFasterThanPlayback(from first: (at: ContinuousClock.Instant, end: TimeInterval),
+                                        to last: (at: ContinuousClock.Instant, end: TimeInterval), rate: Float) -> Bool {
+        let elapsed = first.at.duration(to: last.at)
+        guard elapsed >= fillWindow else { return false }
+        let seconds = Double(elapsed.components.seconds) + Double(elapsed.components.attoseconds) / 1e18
+        return (last.end - first.end) / seconds >= Double(rate)
     }
 
     /// What the player makes of `entry`'s buffer, as one log line: what tells a start that waited
@@ -723,7 +796,8 @@ final class PlaybackDeck: TransitionDeck {
     var transitionFilter: TransitionFilterCutoffs { filter }
 
     private func updateActionAtItemEnd() {
-        player.actionAtItemEnd = advancesAutomatically && queued != nil ? .advance : .pause
+        let action: AVPlayer.ActionAtItemEnd = advancesAutomatically && queued != nil ? .advance : .pause
+        if player.actionAtItemEnd != action { player.actionAtItemEnd = action }
     }
 
     // MARK: - Observation
@@ -784,7 +858,10 @@ final class PlaybackDeck: TransitionDeck {
             center.addObserver(forName: AVPlayerItem.playbackStalledNotification, object: entry.playerItem, queue: .main) { [weak self, weak entry] _ in
                 MainActor.assumeIsolated {
                     guard let self, let entry else { return }
-                    if entry === self.current { self.rebuffering = true }
+                    if entry === self.current {
+                        self.rebuffering = true
+                        self.noteStall(entry)
+                    }
                     self.onEvent?(self, .stalled(entry))
                 }
             },

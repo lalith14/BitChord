@@ -23,20 +23,23 @@ struct QueuePanel: View {
         let selectedRows = allRows.filter { selectedEntryIDs.contains($0.id) }
         let undo = locked ? nil : player.queueUndo
         VStack(alignment: .leading, spacing: 4) {
-            header(allRows: allRows, selectedCount: selectedRows.count, locked: locked)
+            if selecting {
+                selectionHeader(allRows: allRows, selectedCount: selectedRows.count, locked: locked)
+            } else {
+                QueuePlaybackControls()
+            }
             ScrollViewReader { proxy in
                 List {
                     // Each heading is the first row of its section, never a Section header: a
                     // plain List pins its headers to the top while their rows scroll on under
                     // them, and Android's headings are ordinary LazyColumn items that scroll
                     // away with the list.
-                    Color.clear
-                        .frame(height: 0)
-                        .queueHeadingRow()
-                        .id(QueueListAnchor.top)
                     if !sections.history.isEmpty {
                         Section {
-                            QueueHeading(title: L10n.previouslyPlayed)
+                            Text(L10n.previouslyPlayed)
+                                .font(.headline)
+                                .foregroundStyle(.white.opacity(0.75))
+                                .accessibilityAddTraits(.isHeader)
                                 .padding(.top, 12)
                                 .padding(.bottom, 6)
                                 .queueHeadingRow()
@@ -45,35 +48,12 @@ struct QueuePanel: View {
                             }
                         }
                     }
-                    if !sections.user.isEmpty {
-                        Section {
-                            QueueHeading(title: L10n.nextInQueue) {
-                                if !selecting && !locked {
-                                    ClearQueueButton(action: clear)
-                                }
-                            }
-                            .padding(.top, 16)
-                            .padding(.bottom, 6)
-                            .queueHeadingRow()
-                            rows(sections.user, manual: true, locked: locked)
-                        }
-                    }
-                    if !sections.context.isEmpty {
-                        Section {
-                            QueueHeading(title: sections.contextTitle.map(L10n.nextFrom) ?? L10n.queue)
-                                .padding(.top, 16)
-                                .padding(.bottom, 6)
-                                .queueHeadingRow()
-                            rows(sections.context, locked: locked)
-                        }
-                    }
-                    if sections.showsAutoplaySection(autoplayEnabled: player.isAutoplayEnabled) {
-                        Section {
-                            AutoplayHeading(hasTracks: !sections.autoplay.isEmpty)
-                                .queueHeadingRow()
-                            rows(sections.autoplay, locked: locked)
-                        }
-                    }
+                    // Start at upcoming tracks. History remains reachable by scrolling up.
+                    Color.clear
+                        .frame(height: 0)
+                        .queueHeadingRow()
+                        .id(QueueListAnchor.top)
+                    upcomingSections(sections, canSelect: !locked && !allRows.isEmpty)
                 }
                 .listStyle(.plain)
                 .scrollContentBackground(.hidden)
@@ -145,39 +125,67 @@ struct QueuePanel: View {
     }
 
     @ViewBuilder
-    private func header(allRows: [QueueRow], selectedCount: Int, locked: Bool) -> some View {
-        HStack(spacing: 8) {
-            if selecting {
-                Text(String(format: L10n.tr("queue_selected_count"), locale: LanguageBundle.locale, selectedCount))
-                    .font(.title3.weight(.bold))
-                    .foregroundStyle(.white)
-                    .lineLimit(1)
-                    .accessibilityAddTraits(.isHeader)
-                Spacer()
-                let allSelected = !allRows.isEmpty && selectedCount == allRows.count
-                QueueHeaderButton(title: allSelected ? L10n.deselectAll : L10n.selectAll, locked: locked) {
-                    Haptics.shared.play(.select)
-                    if allSelected {
-                        selectedEntryIDs.removeAll()
-                    } else {
-                        selectedEntryIDs = Set(allRows.map(\.id))
-                    }
+    private func upcomingSections(_ sections: QueueSections, canSelect: Bool) -> some View {
+        let manual = !sections.user.isEmpty
+        let context = !sections.context.isEmpty
+        let autoplay = player.isAutoplayEnabled
+        if manual {
+            Section {
+                sourceHeading(primary: true, canSelect: canSelect, canClear: true) {
+                    Text(queueSource(L10n.queue))
                 }
-                .accessibilityIdentifier("queue.selectAll")
-                QueueHeaderButton(title: L10n.done, locked: false, weight: .bold) {
-                    Haptics.shared.play(.tap)
-                    selecting = false
-                    selectedEntryIDs.removeAll()
+                rows(sections.user, manual: true, locked: player.controlsLocked)
+            }
+        }
+        if context {
+            Section {
+                sourceHeading(primary: !manual, canSelect: canSelect) {
+                    Text(queueSource(sections.contextTitle ?? L10n.queue)).lineLimit(2)
                 }
-                .accessibilityIdentifier("queue.selectDone")
-            } else {
-                Text(L10n.queue)
-                    .font(.title2.weight(.bold))
-                    .foregroundStyle(.white)
-                    .accessibilityAddTraits(.isHeader)
-                Spacer()
-                if !locked, !allRows.isEmpty {
-                    QueueHeaderButton(title: L10n.select, locked: locked) {
+                rows(sections.context, locked: player.controlsLocked)
+            }
+        }
+        if sections.showsAutoplaySection(autoplayEnabled: autoplay) {
+            Section {
+                let primary = !manual && !context
+                sourceHeading(primary: primary, canSelect: canSelect) {
+                    // Skipping a repeated song reaches AutoPlay only when no other tracks precede it.
+                    let explainRepeat = autoplay && (primary || player.repeatMode == .all)
+                    AutoplayHeading(hasTracks: !sections.autoplay.isEmpty,
+                                    repeatMode: explainRepeat ? player.repeatMode : .off)
+                }
+                rows(sections.autoplay, locked: player.controlsLocked)
+            }
+        } else if !manual && !context {
+            sourceHeading(primary: true, canSelect: canSelect) {
+                Text(L10n.tr("queue_is_empty"))
+            }
+        }
+    }
+
+    /// Only the first upcoming group carries the title and queue-wide selection action.
+    private func sourceHeading<Source: View>(primary: Bool, canSelect: Bool, canClear: Bool = false,
+                                              @ViewBuilder source: () -> Source) -> some View {
+        HStack(alignment: .top, spacing: 8) {
+            VStack(alignment: .leading, spacing: 2) {
+                if primary {
+                    Text(L10n.tr("queue_continue_playing"))
+                        .font(.subheadline.bold())
+                        .foregroundStyle(.white)
+                }
+                source()
+                    .font(.subheadline)
+                    .foregroundStyle(.white.opacity(0.72))
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(.isHeader)
+            Spacer(minLength: 0)
+            if !selecting && canSelect {
+                if canClear { ClearQueueButton(action: clear) }
+                if primary {
+                    QueueHeaderButton(title: L10n.select, locked: false) {
+                        guard !player.controlsLocked else { return }
                         Haptics.shared.play(.tap)
                         selectedEntryIDs.removeAll()
                         selecting = true
@@ -185,6 +193,36 @@ struct QueuePanel: View {
                     .accessibilityIdentifier("queue.select")
                 }
             }
+        }
+        .padding(.top, primary ? 6 : 14)
+        .padding(.bottom, 6)
+        .queueHeadingRow()
+    }
+
+    private func selectionHeader(allRows: [QueueRow], selectedCount: Int, locked: Bool) -> some View {
+        HStack(spacing: 8) {
+            Text(String(format: L10n.tr("queue_selected_count"), locale: LanguageBundle.locale, selectedCount))
+                .font(.title3.weight(.bold))
+                .foregroundStyle(.white)
+                .lineLimit(1)
+                .accessibilityAddTraits(.isHeader)
+            Spacer()
+            let allSelected = !allRows.isEmpty && selectedCount == allRows.count
+            QueueHeaderButton(title: allSelected ? L10n.deselectAll : L10n.selectAll, locked: locked) {
+                Haptics.shared.play(.select)
+                if allSelected {
+                    selectedEntryIDs.removeAll()
+                } else {
+                    selectedEntryIDs = Set(allRows.map(\.id))
+                }
+            }
+            .accessibilityIdentifier("queue.selectAll")
+            QueueHeaderButton(title: L10n.done, locked: false, weight: .bold) {
+                Haptics.shared.play(.tap)
+                selecting = false
+                selectedEntryIDs.removeAll()
+            }
+            .accessibilityIdentifier("queue.selectDone")
         }
     }
 
@@ -395,57 +433,30 @@ private struct QueueRowView: View {
     }
 }
 
-private struct QueueHeading<Trailing: View>: View {
-    let title: String
-    @ViewBuilder var trailing: Trailing
-
-    var body: some View {
-        HStack {
-            Text(title)
-                .font(.headline)
-                .foregroundStyle(.white.opacity(0.75))
-                .accessibilityAddTraits(.isHeader)
-            Spacer(minLength: 8)
-            trailing
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-}
-
-extension QueueHeading where Trailing == EmptyView {
-    init(title: String) {
-        self.init(title: title) { EmptyView() }
-    }
+private func queueSource(_ source: String) -> String {
+    String(format: L10n.tr("queue_from_source"), locale: LanguageBundle.locale, source)
 }
 
 struct AutoplayHeading: View {
     let hasTracks: Bool
+    var repeatMode: RepeatMode = .off
+
+    private var message: String {
+        switch repeatMode {
+        case .all: L10n.tr("queue_autoplay_repeat_all")
+        case .one: L10n.tr("queue_autoplay_repeat_one")
+        case .off: hasTracks ? queueSource(L10n.autoplay) : L10n.autoplayEmptyDescription
+        }
+    }
 
     var body: some View {
-        HStack(alignment: .center, spacing: 8) {
-            // Scaled into its box, as Android's 18dp vector is (the path is 17.8 of its 24-unit
-            // viewport): a symbol set by font alone drew wider than the box, and the row, which has
-            // no leading inset, cut it off.
+        HStack(alignment: .firstTextBaseline, spacing: 5) {
             Image(systemName: AppSymbol.infinity)
-                .resizable()
-                .fontWeight(.semibold)
-                .scaledToFit()
-                .frame(width: 13.5)
-                .foregroundStyle(.white.opacity(0.75))
-                .frame(width: 18, height: 18)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(L10n.autoplay)
-                    .font(.headline)
-                    .foregroundStyle(.white)
-                Text(hasTracks ? L10n.autoplayQueueDescription : L10n.autoplayEmptyDescription)
-                    .font(.subheadline)
-                    .foregroundStyle(.white.opacity(0.55))
-            }
+                .font(.caption.bold())
+                .frame(width: 18)
+                .accessibilityHidden(true)
+            Text(message)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.vertical, 14)
-        .accessibilityElement(children: .combine)
-        .accessibilityAddTraits(.isHeader)
     }
 }
 
@@ -558,12 +569,8 @@ private struct QueueGlassCapsule: ViewModifier {
         let shape = Capsule(style: .continuous)
         content
             .background {
-                if #available(iOS 26.0, *) {
-                    shape.fill(Color.white.opacity(opacity * 0.5))
-                        .glassEffect(.clear.tint(Color.black.opacity(0.24)).interactive(), in: shape)
-                } else {
-                    shape.fill(Color.white.opacity(opacity))
-                }
+                PlayerGlassFill(shape: shape, fill: Color.white.opacity(opacity * 0.5),
+                                    tint: Color.black.opacity(0.24), fallback: Color.white.opacity(opacity))
             }
             .overlay {
                 shape.strokeBorder(Color.white.opacity(0.16), lineWidth: 0.5)
@@ -602,9 +609,136 @@ private extension View {
 private struct FadingEdges: View {
     var body: some View {
         VStack(spacing: 0) {
-            LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom).frame(height: 28)
+            LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom).frame(height: 8)
             Color.black
             LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom).frame(height: 28)
         }
+    }
+}
+
+/// Playback modes use the player's live state and the same AutoMix preference as Settings.
+private struct QueuePlaybackControls: View {
+    @Environment(PlayerController.self) private var player
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var shuffleTaps = PlayerTapThrottle(window: PlayerTapThrottle.shuffle)
+    @State private var autoplayTaps = PlayerTapThrottle(window: PlayerTapThrottle.autoplay)
+
+    var body: some View {
+        let shuffle = player.shuffleEnabled
+        let repeatMode = player.repeatMode
+        let autoplay = player.isAutoplayEnabled
+        let autoMix = player.settings.effectiveAutomix
+        HStack(spacing: 8) {
+            pill(.shuffle, active: shuffle, label: shuffle ? L10n.shuffleOn : L10n.shuffleOff) {
+                guard shuffleTaps.allow() else { return }
+                Haptics.shared.play(shuffle ? .toggleOff : .toggleOn)
+                player.toggleShuffle()
+            }
+            .accessibilityIdentifier("nowPlaying.shuffle")
+            pill(repeatMode == .one ? .repeatOne : .repeatAll, active: repeatMode != .off,
+                 label: PlayerRepeatText.label(repeatMode)) {
+                switch repeatMode {
+                case .off: Haptics.shared.play(.toggleOn)
+                case .all: Haptics.shared.play(.select)
+                case .one: Haptics.shared.play(.toggleOff)
+                }
+                player.cycleRepeatMode()
+            }
+            .accessibilityIdentifier("nowPlaying.repeat")
+            pill(.autoplay, active: autoplay, label: autoplay ? L10n.autoplayOn : L10n.autoplayOff) {
+                guard autoplayTaps.allow() else { return }
+                Haptics.shared.play(autoplay ? .toggleOff : .toggleOn)
+                player.toggleAutoplay()
+            }
+            .accessibilityIdentifier("nowPlaying.autoplay")
+            pill(.autoMix, active: autoMix, label: L10n.automix) {
+                Haptics.shared.play(autoMix ? .toggleOff : .toggleOn)
+                player.settings.smartFadeEnabled.toggle()
+            }
+            .disabled(player.settings.pureAudio)
+            .opacity(player.settings.pureAudio ? 0.45 : 1)
+            .accessibilityValue(autoMix ? L10n.enabled : L10n.off)
+            .accessibilityIdentifier("nowPlaying.automix")
+        }
+        .disabled(player.controlsLocked)
+        .opacity(player.controlsLocked ? 0.45 : 1)
+    }
+
+    private func pill(_ icon: QueueModeIcon, active: Bool, label: String,
+                      action: @escaping () -> Void) -> some View {
+        Button {
+            guard !player.controlsLocked else { return }
+            action()
+        } label: {
+            icon
+                .frame(width: 24, height: 24)
+                .foregroundStyle(active ? Color.black.opacity(0.9) : .white)
+                .frame(maxWidth: .infinity)
+                .frame(height: 36)
+                .background(Color.white.opacity(active ? 0.82 : 0), in: Capsule())
+                .modifier(QueueGlassCapsule(opacity: 0.14))
+                .frame(height: 48)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
+        .accessibilityAddTraits(active ? .isSelected : [])
+        .animation(reduceMotion || player.settings.reduceAnimation ? nil : .easeInOut(duration: 0.18), value: active)
+    }
+}
+
+/// The Android queue's 24-point artwork, shared by the pills and the compact player indicators.
+enum QueueModeIcon: Shape, Hashable {
+    case shuffle, repeatAll, repeatOne, autoplay, autoMix
+
+    func path(in rect: CGRect) -> Path {
+        var path = Path()
+        func line(_ points: (CGFloat, CGFloat)...) {
+            path.addLines(points.map { CGPoint(x: $0.0, y: $0.1) })
+        }
+        func stroke(_ width: CGFloat = 2) {
+            path = path.strokedPath(StrokeStyle(lineWidth: width, lineCap: .round, lineJoin: .round))
+        }
+        switch self {
+        case .shuffle:
+            line((4, 8.4), (7.4, 8.4), (15.6, 15.6), (20, 15.6))
+            line((17.9, 13.5), (20, 15.6), (17.9, 17.7))
+            line((4, 15.6), (7.4, 15.6), (9.9, 13.4))
+            line((13.1, 10.6), (15.6, 8.4), (20, 8.4))
+            line((17.9, 6.3), (20, 8.4), (17.9, 10.5))
+            stroke()
+        case .repeatAll, .repeatOne:
+            let tip: CGFloat = self == .repeatOne ? 15.6 : 19.5
+            path.move(to: CGPoint(x: 4.5, y: 11.2))
+            path.addCurve(to: CGPoint(x: 7.7, y: 8), control1: CGPoint(x: 4.5, y: 9.4), control2: CGPoint(x: 5.9, y: 8))
+            path.addLine(to: CGPoint(x: tip, y: 8))
+            line((tip - 2.2, 5.8), (tip, 8), (tip - 2.2, 10.2))
+            path.move(to: CGPoint(x: 19.5, y: 12.8))
+            path.addCurve(to: CGPoint(x: 16.3, y: 16), control1: CGPoint(x: 19.5, y: 14.6), control2: CGPoint(x: 18.1, y: 16))
+            path.addLine(to: CGPoint(x: 4.5, y: 16))
+            line((6.7, 13.8), (4.5, 16), (6.7, 18.2))
+            stroke()
+            if self == .repeatOne {
+                var one = Path()
+                one.addLines([CGPoint(x: 18.1, y: 6.6), CGPoint(x: 19.6, y: 5.6), CGPoint(x: 19.6, y: 10.4)])
+                path.addPath(one.strokedPath(StrokeStyle(lineWidth: 1.6, lineCap: .round, lineJoin: .round)))
+            }
+        case .autoplay:
+            path.move(to: CGPoint(x: 12, y: 12))
+            path.addCurve(to: CGPoint(x: 7.1, y: 8), control1: CGPoint(x: 10.1, y: 9.1), control2: CGPoint(x: 8.7, y: 8))
+            path.addArc(center: CGPoint(x: 7.1, y: 12), radius: 4, startAngle: .degrees(-90), endAngle: .degrees(-270), clockwise: true)
+            path.addCurve(to: CGPoint(x: 12, y: 12), control1: CGPoint(x: 8.7, y: 16), control2: CGPoint(x: 10.1, y: 14.9))
+            path.addCurve(to: CGPoint(x: 16.9, y: 8), control1: CGPoint(x: 13.9, y: 9.1), control2: CGPoint(x: 15.3, y: 8))
+            path.addArc(center: CGPoint(x: 16.9, y: 12), radius: 4, startAngle: .degrees(-90), endAngle: .degrees(90), clockwise: false)
+            path.addCurve(to: CGPoint(x: 12, y: 12), control1: CGPoint(x: 15.3, y: 16), control2: CGPoint(x: 13.9, y: 14.9))
+            stroke(2.2)
+        case .autoMix:
+            path.addArc(center: CGPoint(x: 8.28, y: 12), radius: 5.65, startAngle: .degrees(53), endAngle: .degrees(307), clockwise: false)
+            stroke()
+            let disc = Path(ellipseIn: CGRect(x: 11.6, y: 8.4, width: 7.2, height: 7.2))
+            path.addPath(disc.strokedPath(StrokeStyle(lineWidth: 4.4)))
+        }
+        return path.applying(CGAffineTransform(translationX: rect.minX, y: rect.minY)
+            .scaledBy(x: rect.width / 24, y: rect.height / 24))
     }
 }

@@ -65,6 +65,8 @@ final class AppModel {
     // MARK: Core state
 
     let settings: AppSettings
+    // Home and its layout editor use the same fetched shelves.
+    private(set) var homeFeed = HomeFeedModel()
     let appUsage = AppUsageReporter()
     let likeState: LikeState
     let searchHistory: SearchHistory
@@ -103,6 +105,8 @@ final class AppModel {
     @ObservationIgnored let dspProcessors: [AudioDSPProcessor]
     @ObservationIgnored let palettes: ArtworkPaletteCache
     @ObservationIgnored let launch: AppLaunchOptions
+    /// Logs stutters, freezes, low memory and heat while the diagnostic log is on.
+    @ObservationIgnored let smoothness = SmoothnessMonitor()
 
     /// Coordinates automatic offline downloads for liked songs and selected auto-synced playlists.
     @ObservationIgnored let offlineSync = OfflineSyncController()
@@ -130,7 +134,13 @@ final class AppModel {
         preferences.enabledSources.remove(.spicyLyrics)
         let track = LyricsTrack(videoId: song.videoId, title: song.title, artist: song.artist, album: song.albumName, durationMs: song.durationMillis)
         guard let result = await lyrics.lyrics(for: track, preferences: preferences, onEvent: { _ in }) else { return nil }
-        return DownloadLyrics(plain: LRCFormat.lrc(from: result.lines), enhanced: result.isWordSynced ? LRCFormat.enhancedLRC(from: result.lines) : nil)
+        return AppModel.lyricTags(for: result)
+    }
+
+    /// Keep duet alignment in BitChord's private field and plain lyrics readable by other players.
+    private nonisolated static func lyricTags(for result: LyricsResult) -> DownloadLyrics {
+        let enhanced = LRCFormat.enhancedLRC(from: result.lines)
+        return DownloadLyrics(plain: LRCFormat.lrc(from: result.lines), enhanced: enhanced.isEmpty ? nil : enhanced)
     }
 
     /// Saving a cache hit needs no connection, including when preparing embedded metadata.
@@ -140,8 +150,7 @@ final class AppModel {
         var lyrics: DownloadLyrics?
         if preferences.syncedLyricsEnabled, let result = LyricsDiskStore.standard.load(song.videoId),
            result.source != .spicyLyrics, preferences.activeSources.contains(result.source) {
-            lyrics = DownloadLyrics(plain: LRCFormat.lrc(from: result.lines),
-                                    enhanced: result.isWordSynced ? LRCFormat.enhancedLRC(from: result.lines) : nil)
+            lyrics = lyricTags(for: result)
         }
         let images = ArtworkImageCache.shared
         for size in [ArtworkSize.player, ArtworkSize.header, ArtworkSize.lockScreen, ArtworkSize.card, ArtworkSize.row] {
@@ -151,6 +160,36 @@ final class AppModel {
             return (lyrics, DownloadArtwork(data: data, mime: "image/jpeg"))
         }
         return (lyrics, nil)
+    }
+
+    /// Reuse the player's lossless container conversion, reading the completed local transfer in chunks.
+    private nonisolated static func remuxDownloadedOpus(from input: URL, to output: URL) async throws -> Bool {
+        let source = WebMToFMP4AudioSource(upstream: FileAudioSource(url: input, mimeType: "audio/webm"))
+        do {
+            let info = try await source.contentInfo()
+            guard info.mimeType == "audio/mp4", info.contentLength > 0 else { return false }
+            let handle = try FileHandle(forWritingTo: output)
+            defer { try? handle.close() }
+            var offset: Int64 = 0
+            while offset < info.contentLength {
+                try Task.checkCancellation()
+                let end = min(offset + 512 * 1024, info.contentLength)
+                let bytes = try await source.read(offset..<end)
+                guard bytes.count == end - offset else { return false }
+                try handle.write(contentsOf: bytes)
+                offset = end
+            }
+            try handle.synchronize()
+            return true
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch let error as AudioCacheError {
+            DebugLog.w("Downloads", "Could not repackage Opus audio", error: error)
+            return false
+        } catch {
+            DebugLog.w("Downloads", "Could not read or write the local audio file", error: error)
+            throw error
+        }
     }
 
     /// Downloads: a background URLSession plus the library in Application Support. Created on
@@ -168,8 +207,16 @@ final class AppModel {
             lyricsProvider: downloadLyrics,
             refusalHandler: { url, status in await resolver.onPlaybackRefused(url: url, statusCode: status) }
         )
-        manager.cachedAudio = { [offlineBackup] song in
-            try await offlineBackup.downloadSource(for: song)
+        manager.remuxOpus = { input, output in
+            try await Self.remuxDownloadedOpus(from: input, to: output)
+        }
+        manager.cachedAudio = { [offlineBackup, settings] song in
+            do {
+                return try await offlineBackup.downloadSource(for: song, requireYouTubeAAC: settings.exportCompatibleDownloads)
+            } catch {
+                if !Task.isCancelled { DebugLog.w("Downloads", "Cached audio lookup failed", error: error) }
+                throw error
+            }
         }
         manager.cachedTags = { [settings] song in
             let preferences = LyricsPreferences(settings: settings)
@@ -244,10 +291,17 @@ final class AppModel {
         harvester: SpotifyTokenHarvester()
     )
 
-    @ObservationIgnored private(set) lazy var spotifyLibrary = SpotifyLibraryClient(
+    @ObservationIgnored private lazy var savedSpotifyLibrary = SpotifyLibraryClient(
         tokens: spotifyTokens,
         session: BitChordHTTP.session
     )
+
+    var spotifyLibrary: any SpotifyLibraryReading {
+        guard let id = spotifyAccount.sessionID else { return savedSpotifyLibrary }
+        return SpotifyWebAPILibrary { [spotifyAccount] path, offset in
+            try await spotifyAccount.libraryPage(path: path, offset: offset, sessionID: id)
+        }
+    }
 
     @ObservationIgnored private(set) lazy var localPlaylists: LocalPlaylistStore = {
         let store = LocalPlaylistStore()
@@ -314,6 +368,7 @@ final class AppModel {
     static let defaultPartyServer = "https://api.bitchord.kushagrasingh.in"
 
     @ObservationIgnored private var started = false
+    @ObservationIgnored private(set) var accountStartup: Task<Void, Never>?
     @ObservationIgnored private var observers: [PlaybackEventObserver] = []
     @ObservationIgnored private var widgetObserver: WidgetSnapshotObserver?
     @ObservationIgnored private var liveActivityController: LiveActivityController?
@@ -334,6 +389,8 @@ final class AppModel {
         launch: AppLaunchOptions
     ) {
         self.settings = settings
+        // Before any request: the first Home load already asks in the picked country.
+        InnerTubeLocale.setRecommendations(region: settings.recommendationsCountry, language: settings.recommendationsLanguage)
         self.likeState = likeState
         self.searchHistory = searchHistory
         self.network = network
@@ -343,7 +400,9 @@ final class AppModel {
         palettes = .shared
         router = AppRouter()
 
-        let repository = YTMusicRepository(client: innerTube, likeState: likeState)
+        let repository = YTMusicRepository(client: innerTube, likeState: likeState, searchLanguage: {
+            LanguageBundle.override ?? Locale.preferredLanguages.first
+        })
         self.repository = repository
         accounts = YouTubeAccountManager(
             client: innerTube,
@@ -352,7 +411,10 @@ final class AppModel {
             clearBrowserCookies: { await YouTubeBrowserCookies.clearGoogleCookies(in: WKWebsiteDataStore.default().httpCookieStore) }
         )
 
-        let ceiling = PlaybackQualityCeiling(settings: settings, network: network)
+        // The radio the phone is on stands in for the signal on mobile data until a transfer has
+        // measured the connection (see `AdaptiveQuality`).
+        let radio = CellularRadio()
+        let ceiling = PlaybackQualityCeiling(settings: settings, network: network, radioTechnology: { radio.dataTechnology })
         qualityCeiling = ceiling
         streamResolver = StreamResolver.standard(
             session: BitChordHTTP.session,
@@ -384,7 +446,7 @@ final class AppModel {
             settings: settings,
             lastPlayed: .standard(),
             partyStash: .standard(),
-            radioSource: InnerTubeRadioSource(repository: repository),
+            radioSource: InnerTubeRadioSource(repository: repository, pure: { Self.pureYouTubeSetting.value }),
             sleepTimer: SleepTimer()
         )
         let resolver = streamResolver
@@ -468,11 +530,31 @@ final class AppModel {
         sources.networkSource = { [weak self] song in self?.networkSource(for: song) }
         sources.canSubstitute = { [sourceResolver] request in sourceResolver.canSubstituteForYouTube(request) }
         player.localPlaylistStore = { [weak self] in self?.localPlaylists }
-        player.rate = { [weak self] videoId, status in
+        player.rate = { [weak self] song, status in
             guard let self, await self.innerTube.isSignedIn else { return }
+            var videoId = song.videoId
+            // An add-on song has no YouTube id: the like goes to its YouTube match, so YouTube
+            // learns from it too.
+            if SourceRegistry.parseTrackKey(videoId) != nil {
+                guard let matched = await InnerTubeRadioSource.youtubeMatch(for: song, repository: self.repository,
+                                                                             purpose: "Like") else {
+                    TrackLog.i("History", "\(status) not sent to YouTube: no YouTube match for '\(song.title)'",
+                               about: song.videoId)
+                    return
+                }
+                videoId = matched
+            }
             try await self.repository.rate(videoId: videoId, status: status)
+            TrackLog.i("History", "\(status) sent to YouTube for \(videoId)", about: song.videoId)
         }
         player.versionFinder = { [weak self] song in await self?.otherVersion(of: song) }
+        player.musicOnlyRequest = { ceiling.currentRequest }
+        player.musicOnlyFinder = { [sourceResolver, repository] video, request in
+            await sourceResolver.musicOnlyAudio(for: video, request: request) {
+                let row = await repository.resolveAudio(for: video, using: TrackMatcherVersions())
+                return row.videoId == video.videoId || row.isVideo || row.isPodcast ? nil : row
+            }
+        }
         engine.transitionPlanner = automix
         player.automix = automix
         player.qualityUpgrades = qualityUpgrades
@@ -538,10 +620,62 @@ final class AppModel {
 
     /// Everything that can wait until the first frame: restoring the signed-in session and last
     /// session's queue, the cache following its size setting, playback observers.
+    /// Once per install, moves a player still on the Default theme to the new Color theme (one
+    /// colour from the cover, as Apple Music shows it); a theme picked by hand stays. Settings,
+    /// Player theme switches back.
+    private func introduceCoverColorTheme() {
+        let flag = "bitchord.coverColorThemeIntroduced"
+        let defaults = UserDefaults.standard
+        guard !defaults.bool(forKey: flag) else { return }
+        defaults.set(true, forKey: flag)
+        guard settings.playerTheme == .default else {
+            TrackLog.i("Player", "Color player theme not switched on: the player theme was set to "
+                + "\(settings.playerTheme.rawValue) by hand")
+            return
+        }
+        settings.playerTheme = .coverColor
+        TrackLog.i("Player", "player theme switched to Color (one colour from the cover); Settings, Player theme switches back")
+    }
+
+    /// Once per install: music videos play as their song version (so the lossless add-on can serve
+    /// them) and show square pictures like songs. Either can be switched back in Settings.
+    private func introduceSongsOverVideos() {
+        let flag = "bitchord.songsOverVideosIntroduced"
+        let defaults = UserDefaults.standard
+        guard !defaults.bool(forKey: flag) else { return }
+        defaults.set(true, forKey: flag)
+        settings.preferMusicOnly = true
+        settings.squareVideoThumbnails = true
+        TrackLog.i("Player", "turned on \"Prefer music-only version\" (music videos play as their song) and "
+            + "\"Square video thumbnails\"; both can be switched off in Settings")
+    }
+
+    private func applyRecommendationsLocale(changed: Bool) {
+        InnerTubeLocale.setRecommendations(region: settings.recommendationsCountry, language: settings.recommendationsLanguage)
+        let language = InnerTubeLocale.currentLanguage()
+        TrackLog.i("Recommendations", "YouTube Music is asked for country \(InnerTubeLocale.recommendationsRegion()), "
+            + "language \(language)\(settings.recommendationsLanguage.isEmpty ? " (the app's own)" : "")"
+            + "\(changed ? "; pull Home down to reload it" : ""); Pure YouTube "
+            + "\(settings.pureYouTubeRecommendations ? "on" : "off")")
+    }
+
     func start() {
         guard !started else { return }
         started = true
+        if UIApplication.shared.applicationState == .background { isInForeground = false }
+        introduceCoverColorTheme()
+        introduceSongsOverVideos()
+        // YouTube's recommendations: the country and language picked in Settings, from the first
+        // request on, and again whenever either changes (Home reloads on a pull).
+        applyRecommendationsLocale(changed: false)
+        trackers.append(ChangeTracker.track({ [settings] in
+            "\(settings.recommendationsCountry)|\(settings.recommendationsLanguage)"
+        }, initial: false) { [weak self] _ in self?.applyRecommendationsLocale(changed: true) })
         spotifyAccount.refreshIfNeeded()
+        Self.pureYouTubeSetting.value = settings.pureYouTubeRecommendations
+        trackers.append(ChangeTracker.track({ [settings] in settings.pureYouTubeRecommendations }) { on in
+            Self.pureYouTubeSetting.value = on
+        })
         Self.atmosSetting.value = settings.dolbyAtmos
         trackers.append(ChangeTracker.track({ [settings] in settings.dolbyAtmos }) { on in Self.atmosSetting.value = on })
         Self.premiumAudioSetting.value = settings.youtubePremiumAudio && accounts.isSignedIn
@@ -568,13 +702,38 @@ final class AppModel {
         }
         if let audioCache { _ = audioCache.followLimit(of: settings) }
         // The settings switch: off deletes the log file, on starts a fresh one.
-        trackers.append(ChangeTracker.track({ [settings] in settings.keepDiagnosticLog }, initial: false) { on in
+        trackers.append(ChangeTracker.track({ [settings] in settings.keepDiagnosticLog }, initial: false) { [smoothness] on in
             DiagnosticLog.shared.setEnabled(on, header: DiagnosticLog.launchHeader())
+            smoothness.setEnabled(on)
         })
+        smoothness.context = { [weak player, weak router, settings] in
+            guard let player, let router else { return "" }
+            let playback: String = switch player.pipelineStatus {
+            case .idle: "nothing was playing"
+            case .resolving: "a song was being looked up"
+            case .buffering: "a song was loading"
+            case .playing: "a song was playing"
+            case .paused: "a song was paused"
+            case .ended: "the queue had ended"
+            case .failed: "a song had failed"
+            }
+            // Which of the player's screens, and the lyrics' blur: the lyrics screen opening was
+            // where the slowest second of the 17 Dec log fell, with the blur on.
+            let pane: String = switch settings.lastPlayerScreen {
+            case .main: "on the cover"
+            case .lyrics: "on the lyrics (Blur unfocused lyrics \(settings.lyricsBlur && !settings.reduceDynamicBlur ? "on" : "off"))"
+            case .queue: "on the queue"
+            }
+            let screen = router.nowPlaying.isMoving ? "the player was opening or closing"
+                : router.nowPlaying.isPresented ? "the player was open \(pane)" : "the player was closed"
+            return "\(playback) and \(screen)"
+        }
+        smoothness.currentTrack = { [weak player] in player?.currentSong?.videoId }
+        smoothness.setEnabled(settings.keepDiagnosticLog)
 
         // Automix measures nothing while it is off or a party is on (every device then moves
         // through the plain transition together), and at the CPU budget the listener chose.
-        trackers.append(ChangeTracker.track({ [settings, player] in !settings.smartFadeEnabled || player.isInParty }) { [automixStopped] stopped in
+        trackers.append(ChangeTracker.track({ [settings, player] in !settings.effectiveAutomix || player.isInParty }) { [automixStopped] stopped in
             automixStopped.value = stopped
         })
         // Direct source stream stands aside during a party: every member starts where the host is.
@@ -584,6 +743,7 @@ final class AppModel {
         trackers.append(ChangeTracker.track({ [sourceRegistry] in sourceRegistry.configs }, initial: false) { [weak self] _ in
             guard let self else { return }
             self.player.sources.invalidateReadAhead()
+            self.player.invalidateMusicOnlyLookups()
             self.sourceResolver.clearStillLooking()
             self.player.refreshPrefetch()
             let canSubstitute = self.sourceResolver.canSubstituteForYouTube(self.qualityCeiling.currentRequest)
@@ -593,7 +753,6 @@ final class AppModel {
             automixBudget.value = AutomixAnalysisBudget(mode)
         })
         listenTogether.start()
-        offlineSync.start(in: self)
         // Keep the audio output route snapshot fresh even while Now Playing is closed (e.g. Discord status).
         outputRouteTask?.cancel()
         outputRouteTask = AudioOutputStatus.shared.followAudioSession()
@@ -664,7 +823,9 @@ final class AppModel {
                 }
             ),
             ReplayObserver(recorder: replayRecorder, enrichment: replayEnrichment),
-            YouTubeHistoryObserver(tracker: historyTracker),
+            YouTubeHistoryObserver(tracker: historyTracker, match: { [repository] song in
+                await InnerTubeRadioSource.youtubeMatch(for: song, repository: repository, purpose: "YouTube history")
+            }),
             widgetSnapshotObserver,
             OfflineBackupObserver(backup: offlineBackup, upcoming: { [weak self] in
                 Array((self?.player.queue.state.upcoming ?? []).prefix(AudioStreamCache.queueDepth))
@@ -712,22 +873,39 @@ final class AppModel {
                 }
             }
         }
-        Task { [weak self] in
+        accountStartup = Task { [weak self] in
             guard let self else { return }
             await self.accounts.restore()
             if self.accounts.isSignedIn {
                 await self.refreshStreamSession()
                 Task { await self.accounts.loadChannels() }
             }
+            self.offlineSync.start(in: self)
+        }
+        Task { [weak self] in
+            guard let self else { return }
+            await self.accountStartup?.value
             // Downloads re-attach to their background session soon after launch, off the first frame.
-            try? await Task.sleep(for: .seconds(2))
+            do {
+                try await Task.sleep(for: .seconds(2))
+            } catch {
+                DebugLog.d("Downloads", "Startup interrupted")
+                return
+            }
             _ = self.downloads
-            self.offlineSync.scheduleInitialSync()
+            if UIApplication.shared.applicationState != .background {
+                self.offlineSync.catchUpIfDue()
+            }
             await self.syncLocalMusicOnWake()
         }
         Task.detached(priority: .utility) { [streamResolver] in
             await streamResolver.prewarm()
         }
+    }
+
+    func networkProxyChanged() {
+        sourceRegistry.reloadAddonRoutes()
+        Task { await refreshStreamSession() }
     }
 
     private func refreshStreamSession() async {
@@ -812,6 +990,7 @@ final class AppModel {
     func scenePhaseChanged(_ phase: ScenePhase) {
         isInForeground = phase == .active
         if phase == .active {
+            offlineSync.catchUpIfDue()
             spotifyAccount.refreshIfNeeded()
             if downloadsInitialized {
                 downloads.appDidBecomeActive()
@@ -854,6 +1033,7 @@ final class AppModel {
     /// Changes the in-app language (nil follows the system) and rebuilds the UI in it.
     func setLanguage(_ code: String?) {
         LanguageBundle.override = code
+        homeFeed = HomeFeedModel()
         languageRevision += 1
     }
 
@@ -933,6 +1113,8 @@ final class AppModel {
     nonisolated static let atmosSetting = AtomicFlag(true)
     /// Whether YouTube Premium audio is enabled while signed in, readable off the main actor.
     nonisolated static let premiumAudioSetting = AtomicFlag(false)
+    /// Settings' Pure YouTube, for AutoPlay off the main thread.
+    nonisolated static let pureYouTubeSetting = AtomicFlag(true)
     /// Preferred YouTube audio codec (`auto`, `opus`, or `aac`), readable off the main actor.
     nonisolated static let youtubeCodecSetting = LockedValue<YouTubeAudioCodec>(.auto)
 }

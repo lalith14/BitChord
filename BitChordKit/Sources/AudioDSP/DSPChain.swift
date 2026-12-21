@@ -4,6 +4,7 @@ import os
 /// BitChord's audio processors in their canonical order, run in place on Float32 PCM:
 ///
 ///     spatial widening → equaliser → transition filter → [silence detection] → loudness normalization
+///     → [peak limiter, while widening or the equaliser is on]
 ///
 /// Transition filtering comes last of the three filters: widening is a property
 /// of the track, and a bass swap that ran before it would have its own low end
@@ -35,6 +36,9 @@ public final class DSPChain: FloatAudioProcessor, @unchecked Sendable {
     public let transition: TransitionFilterProcessor
     public let silenceDetector: SilenceDetector
     public let loudness: LoudnessNormalizer
+    /// Listens for the bass beat after every other stage, changing nothing. Off until switched on.
+    /// (ACOPS1206's fork, for the player's bass pulse.)
+    public let bass: BassOnsetDetector
 
     struct Format {
         var sampleRate: Double = 0
@@ -42,7 +46,15 @@ public final class DSPChain: FloatAudioProcessor, @unchecked Sendable {
         /// Where the next block should start in the item's timeline, or -1
         /// while unknown. A block that starts elsewhere follows a seek.
         var nextSourceFrame: Int64 = -1
+        var limiter = PeakLimiter()
     }
+
+    /// Blocks the peak limiter has turned down since ``takeLimiterCount()`` last read it.
+    private let limiterBlocks = AtomicWord(0)
+
+    /// Any thread. How many audio blocks the peak limiter turned down since the last call, and
+    /// starts counting again: the app logs it once per song.
+    public func takeLimiterCount() -> Int64 { limiterBlocks.exchange(0) }
 
     /// How far a block may start from where the last one ended and still count
     /// as continuous: rounding a source time to a frame can land one off.
@@ -60,7 +72,9 @@ public final class DSPChain: FloatAudioProcessor, @unchecked Sendable {
                 equalizer: EqualizerProcessor = EqualizerProcessor(),
                 transition: TransitionFilterProcessor = TransitionFilterProcessor(),
                 silenceDetector: SilenceDetector = SilenceDetector(),
-                loudness: LoudnessNormalizer = LoudnessNormalizer()) {
+                loudness: LoudnessNormalizer = LoudnessNormalizer(),
+                bass: BassOnsetDetector = BassOnsetDetector()) {
+        self.bass = bass
         self.spatial = spatial
         self.equalizer = equalizer
         self.transition = transition
@@ -103,12 +117,14 @@ public final class DSPChain: FloatAudioProcessor, @unchecked Sendable {
 
     public func configure(sampleRate: Double, channelCount: Int) {
         format.pointee = Format(sampleRate: sampleRate, channelCount: channelCount, nextSourceFrame: -1)
+        format.pointee.limiter.configure(sampleRate: sampleRate)
         formatWord.store(FloatPair.pack(Float(sampleRate), Float(max(channelCount, 0))))
         spatial.configure(sampleRate: sampleRate, channelCount: channelCount)
         equalizer.configure(sampleRate: sampleRate, channelCount: channelCount)
         transition.configure(sampleRate: sampleRate, channelCount: channelCount)
         silenceDetector.configure(sampleRate: sampleRate, channelCount: channelCount)
         loudness.configure(sampleRate: sampleRate, channelCount: channelCount)
+        bass.configure(sampleRate: sampleRate, channelCount: channelCount)
         if channelCount != 2 {
             Self.log.info("DSP configured for \(channelCount) channel(s) at \(sampleRate) Hz; spatial widening needs stereo and stays off")
         }
@@ -129,7 +145,7 @@ public final class DSPChain: FloatAudioProcessor, @unchecked Sendable {
     /// first milliseconds after it. The silence detector and loudness stage
     /// handle the jump themselves (Android's `LoudnessEnhancer` is a session
     /// effect and is never flushed).
-    public func process(_ channels: DSPChannels, sourceFramePosition: Int64?) {
+    public func process(_ channels: DSPChannels, sourceFramePosition: Int64?, sourceFrameEnd: Int64? = nil) {
         guard channels.frameCount > 0 else { return }
         let expected = format.pointee.nextSourceFrame
         if let position = sourceFramePosition {
@@ -137,8 +153,16 @@ public final class DSPChain: FloatAudioProcessor, @unchecked Sendable {
                 spatial.flush()
                 equalizer.flush()
                 transition.flush()
+                bass.flush()
+                format.pointee.limiter.reset()
             }
-            format.pointee.nextSourceFrame = position + Int64(channels.frameCount)
+            // The post-effects tap reports item time. During beat matching, counting output
+            // samples here would classify every buffer boundary as a seek and reset the filters.
+            if let sourceFrameEnd, sourceFrameEnd > position {
+                format.pointee.nextSourceFrame = sourceFrameEnd
+            } else {
+                format.pointee.nextSourceFrame = position + Int64(channels.frameCount)
+            }
         } else if expected >= 0 {
             format.pointee.nextSourceFrame = expected + Int64(channels.frameCount)
         }
@@ -147,6 +171,16 @@ public final class DSPChain: FloatAudioProcessor, @unchecked Sendable {
         transition.process(channels)
         silenceDetector.process(channels, sourceFramePosition: sourceFramePosition)
         loudness.process(channels)
+        bass.process(channels)
+        // The widener and the equaliser leave their overs in place; this catches whatever survives.
+        // Idle otherwise, so the chain stays bit-exact with both off. (Rapiel's fork, Android A13.)
+        if spatial.isEnabled || equalizer.isEnabled {
+            if format.pointee.limiter.process(channels) {
+                _ = limiterBlocks.exchange(limiterBlocks.load() + 1)
+            }
+        } else {
+            format.pointee.limiter.reset()
+        }
     }
 
     /// Runs the chain over Float32 samples in an `AudioBufferList` — what an
@@ -155,9 +189,10 @@ public final class DSPChain: FloatAudioProcessor, @unchecked Sendable {
     @discardableResult
     public func process(bufferList: UnsafeMutablePointer<AudioBufferList>,
                         frameCount: Int,
-                        sourceFramePosition: Int64? = nil) -> Bool {
+                        sourceFramePosition: Int64? = nil,
+                        sourceFrameEnd: Int64? = nil) -> Bool {
         guard let channels = DSPChannels(bufferList: bufferList, frameCount: frameCount) else { return false }
-        process(channels, sourceFramePosition: sourceFramePosition)
+        process(channels, sourceFramePosition: sourceFramePosition, sourceFrameEnd: sourceFrameEnd)
         return true
     }
 
@@ -181,6 +216,8 @@ public final class DSPChain: FloatAudioProcessor, @unchecked Sendable {
         transition.flush()
         silenceDetector.flush()
         loudness.flush()
+        bass.flush()
+        format.pointee.limiter.reset()
     }
 
     public func reset() {
@@ -191,6 +228,7 @@ public final class DSPChain: FloatAudioProcessor, @unchecked Sendable {
         transition.reset()
         silenceDetector.reset()
         loudness.reset()
+        bass.reset()
     }
 }
 

@@ -177,7 +177,7 @@ struct SongRow: View {
             Haptics.shared.play(.tap)
             router.present(.songActions(song))
         }
-        .modifier(SwipeToQueue(enabled: swipeToQueue, playNext: player.settings.swipeToPlayNext) {
+        .modifier(SwipeToQueue(enabled: swipeToQueue && player.settings.swipeSongsToQueue, playNext: player.settings.swipeToPlayNext) {
             if let onSwipeToQueue {
                 onSwipeToQueue()
             } else {
@@ -300,6 +300,8 @@ struct SwipeToQueue: ViewModifier {
     @GestureState private var dragging = false
 
     func body(content: Content) -> some View {
+        // With the setting off the row carries no drag at all, so nothing on it competes with the
+        // list's own scrolling.
         if enabled {
             content
                 .offset(x: offset)

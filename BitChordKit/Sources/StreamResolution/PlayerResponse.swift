@@ -269,19 +269,21 @@ enum StreamSelection: Equatable, Sendable {
     case playback(maxKbps: Int, codec: YouTubeAudioCodec = .auto)
     /// Download: the container the destination requires, under the download ceiling.
     case download(maxKbps: Int, requireM4a: Bool)
+    /// The download worker can save either format and applies its own quality ceiling.
+    case preferredDownload(maxKbps: Int, codec: YouTubeAudioCodec)
 
     var maxKbps: Int {
         switch self {
-        case .playback(let kbps, _), .download(let kbps, _): return kbps
+        case .playback(let kbps, _), .download(let kbps, _), .preferredDownload(let kbps, _): return kbps
         }
     }
 
     func accepts(_ format: PlayerResponse.Format) -> Bool {
         guard format.isAudio, !format.isAlternateRendition else { return false }
         switch self {
-        case .playback(_, .aac):
+        case .playback(_, .aac), .preferredDownload(_, .aac):
             return format.isMP4Audio
-        case .playback(_, .auto), .playback(_, .opus):
+        case .playback(_, .auto), .playback(_, .opus), .preferredDownload:
             return format.isWebMOpus || format.isMP4Audio
         case .download(_, let requireM4a):
             return requireM4a ? format.isMP4Audio : format.isWebMOpus
@@ -293,14 +295,18 @@ enum StreamSelection: Equatable, Sendable {
     func pick(from formats: [PlayerResponse.Format]) -> PlayerResponse.Format? {
         let usable = formats.filter { accepts($0) && ($0.url != nil || $0.signatureCipher != nil || $0.cipher != nil) }
         switch self {
-        case .playback(_, .aac):
+        case .playback(_, .aac), .preferredDownload(_, .aac):
             return underCeiling(usable.map { (kbps: $0.kbps, value: $0) }, maxKbps: maxKbps)
-        case .playback(_, let codec):
+        case .playback(_, let codec), .preferredDownload(_, let codec):
             let opus = usable.filter(\.isWebMOpus)
             let mp4 = usable.filter(\.isMP4Audio)
             let bestOpus = underCeiling(opus.map { (kbps: $0.kbps, value: $0) }, maxKbps: maxKbps)
             let bestMP4 = underCeiling(mp4.map { (kbps: $0.kbps, value: $0) }, maxKbps: maxKbps)
             if let bestOpus, let bestMP4 {
+                // A preferred format above the download cap must not displace a cheaper rung.
+                if case .preferredDownload = self, bestOpus.kbps > maxKbps || bestMP4.kbps > maxKbps {
+                    return bestOpus.kbps <= bestMP4.kbps ? bestOpus : bestMP4
+                }
                 // Under Auto, keep a high-bitrate Premium AAC stream (itag 141, ~256 kbps) if
                 // the response lacks a high-bitrate Opus equivalent (itag 774).
                 if codec == .auto, bestMP4.kbps >= 192, bestOpus.kbps < 192 {

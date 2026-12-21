@@ -35,6 +35,9 @@ final class CurrentTrackCanvas {
     private let publish: @MainActor ([NowPlayingAnimatedArtwork]) -> Void
     private let lookup: PlayerCanvasLookup
     private let cache: CanvasClipCache
+    /// Whether a track with no animated cover gets its still cover full screen on the Lock Screen
+    /// (the "Big cover in player" setting). (Lxxnnc's BitChord-iOS fork.)
+    private var stillCover = true
     /// Downloads go through the app's HTTP session; tests stub it.
     private let session: URLSession
     /// Reads the clip's real pixel size off the asset (never from the URL), injectable so tests
@@ -146,6 +149,7 @@ final class CurrentTrackCanvas {
     /// Re-resolves for what is playing now. Called when the tracked key changes or the network
     /// status does; idempotent across repeats of the same key.
     func apply(from app: AppModel) async {
+        stillCover = app.settings.fullBleedArtwork
         let song = app.player.currentSong
         let allowed = Self.allowed(for: app)
         await update(itemID: app.player.engine.currentItem?.id, song: song, allowed: allowed,
@@ -192,7 +196,11 @@ final class CurrentTrackCanvas {
         var canvas = tag.offline
         if canvas == nil { canvas = await lookup.lookUpCanvas(for: song, spotifyFirst: spotifyFirst) }
         guard stillWanted(tag) else { return }
-        guard let canvas else { diagnostic.decision = "no clip for this track"; return }
+        guard let canvas else {
+            diagnostic.decision = "no clip for this track"
+            if stillCover { await resolveStill(song, for: tag) }
+            return
+        }
 
         var main: NowPlayingAnimatedArtwork?
         var mainNote = "no 1x1 clip"
@@ -293,6 +301,57 @@ final class CurrentTrackCanvas {
             itemID: tag.itemID
         )
         return (artwork, "\(Int(size.width))x\(Int(size.height)) (3:4 crop) from \(host)")
+    }
+
+    /// The still cover as a full-screen Lock Screen cover: ``StillCoverClip`` made from the cover and
+    /// published as the 3:4 clip, slowly zooming. Made once per cover (kept in the clip cache).
+    /// Where the tall key isn't offered (an iPad, an older system) nothing is made. (Lxxnnc's fork.)
+    private func resolveStill(_ song: Song, for tag: Key) async {
+        func note(_ text: String) {
+            diagnostic.decision += " · still cover: \(text)"
+            TrackLog.d("Canvas", "Lock Screen full cover for '\(song.title)': \(text)", about: song.videoId)
+        }
+        if let skip = tallSkip() { note(skip); return }
+        guard let raw = song.artworkAt(ArtworkSize.player), let cover = URL(string: raw) else { note("no cover"); return }
+        let key = StillCoverClip.cacheKey(for: cover)
+        var file = cache.localFile(for: key)
+        if file == nil {
+            let scratch = FileManager.default.temporaryDirectory
+                .appendingPathComponent("still-cover-\(UUID().uuidString).mp4")
+            defer { try? FileManager.default.removeItem(at: scratch) }
+            let made = await Self.renderStill(session: session)(cover, scratch)
+            guard stillWanted(tag) else { return }
+            if made, let data = try? Data(contentsOf: scratch) { file = cache.store(data, for: key) }
+        }
+        guard let file else { note("could not be made"); return }
+        guard let size = await videoSize(file), size.width > 0, size.height > 0 else {
+            note("has no readable video size")
+            return
+        }
+        guard stillWanted(tag) else { return }
+        let clip = NowPlayingAnimatedArtwork(
+            fileURL: file,
+            pixels: size,
+            artworkID: "still/\(file.deletingPathExtension().lastPathComponent)",
+            itemID: tag.itemID)
+        publish([clip])
+        note("\(Int(size.width))x\(Int(size.height)) slow-zoom clip handed to the Lock Screen")
+    }
+
+    /// Fetches the cover and writes it as a clip: false on any failure, so the track keeps the
+    /// plain square cover it had.
+    nonisolated static func renderStill(session: URLSession) -> @Sendable (URL, URL) async -> Bool {
+        { cover, destination in
+            do {
+                let (data, response) = try await session.data(from: cover)
+                if let http = response as? HTTPURLResponse, http.statusCode / 100 != 2 { return false }
+                guard let image = StillCoverClip.decode(data) else { return false }
+                try await StillCoverClip.write(image, to: destination)
+                return true
+            } catch {
+                return false
+            }
+        }
     }
 
     private static func isLockScreenSupportedAspect(_ pixels: CGSize) -> Bool {

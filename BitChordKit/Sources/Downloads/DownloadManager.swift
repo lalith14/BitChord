@@ -2,6 +2,16 @@ import Foundation
 import Observation
 import BitChordCore
 
+private extension ResolvedStream {
+    var isYouTubeOpus: Bool {
+        origin == .youtube && mimeType?.lowercased().hasPrefix("audio/webm") == true
+            && format.codec?.lowercased() == "opus"
+    }
+}
+
+/// Retry from byte zero as AAC if Opus cannot be packaged or the refreshed URL changed codec.
+private struct OpusUnavailable: Error {}
+
 // Ports the queue half of download/Downloads.kt (enqueue, cancel, run, prepare, transfer, routeFor)
 // and download/DownloadService.kt (the workers), onto background URLSession transfers.
 
@@ -135,6 +145,8 @@ public final class DownloadManager {
     public typealias CachedAudio = (fileExtension: String, size: Int64, write: @Sendable (URL) async throws -> Bool)
     @ObservationIgnored public var cachedAudio: (@MainActor (Song) async throws -> CachedAudio?)?
     @ObservationIgnored public var cachedTags: (@MainActor (Song) async -> (DownloadLyrics?, DownloadArtwork?))?
+    /// The app supplies the playback remuxer. A false result means the recording needs AAC.
+    @ObservationIgnored public var remuxOpus: (@Sendable (URL, URL) async throws -> Bool)?
 
     /// Told about a googlevideo refusal before the track is resolved again; see
     /// ``DownloadStreamRefusalHandler``.
@@ -214,7 +226,7 @@ public final class DownloadManager {
         self.configuration = configuration
         self.networkStatus = network.status
         self.downloader = Downloader(transport: transport, http: http, chunkBytes: configuration.chunkBytes,
-                                     retryDelays: configuration.retryDelays)
+                                     retryDelays: configuration.retryDelays, stagingDirectory: library.store.stagingDirectory)
         self.tagger = MediaTagger(store: library.store, http: http)
         try? library.store.prepare()
 
@@ -493,30 +505,46 @@ public final class DownloadManager {
                 return
             }
         }
-        var resolvedOrigin: StreamOrigin? = original.progress?.transfer.stream.origin
-        do {
-            try await performAttempt(original, permittedSources: nil, resolvedOrigin: &resolvedOrigin)
-        } catch is CancellationError {
-            throw CancellationError()
-        } catch {
-            guard !Task.isCancelled, !terminated else { throw error }
-            let canFallbackFromSource = resolvedOrigin != nil && resolvedOrigin != .youtube
-            let isYouTubeTLSError = resolvedOrigin == .youtube && (error as? URLError)?.code == .secureConnectionFailed
-            guard canFallbackFromSource || isYouTubeTLSError else {
-                throw error
+        let quality = original.progress?.quality ?? settings.downloadQuality
+        var request = StreamRequest.download(quality)
+        // A resumed transfer must keep the codec of the bytes already on disk.
+        if let stream = original.progress?.transfer.stream, stream.origin == .youtube {
+            request.youtubeDownloadCodec = stream.isYouTubeOpus ? .opus : .aac
+        } else {
+            request.youtubeDownloadCodec = settings.exportCompatibleDownloads || remuxOpus == nil
+                ? .aac : settings.youtubeAudioCodec
+        }
+        var job = original
+        var canRetryTransport = true
+        while true {
+            var origin = job.progress?.transfer.stream.origin
+            do {
+                try await performAttempt(job, request: request, quality: quality, resolvedOrigin: &origin)
+                return
+            } catch {
+                guard !(error is CancellationError), !Task.isCancelled, !terminated, isCurrent(job) else { throw error }
+                if error is OpusUnavailable, request.youtubeDownloadCodec != .aac {
+                    TrackLog.w("Downloads", "Opus unavailable, restarting as AAC", about: job.song.videoId)
+                    request.youtubeDownloadCodec = .aac
+                } else {
+                    let fromSource = origin != nil && origin != .youtube
+                    let tlsFailure = origin == .youtube && (error as? URLError)?.code == .secureConnectionFailed
+                    guard canRetryTransport, fromSource || tlsFailure else { throw error }
+                    canRetryTransport = false
+                    TrackLog.w("Downloads", "retrying via YouTube: \(Self.friendly(error))", about: job.song.videoId)
+                }
+                job.progress = nil
+                running[job.song.videoId]?.job = job
+                persistQueue()
+                request.permittedSources = [.youtube]
             }
-            let reason = Self.friendly(error)
-            TrackLog.w("Downloads", "falling back to YouTube for \(original.song.videoId) after \(resolvedOrigin?.rawValue ?? "stream") failed: \(reason)")
-            var fallbackJob = original
-            fallbackJob.progress = nil
-            var fallbackOrigin: StreamOrigin?
-            try await performAttempt(fallbackJob, permittedSources: [.youtube], resolvedOrigin: &fallbackOrigin)
         }
     }
 
     private func performAttempt(
         _ original: DownloadJob,
-        permittedSources: Set<SourceKind>?,
+        request: StreamRequest,
+        quality: DownloadQuality,
         resolvedOrigin: inout StreamOrigin?
     ) async throws {
         var job = original
@@ -529,7 +557,6 @@ public final class DownloadManager {
             record = saved
         } else {
             try await waitForAllowedNetwork()
-            let quality = settings.downloadQuality
             if quality.keepsLossless {
                 for ext in Self.losslessExtensions {
                     if let existing = store.existing(name: fileName(for: song, extension: ext)) {
@@ -538,8 +565,6 @@ public final class DownloadManager {
                     }
                 }
             }
-            var request = StreamRequest.download(quality)
-            if let permittedSources { request.permittedSources = permittedSources }
             let stream = try await resolver.resolveStream(for: song, request: request)
             resolvedOrigin = stream.origin
             try Task.checkCancellation()
@@ -610,7 +635,7 @@ public final class DownloadManager {
             transfer.nextSegment = 0
         }
         do {
-            let hooks = hooks(for: job, quality: record.quality)
+            let hooks = hooks(for: job, quality: record.quality, stream: transfer.stream)
             switch route.kind {
             case .ranged:
                 _ = try await downloader.fetchRanged(jobKey: job.key, part: pendingFile.partURL, total: record.total ?? 0,
@@ -626,8 +651,18 @@ public final class DownloadManager {
             guard pendingFile.partSize > 0 else {
                 throw DownloadError("Download failed: nothing was saved")
             }
-            try await finish(job, pendingFile: pendingFile, route: route, quality: record.quality,
+            // Keep the checkpoint's WebM bytes intact until the tagged MP4 is published.
+            let remuxed = transfer.stream.isYouTubeOpus
+                ? try store.begin(name: record.fileName, token: job.token + "-opus") : nil
+            defer { remuxed?.abort() }
+            if let output = remuxed {
+                guard let remuxOpus, try await remuxOpus(pendingFile.partURL, output.partURL) else {
+                    throw OpusUnavailable()
+                }
+            }
+            try await finish(job, pendingFile: remuxed ?? pendingFile, route: route, quality: record.quality,
                              lyrics: lyricsTask.value, artwork: artworkTask.value)
+            if remuxed != nil { pendingFile.abort() }
         } catch {
             // A terminated process keeps its part file: the next launch resumes into it.
             if !terminated { pendingFile.abort() }
@@ -748,17 +783,15 @@ public final class DownloadManager {
             return DownloadRoute(kind: .hls, fileExtension: "m4a", downloadFormat: badge, describe: stream.format.summary)
         }
         if stream.origin == .youtube || Downloader.isGoogleVideo(stream.url) {
-            // What googlevideo sends is what lands on disk — nothing here remuxes — so the extension
-            // follows the container. YouTube's Opus is WebM, which AVPlayer can't play; the resolver
-            // must hand downloads the AAC rendition.
+            // Both formats are published in an audio-only MP4. The badge describes the codec.
             let isMP4 = mime.contains("mp4") || mime.contains("m4a")
                 || (mime.isEmpty && stream.url.query()?.contains("mime=audio%2Fmp4") == true)
-            guard isMP4 else {
+            guard isMP4 || stream.isYouTubeOpus else {
                 throw DownloadError(mime.contains("webm") ? "Can't save WebM audio on this device — try again" : "Can't save \(mime) — try again")
             }
             let kbps = stream.format.kbps ?? 0
             return DownloadRoute(kind: Downloader.isGoogleVideo(stream.url) ? .ranged : .direct, fileExtension: "m4a",
-                                 downloadFormat: youtubeDownloadBadge(extension: "m4a", kbps: kbps),
+                                 downloadFormat: youtubeDownloadBadge(extension: stream.isYouTubeOpus ? "webm" : "m4a", kbps: kbps),
                                  describe: "\(kbps)kbps \(mime)")
         }
         // A configured source: look at the bytes before trusting the label.
@@ -791,7 +824,7 @@ public final class DownloadManager {
         return nil
     }
 
-    private func hooks(for job: DownloadJob, quality: DownloadQuality) -> TransferHooks {
+    private func hooks(for job: DownloadJob, quality: DownloadQuality, stream: ResolvedStream) -> TransferHooks {
         let song = job.song
         let resolver = self.resolver
         let refusalHandler = self.refusalHandler
@@ -804,7 +837,16 @@ public final class DownloadManager {
                 Task { @MainActor [weak self] in self?.setProgress(job, fraction) }
             },
             checkpoint: { [weak self] checkpoint in await self?.saveCheckpoint(job, checkpoint) },
-            reresolve: { try await resolver.resolveStream(for: song, request: .download(quality)) },
+            reresolve: {
+                var request = StreamRequest.download(quality)
+                if stream.origin == .youtube {
+                    request.permittedSources = [.youtube]
+                    request.youtubeDownloadCodec = stream.isYouTubeOpus ? .opus : .aac
+                }
+                let fresh = try await resolver.resolveStream(for: song, request: request)
+                guard fresh.isYouTubeOpus == stream.isYouTubeOpus else { throw OpusUnavailable() }
+                return fresh
+            },
             refused: { url, status in await refusalHandler?(url, status) },
             allowsForegroundFallback: { [weak self] in
                 await self?.canRunForegroundHTTPFallback ?? false

@@ -529,7 +529,7 @@ struct CollectionsSongRow: View {
             Haptics.shared.play(.tap)
             onMore()
         }
-        .modifier(SwipeToQueue(enabled: swipeToQueue, playNext: player.settings.swipeToPlayNext) {
+        .modifier(SwipeToQueue(enabled: swipeToQueue && player.settings.swipeSongsToQueue, playNext: player.settings.swipeToPlayNext) {
             player.queueFromSwipe(song)
         })
         .animation(.easeInOut(duration: 0.2), value: isCurrent)

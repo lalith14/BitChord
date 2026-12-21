@@ -1,3 +1,4 @@
+import BitChordCore
 import SwiftUI
 import UIKit
 
@@ -75,6 +76,7 @@ final class Haptics {
     private var generators: [UIImpactFeedbackGenerator.FeedbackStyle: UIImpactFeedbackGenerator] = [:]
 
     func play(_ haptic: Haptic) {
+        guard AppSettings.shared.hapticFeedbackEnabled else { return }
         played.append(haptic)
         if played.count > 32 { played.removeFirst(played.count - 32) }
         guard isMotorEnabled else { return }
@@ -86,6 +88,7 @@ final class Haptics {
                 generator.impactOccurred(intensity: beat.intensity)
             } else {
                 DispatchQueue.main.asyncAfter(deadline: .now() + at) {
+                    guard self.isMotorEnabled, AppSettings.shared.hapticFeedbackEnabled else { return }
                     generator.impactOccurred(intensity: beat.intensity)
                 }
             }
@@ -98,5 +101,14 @@ final class Haptics {
         made.prepare()
         generators[style] = made
         return made
+    }
+}
+
+extension View {
+    /// SwiftUI selection feedback bypasses the impact generators above.
+    @MainActor
+    func selectionHaptic<Trigger: Equatable>(trigger: Trigger) -> some View {
+        let enabled = AppSettings.shared.hapticFeedbackEnabled
+        return sensoryFeedback(.selection, trigger: trigger) { _, _ in enabled }
     }
 }

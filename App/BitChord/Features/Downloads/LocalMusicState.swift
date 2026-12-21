@@ -26,6 +26,7 @@ enum DownloadsText {
     static var importAudioFiles: String { tr("import_audio_files") }
     static var importShort: String { tr("import_short") }
     static var linkFolder: String { tr("link_folder") }
+    static var folderPickerHint: String { tr("folder_picker_hint") }
     static var changeLinkedFolder: String { tr("change_linked_folder") }
     static var syncLinkedFolder: String { tr("sync_linked_folder") }
     static var unlinkFolder: String { tr("unlink_folder") }

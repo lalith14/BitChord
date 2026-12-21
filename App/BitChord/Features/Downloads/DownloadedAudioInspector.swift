@@ -296,6 +296,28 @@ actor DownloadedAudioInspector {
         }
     }
 
+    /// Fill missing lengths in a display snapshot, including files whose rows have never scrolled into view.
+    func resolvingDurations(in songs: [Song]) async -> [Song]? {
+        do {
+            var resolved = songs
+            var changed = false
+            for (index, song) in songs.enumerated() {
+                try Task.checkCancellation()
+                guard DurationText.millis(from: song.durationText) == 0 else { continue }
+                let specs = await inspect(song, fileURL: nil)
+                guard let duration = specs.formattedDuration else { continue }
+                resolved[index].durationText = duration
+                changed = true
+            }
+            return changed ? resolved : nil
+        } catch is CancellationError {
+            return nil
+        } catch {
+            inspectorLog.error("Resolving download durations failed: \(error.localizedDescription, privacy: .public)")
+            return nil
+        }
+    }
+
     func inspectAll(_ songs: [(song: Song, fileURL: URL?)]) async -> [String: DownloadedAudioSpecs] {
         do {
             try Task.checkCancellation()

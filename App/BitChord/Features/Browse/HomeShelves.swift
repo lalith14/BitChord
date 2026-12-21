@@ -36,6 +36,119 @@ struct BrowseSectionHeader: View {
     }
 }
 
+/// YouTube Music's Home filters. Tapping the selected category restores the full feed.
+struct HomeChipRow: View {
+    @Environment(AppSettings.self) private var settings
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let chips: [HomeChip]
+    let selected: HomeChip?
+    let onSelect: (HomeChip?) -> Void
+
+    var body: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(chips) { chip in
+                    let active = selected == chip
+                    Button {
+                        Haptics.shared.play(.select)
+                        onSelect(active ? nil : chip)
+                    } label: {
+                        Text(verbatim: chip.title)
+                            .font(BrowseFont.label)
+                            .lineLimit(1)
+                            .foregroundStyle(active ? Color(.systemBackground) : Color.primary)
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 8)
+                            .background(Color.primary.opacity(active ? 1 : 0.1),
+                                        in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                            .frame(minHeight: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(active ? .isSelected : [])
+                }
+            }
+            .animation(reduceMotion || settings.reduceAnimation ? nil : .easeInOut(duration: 0.18), value: selected)
+            .padding(.horizontal, BrowseMetrics.gutter)
+        }
+        .padding(.bottom, 10)
+        .accessibilityIdentifier("home.categories")
+    }
+}
+
+/// YouTube Music's Listen again picks, filled down each column in feed order.
+/// A nil shelf reserves the same grid while Home loads.
+struct SpeedDialShelf: View {
+    @Environment(PlayerController.self) private var player
+    let shelf: HomeShelf?
+    let width: CGFloat
+    let onOpen: (ShelfItem) -> Void
+    let onMenu: (ShelfItem) -> Void
+
+    private let gap: CGFloat = 8
+    private let corner: CGFloat = 10
+
+    var body: some View {
+        // Leave a peek of the next column on phones. Wider layouts reveal more columns.
+        let side = min(132, max(1, (width - BrowseMetrics.gutter) / 3.35 - gap))
+        let rowCount = min(3, max(1, shelf?.items.count ?? 3))
+        let rows = Array(repeating: GridItem(.fixed(side), spacing: gap), count: rowCount)
+        VStack(alignment: .leading, spacing: 0) {
+            if shelf == nil {
+                SectionHeaderSkeleton()
+            } else {
+                BrowseSectionHeader(title: L10n.speedDial)
+            }
+            ScrollView(.horizontal, showsIndicators: false) {
+                LazyHGrid(rows: rows, spacing: gap) {
+                    if let shelf {
+                        let playing = PlayingMatch.shelf(shelf.items, current: player.currentSong)
+                        ForEach(IndexedShelfItem.list(shelf.items)) { entry in
+                            tile(entry.item, side: side, isCurrent: playing.contains(entry.index))
+                                .cardGestures(item: entry.item, onOpen: onOpen, onMenu: onMenu)
+                                .prefetchingCovers(after: entry.index, in: shelf.items, ahead: 6,
+                                                   pixels: ArtworkSize.card) { [$0.thumbnailUrl] }
+                        }
+                    } else {
+                        let columns = Int(ceil(width / (side + gap)))
+                        ForEach(0..<(columns * rowCount), id: \.self) { _ in
+                            ShimmerBlock(cornerRadius: corner)
+                                .frame(width: side, height: side)
+                        }
+                    }
+                }
+                .padding(.horizontal, BrowseMetrics.gutter)
+            }
+            .frame(height: CGFloat(rowCount) * (side + gap) - gap)
+            .scrollDisabled(shelf == nil)
+        }
+        .padding(.bottom, BrowseMetrics.shelfBottom)
+        .accessibilityHidden(shelf == nil)
+    }
+
+    private func tile(_ item: ShelfItem, side: CGFloat, isCurrent: Bool) -> some View {
+        CroppedArtwork(raw: item.thumbnailUrl, pixels: ArtworkSize.card, width: side, cornerRadius: corner)
+            .overlay(alignment: .bottomLeading) {
+                Text(item.title)
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.white)
+                    .lineLimit(1)
+                    .padding(.horizontal, 7)
+                    .padding(.top, 12)
+                    .padding(.bottom, 5)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(LinearGradient(colors: [.clear, .black.opacity(0.6), .black.opacity(0.82)],
+                                               startPoint: .top, endPoint: .bottom))
+            }
+            .clipShape(RoundedRectangle(cornerRadius: corner, style: .continuous))
+            .playingOverlay(isCurrent)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(item.title)
+            .accessibilityValue(isCurrent ? L10n.nowPlaying : item.subtitle)
+            .accessibilityAddTraits(.isButton)
+    }
+}
+
 /// `Shelf`: a heading over a sideways row of square cards.
 struct HomeShelfRow: View {
     @Environment(PlayerController.self) private var player
@@ -356,5 +469,171 @@ extension ShelfItem {
         if shelfSong != nil { return true }
         guard let page = shelfBrowseItem else { return false }
         return page.type != .artist
+    }
+}
+
+// MARK: - YouTube Music style (Pure YouTube)
+
+/// A heading as YouTube Music draws it: the strapline small and grey above the title ("SIMILAR
+/// TO" over "Anirudh Ravichander"), the artist's round picture beside it when YouTube sends one,
+/// and an optional "Play all" or chevron on the right.
+struct YouTubeSectionHeader: View {
+    let shelf: HomeShelf
+    var playAll: (() -> Void)?
+
+    var body: some View {
+        HStack(alignment: .center, spacing: 10) {
+            if let picture = shelf.headerThumbnailUrl {
+                ArtworkImage(picture, pixels: ArtworkSize.row, cornerRadius: 20)
+                    .frame(width: 40, height: 40)
+                    .clipShape(Circle())
+            }
+            VStack(alignment: .leading, spacing: 1) {
+                let strapline = ShelfLocalization.subtitle(shelf.subtitle)
+                if !strapline.trimmingCharacters(in: .whitespaces).isEmpty {
+                    Text(strapline.uppercased())
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+                Text(ShelfLocalization.title(shelf.title))
+                    .font(AppTheme.Typeface.styled(.title3, .bold))
+                    .foregroundStyle(.primary)
+                    .lineLimit(2)
+                    .accessibilityAddTraits(.isHeader)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            if let playAll {
+                Button(action: playAll) {
+                    Text("Play all")
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(.primary)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 5)
+                        .overlay(Capsule().stroke(Color.primary.opacity(0.35), lineWidth: 1))
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("home.playAll")
+            }
+        }
+        .padding(.horizontal, BrowseMetrics.gutter)
+        .padding(.top, 10)
+        .padding(.bottom, 8)
+    }
+}
+
+/// YouTube Music's song sections (Song mixes, Trending songs, Covers and remixes): four songs a
+/// column, swiped sideways, with "Play all".
+struct YouTubeListShelf: View {
+    @Environment(PlayerController.self) private var player
+    let shelf: HomeShelf
+    let width: CGFloat
+    let onOpen: (ShelfItem) -> Void
+    var onMenu: ((ShelfItem) -> Void)?
+    let onPlayAll: ([Song]) -> Void
+
+    private static let tracksPerColumn = 4
+
+    var body: some View {
+        let songs = shelf.items.compactMap(\.shelfSong)
+        let playing = PlayingMatch.shelf(shelf.items, current: player.currentSong)
+        VStack(alignment: .leading, spacing: 0) {
+            YouTubeSectionHeader(shelf: shelf, playAll: songs.count > 1 ? { onPlayAll(songs) } : nil)
+            ScrollView(.horizontal, showsIndicators: false) {
+                LazyHStack(alignment: .top, spacing: 12) {
+                    ForEach(columns) { column in
+                        VStack(spacing: 0) {
+                            ForEach(column.entries) { entry in
+                                RecentTrackRow(item: entry.item, isCurrent: playing.contains(entry.index), onOpen: onOpen, onMenu: onMenu)
+                            }
+                        }
+                        .frame(width: BrowseMetrics.trackColumnWidth(width), alignment: .top)
+                    }
+                }
+                .padding(.horizontal, BrowseMetrics.gutter)
+            }
+            .scrollClipDisabled()
+        }
+        .padding(.bottom, BrowseMetrics.shelfBottom)
+    }
+
+    private var columns: [RecentColumn] {
+        let entries = IndexedShelfItem.list(shelf.items)
+        return stride(from: 0, to: entries.count, by: Self.tracksPerColumn).map { start in
+            let slice = Array(entries[start..<min(start + Self.tracksPerColumn, entries.count)])
+            return RecentColumn(id: slice.map(\.id).joined(separator: "|"), entries: slice)
+        }
+    }
+}
+
+/// YouTube Music's grid sections (Listen again, Speed dial): small square cards stacked two or
+/// three high, swiped sideways.
+struct YouTubeGridShelf: View {
+    @Environment(PlayerController.self) private var player
+    let shelf: HomeShelf
+    let width: CGFloat
+    let onOpen: (ShelfItem) -> Void
+    var onMenu: ((ShelfItem) -> Void)?
+
+    var body: some View {
+        let rows = max(2, min(shelf.rowsPerColumn ?? 2, 3))
+        let spacing: CGFloat = 10
+        // Three cards across the page, the next column peeking in.
+        let side = floor((width - BrowseMetrics.gutter * 2 - spacing * 2) / 3.2)
+        let playing = PlayingMatch.shelf(shelf.items, current: player.currentSong)
+        let entries = IndexedShelfItem.list(shelf.items)
+        VStack(alignment: .leading, spacing: 0) {
+            YouTubeSectionHeader(shelf: shelf)
+            ScrollView(.horizontal, showsIndicators: false) {
+                LazyHGrid(rows: Array(repeating: GridItem(.fixed(side + 34), spacing: spacing), count: rows),
+                          alignment: .top, spacing: spacing) {
+                    ForEach(entries) { entry in
+                        VStack(alignment: .leading, spacing: 4) {
+                            CroppedArtwork(raw: entry.item.thumbnailUrl, pixels: ArtworkSize.card, width: side, height: side, cornerRadius: 6)
+                                .playingOverlay(playing.contains(entry.index))
+                            Text(entry.item.title)
+                                .font(.footnote.weight(.medium))
+                                .foregroundStyle(.primary)
+                                .lineLimit(1)
+                        }
+                        .frame(width: side, height: side + 34, alignment: .top)
+                        .cardGestures(item: entry.item, onOpen: onOpen, onMenu: onMenu)
+                        .accessibilityElement(children: .combine)
+                        .accessibilityAddTraits(.isButton)
+                    }
+                }
+                .padding(.horizontal, BrowseMetrics.gutter)
+            }
+            .scrollClipDisabled()
+        }
+        .padding(.bottom, BrowseMetrics.shelfBottom)
+    }
+}
+
+/// A row of square cards under a YouTube-style heading (playlists, albums, mixes).
+struct YouTubeCardShelf: View {
+    @Environment(PlayerController.self) private var player
+    let shelf: HomeShelf
+    let onOpen: (ShelfItem) -> Void
+    var onMenu: ((ShelfItem) -> Void)?
+
+    var body: some View {
+        let playing = PlayingMatch.shelf(shelf.items, current: player.currentSong)
+        VStack(alignment: .leading, spacing: 0) {
+            YouTubeSectionHeader(shelf: shelf)
+            ScrollView(.horizontal, showsIndicators: false) {
+                LazyHStack(alignment: .top, spacing: 12) {
+                    ForEach(IndexedShelfItem.list(shelf.items)) { entry in
+                        HomeShelfCard(item: entry.item, isCurrent: playing.contains(entry.index))
+                            .cardGestures(item: entry.item, onOpen: onOpen, onMenu: onMenu)
+                            .prefetchingCovers(after: entry.index, in: shelf.items, ahead: 6, pixels: ArtworkSize.card) { [$0.thumbnailUrl] }
+                    }
+                }
+                .padding(.horizontal, BrowseMetrics.gutter)
+            }
+            .scrollClipDisabled()
+        }
+        .padding(.bottom, BrowseMetrics.shelfBottom)
     }
 }

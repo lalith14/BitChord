@@ -150,11 +150,22 @@ extension PlayableItem.Source {
                     throw PlaybackSourceError.missingLocalFile(url)
                 }
             }
-            return OpenedAudio(asset: AVURLAsset(url: url), loudnessDb: nil, declaredFormat: nil)
+            // The file's own ReplayGain, when it carries one, measures this very copy: it wins over
+            // YouTube's figure for the recording, which may be another master. (ReplayGain support
+            // from tcvrf1266-cell's BitChord-iOS fork.)
+            let replayGain = url.isFileURL ? await ReplayGain.loudnessDb(ofFileAt: url) : nil
+            if let replayGain {
+                TrackLog.d("Playback", String(format: "ReplayGain: '%@' carries its own loudness tag, %+.1f dB against the -14 LUFS target; using it",
+                                              url.lastPathComponent, replayGain))
+            } else if url.isFileURL {
+                TrackLog.d("Playback", "ReplayGain: '\(url.lastPathComponent)' has no ReplayGain tag; the usual loudness figure applies")
+            }
+            return OpenedAudio(asset: AVURLAsset(url: url), loudnessDb: replayGain, declaredFormat: nil)
         case .asset(let factory):
             return OpenedAudio(asset: try await factory(), loudnessDb: nil, declaredFormat: nil)
         case .stream(let factory):
             let stream = try await factory()
+            guard try stream.routedProxySession() == nil else { throw AddonProxy.Failure.unsupportedStream }
             return OpenedAudio(asset: Self.asset(for: stream), loudnessDb: stream.loudnessDb, declaredFormat: Self.declared(stream))
         case .resolvedAsset(let factory):
             let (asset, stream) = try await factory()

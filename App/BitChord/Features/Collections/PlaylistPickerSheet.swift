@@ -216,7 +216,7 @@ struct PlaylistPickerSheet: View {
             guard let result = await activeStore.addToPlaylists(picked, songs: adding) else { return }
             activeStore.notify(
                 PlaylistBatchNotice.text(added: result.added, alreadyThere: result.alreadyThere, failed: result.failed),
-                AppSymbol.playlistAdd
+                result.failed > 0 && result.added == 0 ? AppSymbol.error : AppSymbol.playlistAdd
             )
         }
     }

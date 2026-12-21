@@ -131,6 +131,7 @@ public final class AudioPlayerEngine {
         get { storedCrossfade }
         set {
             storedCrossfade = min(max(newValue, Self.crossfadeRange.lowerBound), Self.crossfadeRange.upperBound)
+            updateAdvancePolicy()
             syncBackgroundLoops()
         }
     }
@@ -141,6 +142,7 @@ public final class AudioPlayerEngine {
         didSet {
             guard automixEnabled != oldValue else { return }
             if !automixEnabled { transitionWindow = nil }
+            updateAdvancePolicy()
             syncBackgroundLoops()
         }
     }
@@ -155,12 +157,17 @@ public final class AudioPlayerEngine {
         }
     }
 
+    @ObservationIgnored private(set) var bypassProcessing = false
+
     /// No transitions while true: a Listen Together party (every member would start the next song
     /// at a different moment), or a version swap that owns the standby deck. Also true, whatever it
     /// was set to, while ``replaceCurrent(with:)`` holds the standby deck.
     public var transitionsSuspended: Bool {
         get { storedTransitionsSuspended || swapTask != nil }
-        set { storedTransitionsSuspended = newValue }
+        set {
+            storedTransitionsSuspended = newValue
+            updateAdvancePolicy()
+        }
     }
 
     /// Replaces the artist line on the lock screen, e.g. with the current synced lyric ("♪ …"), as
@@ -209,6 +216,8 @@ public final class AudioPlayerEngine {
     /// Told of every audio-session event after the engine has acted on it, so a host that follows
     /// something else (Listen Together) can tell a pause the user asked for from one the system did.
     @ObservationIgnored public var onAudioSessionEvent: ((AudioSessionEvent) -> Void)?
+    /// Ask the host for the current preference and party state at connection time.
+    @ObservationIgnored public var shouldResumeOnBluetooth: (@MainActor () -> Bool)?
 
     // MARK: - Internals
 
@@ -230,11 +239,16 @@ public final class AudioPlayerEngine {
     @ObservationIgnored var audioSession: AudioSessionControlling?
     #endif
     @ObservationIgnored var resumeAfterInterruption = false
+    /// Only queue restoration and losing an active output allow a Bluetooth resume.
+    @ObservationIgnored var canResumeOnBluetooth = false
 
     @ObservationIgnored public internal(set) var isLoadingItem = false
     /// The item opened last and when it was asked for, until its first audio is logged: the one
     /// figure a slow start or a swap's silence is measured by.
     @ObservationIgnored var awaitingFirstAudio: (itemID: String, since: ContinuousClock.Instant)?
+    /// Where the outgoing track was when ``openItem(_:at:reason:source:)`` began, before it set
+    /// the new start: the "moved on from … at m:ss" log line reads it.
+    @ObservationIgnored var positionBeforeChange: TimeInterval?
     /// The player said it was playing at `from` and its clock hasn't been seen to move since.
     @ObservationIgnored var clockWatch: (entry: DeckEntry, from: TimeInterval, since: ContinuousClock.Instant, after: String)?
     @ObservationIgnored var loadGeneration = 0
@@ -275,6 +289,10 @@ public final class AudioPlayerEngine {
     @ObservationIgnored var silenceScanFailures: Set<String> = []
     /// The deck and entry the live skip-silence fallback is fast-forwarding, if it is.
     @ObservationIgnored var liveSkip: (deck: PlaybackDeck, entry: DeckEntry)?
+    /// When the live fast-forward began and from where, for its safety stop.
+    @ObservationIgnored var liveSkipBegan: (at: Date, from: TimeInterval)?
+    /// Items whose live fast-forward hit the safety stop: no more live skipping for them this time.
+    @ObservationIgnored var liveSkipHeld: Set<String> = []
 
     public init(configuration: Configuration = Configuration()) {
         self.configuration = configuration
@@ -387,9 +405,6 @@ public final class AudioPlayerEngine {
 
     // MARK: - Transport
 
-    /// Makes `item` current, at `start` seconds. `playWhenReady` nil keeps the current intent; pass
-    /// false to restore a queue on launch without starting it. If `item` is the preloaded next
-    /// item, it starts at once from the preloaded copy.
     private func ensureRemoteCommandsActive() {
         guard !remoteCommandsActive, let remoteCommands else { return }
         remoteCommandsActive = true
@@ -398,6 +413,14 @@ public final class AudioPlayerEngine {
         }
     }
 
+    /// Restore the saved position without starting playback, even with headphones already connected.
+    public func restore(_ item: PlayableItem, startingAt start: TimeInterval) {
+        load(item, startingAt: start, playWhenReady: false)
+        canResumeOnBluetooth = true
+    }
+
+    /// Makes `item` current at `start` seconds. A nil play intent keeps the current transport
+    /// state. If the item is already preloaded, it starts from that copy.
     public func load(_ item: PlayableItem, startingAt start: TimeInterval = 0, playWhenReady play: Bool? = nil) {
         if play == true || playWhenReady {
             ensureRemoteCommandsActive()
@@ -555,7 +578,8 @@ public final class AudioPlayerEngine {
     /// Call when a DSP setting changes (EQ, widening, normalization, Automix): each loaded item is
     /// asked again whether it needs its tap, so a lossless track gains one the moment the EQ goes
     /// on and loses it again when the EQ goes off.
-    public func audioProcessingDidChange() {
+    public func audioProcessingDidChange(bypass: Bool? = nil) {
+        if let bypass { bypassProcessing = bypass }
         for (entry, deck) in [(active.current, active), (active.queued, active), (standby.current, standby)] {
             guard let entry else { continue }
             applySignalPath(to: entry, on: deck)
@@ -563,6 +587,32 @@ public final class AudioPlayerEngine {
         if let entry = active.current, entry.item.id == currentItem?.id {
             signalPath = entry.signalPath
             // Gain can change even when the track keeps the same processing tap.
+            publishPipelineFacts(for: entry)
+        }
+    }
+
+    /// Call when a track's loudness figure arrives. Unlike ``audioProcessingDidChange()``, it leaves
+    /// alone any item that is sounding (the session deck playing or about to, the standby deck in a
+    /// blend or a swap): putting a tap on a playing item, or taking one off, makes AVFoundation
+    /// rebuild that item's audio path, heard as a drop of 100–200 ms mid-song. A sounding item that
+    /// needs the figure already carries a tap for it (the processor keeps one ready while a figure
+    /// may still come), and the processor applies the gain inside it. Items not yet heard (the next
+    /// one queued, a paused one) take their path again now; the pipeline facts are refreshed.
+    public func loudnessDidChange() {
+        let blending = crossfade.isTransitioning || swapTask != nil
+        var entries: [(DeckEntry?, PlaybackDeck)] = [(active.queued, active)]
+        if !active.playWhenReady, !active.isPlaying { entries.append((active.current, active)) }
+        if !blending, !standby.isPlaying { entries.append((standby.current, standby)) }
+        for (entry, deck) in entries {
+            guard let entry else { continue }
+            applySignalPath(to: entry, on: deck)
+        }
+        if let entry = active.current, entry.item.id == currentItem?.id {
+            if active.playWhenReady || active.isPlaying {
+                PlaybackLog.info("\(entry.item.id): loudness figure arrived while it plays; its audio path is left as it is "
+                    + "(\(entry.signalPath)), so nothing is rebuilt under the music", about: entry.item.trackID)
+            }
+            signalPath = entry.signalPath
             publishPipelineFacts(for: entry)
         }
     }
@@ -669,15 +719,19 @@ public final class AudioPlayerEngine {
         publishNowPlaying()
     }
 
-    /// "Sleep after this track" must stop the queue player moving on by itself, so the next track
-    /// is never heard.
+    /// The session deck may advance on its own unless the sleep timer or crossfade owns the boundary.
     func updateAdvancePolicy() {
-        let advances = sleepTimer?.afterTrack != true
-        active.advancesAutomatically = advances
-        standby.advancesAutomatically = advances
+        // Changing AVQueuePlayer from advance to pause at handoff can interrupt the
+        // still-audible tail. Set pause before queuing the fallback copy instead.
+        // Automix can decline a transition, so it keeps its gapless queue policy.
+        // A temporary quality swap leaves the policy for the next song intact.
+        let standardFade = crossfadeDuration > 0 && !automixEnabled && !storedTransitionsSuspended
+            && upcomingItem != nil && upcomingItem?.id != currentItem?.id
+        active.advancesAutomatically = sleepTimer?.afterTrack != true && !standardFade
     }
 
     func setPlayWhenReady(_ value: Bool) {
+        canResumeOnBluetooth = false
         playWhenReady = value
         #if os(iOS)
         if value { audioSession?.activate() }

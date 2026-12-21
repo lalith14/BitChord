@@ -8,6 +8,7 @@ import Theming
 
 /// The app's tab shell.
 struct RootTabView: View {
+    var glass = GlassAppearance()
     @Environment(AppRouter.self) private var router
     @Environment(PlayerController.self) private var player
     @Environment(AppModel.self) private var model
@@ -43,7 +44,7 @@ struct RootTabView: View {
                 VStack(spacing: 8) {
                     UpdateToastOverlay(
                         bottomPadding: 0,
-                        onRemindLater: { dismissUpdateToast() },
+                        onRemindLater: { remindMeLater() },
                         onInstall: { openUpdaterFromToast() }
                     )
                     QueueNoticeOverlay(bottomPadding: 0)
@@ -126,17 +127,13 @@ struct RootTabView: View {
             downloadsReady = true
             #if DEBUG
             if ProcessInfo.processInfo.arguments.contains("-previewUpdateToast") {
-                AppUpdateService.shared.activeToastVersion = "1.3.5"
+                AppUpdateService.shared.showLaunchToastIfNeeded(for: "1.3.5")
                 return
             }
             #endif
             let net = model.network.status
             if net.isOnline {
-                DriveBackupManager.shared.syncIfDueOnLaunch(
-                    stats: model.replayStats,
-                    downloadLibrary: model.downloadLibrary,
-                    isMetered: net.isMetered == true
-                )
+                Task { await DriveBackupManager.shared.syncIfDue(in: model) }
                 if UserDefaults.standard.bool(forKey: OnboardingScreen.doneKey) {
                     await AppUpdateService.shared.checkOnLaunch()
                 }
@@ -148,9 +145,9 @@ struct RootTabView: View {
         #endif
     }
 
-    private func dismissUpdateToast() {
+    private func remindMeLater() {
         Haptics.shared.play(.tap)
-        AppUpdateService.shared.dismissToast()
+        AppUpdateService.shared.remindMeLater()
     }
 
     private func openUpdaterFromToast() {
@@ -180,7 +177,7 @@ struct RootTabView: View {
             browseDismissTask?.cancel()
             browseDismissTask = nil
             let dark = settings.themeMode.colorScheme.map { $0 == .dark } ?? (systemColorScheme == .dark)
-            if activeBrowseItem == nil && !settings.reduceDynamicBlur {
+            if activeBrowseItem == nil && !glass.solid {
                 activeBrowseSnapshot = OverlayBackdropRenderer.captureBlurredBackdrop(dark: dark)
             }
             activeBrowseAnchor = router.menuSourceFrame
@@ -229,7 +226,7 @@ struct RootTabView: View {
             songDismissTask?.cancel()
             songDismissTask = nil
             let dark = settings.themeMode.colorScheme.map { $0 == .dark } ?? (systemColorScheme == .dark)
-            if activeSongItem == nil && !settings.reduceDynamicBlur {
+            if activeSongItem == nil && !glass.solid {
                 activeSongSnapshot = OverlayBackdropRenderer.captureBlurred(
                     dark: dark,
                     blurRadius: 11.0,
@@ -284,7 +281,7 @@ struct RootTabView: View {
             profileDismissTask?.cancel()
             profileDismissTask = nil
             let dark = settings.themeMode.colorScheme.map { $0 == .dark } ?? (systemColorScheme == .dark)
-            if !activeProfileOverlay && !settings.reduceDynamicBlur {
+            if !activeProfileOverlay && !glass.solid {
                 activeProfileSnapshot = OverlayBackdropRenderer.captureBlurred(
                     dark: dark,
                     blurRadius: 14.0,
@@ -568,7 +565,7 @@ private struct BottomAccessory: View {
                 bottomPadding: 0,
                 onRemindLater: {
                     Haptics.shared.play(.tap)
-                    updater.dismissToast()
+                    updater.remindMeLater()
                 },
                 onInstall: {
                     Haptics.shared.play(.select)
@@ -648,6 +645,12 @@ struct SheetDestination: View {
     @Environment(PlayerController.self) private var player
     @Environment(AppSettings.self) private var settings
 
+    private var artworkWash: Color? {
+        PlayerArtworkLoader.url(for: player.currentSong)
+            .flatMap { ArtworkPaletteCache.shared.cachedSeed(for: $0) }?
+            .palette(dark: true).wash.color
+    }
+
     var body: some View {
         switch sheet {
         case .songActions(let song, _):
@@ -677,8 +680,7 @@ struct SheetDestination: View {
             LyricsProviderSheet()
                 .presentationDetents([.medium, .large])
         case .lyricsOffset:
-            LyricsOffsetSheet()
-                .presentationDetents([.medium])
+            LyricsOffsetSheet(tintWash: settings.disableBlendEffects ? nil : artworkWash)
         case .translationLanguage:
             TranslationLanguageSheet()
         case .profileSwitcher:
@@ -689,11 +691,7 @@ struct SheetDestination: View {
             GoogleSignInScreen()
                 .presentationDetents([.large])
         case .audioOutput:
-            let washTint = PlayerArtworkLoader.url(for: player.currentSong)
-                .flatMap { ArtworkPaletteCache.shared.cachedSeed(for: $0) }?
-                .palette(dark: true)
-                .wash
-                .color
+            let washTint = artworkWash
             AudioOutputSheet(
                 accountName: model.accounts.activeProfile?.name,
                 makePipeline: { AudioPipelineSheet.build(player: player, settings: settings) },

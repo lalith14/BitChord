@@ -12,7 +12,7 @@ enum LanguageBundle {
     static let overrideKey = "app_language_override"
 
     /// Every localization the app ships, in the order the language picker lists them.
-    static let supported = ["en", "de", "es", "fr", "he", "hi", "id", "it", "ja", "pl", "pt", "ru", "th", "tr", "vi", "zh-Hans"]
+    static let supported = AppLanguage.all.map(\.code)
 
     static var override: String? {
         get { UserDefaults.standard.string(forKey: overrideKey) }
@@ -38,7 +38,7 @@ enum LanguageBundle {
         override.map(Locale.init(identifier:)) ?? .current
     }
 
-    /// Hebrew is the one right-to-left language shipped; SwiftUI mirrors the layout from this.
+    /// SwiftUI mirrors the layout for Hebrew and Persian.
     static var layoutDirection: LayoutDirection {
         layoutDirection(override: override, preferred: Locale.preferredLanguages)
     }

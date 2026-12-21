@@ -192,7 +192,7 @@ final class AppRouter {
         sheet = nil
     }
 
-    private static func hasActiveModalPresentation() -> Bool {
+    static func hasActiveModalPresentation() -> Bool {
         let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
         let window = scenes.flatMap(\.windows).first(where: \.isKeyWindow)
             ?? scenes.flatMap(\.windows).first

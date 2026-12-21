@@ -118,13 +118,31 @@ extension AudioPlayerEngine {
     /// while the tap still sees every buffer.
     static let liveSkipRate: Float = 8
 
+    /// Longest a live fast-forward may run without hearing sound, in seconds of real time.
+    static let liveSkipLimit: TimeInterval = 4
+
     /// The live fallback: fast-forward, muted, through a gap the tap is inside, then return to
     /// just before where sound resumed (see ``LiveSilenceDetector``).
     func enforceLiveSkip(on deck: PlaybackDeck, entry: DeckEntry, at: TimeInterval) {
         guard let detector = entry.tap?.silence else { return }
         let keep = silencePolicy.retained(for: silencePolicy.minimumSilence) / 2
         if detector.isSkipping {
-            guard let resume = detector.resumePoint else { return }
+            guard let resume = detector.resumePoint else {
+                // Safety stop: a real gap is cleared in a second or two at 8×. Still "silent" after
+                // 4 s (half a minute of the song) means the tap isn't hearing the music, not that
+                // there is none: drop back to normal speed where the gap began rather than race on.
+                if let began = liveSkipBegan, Date().timeIntervalSince(began.at) > Self.liveSkipLimit {
+                    let back = began.from
+                    PlaybackLog.warning("live skip: still no sound \(String(format: "%.0f", at - back))s past \(String(format: "%.2f", back))s "
+                        + "after \(Int(Self.liveSkipLimit))s at 8×; stopping the fast-forward and going back to \(String(format: "%.2f", back))s", about: entry.item.trackID)
+                    endLiveSkip()
+                    entry.tap?.silence.reset()
+                    liveSkipHeld.insert(entry.item.id)
+                    deck.seek(to: back)
+                    position = back
+                }
+                return
+            }
             let target = max(resume - keep, 0)
             PlaybackLog.debug("live skip: sound again at \(String(format: "%.2f", resume))s; back to \(String(format: "%.2f", target))s", about: entry.item.trackID)
             endLiveSkip()
@@ -132,11 +150,12 @@ extension AudioPlayerEngine {
             position = target
             return
         }
-        guard !crossfade.isTransitioning, deck.playWhenReady,
+        guard !liveSkipHeld.contains(entry.item.id), !crossfade.isTransitioning, deck.playWhenReady,
               let run = detector.ongoingRun, run.length >= silencePolicy.minimumSilence, at >= run.start + keep else { return }
         PlaybackLog.debug("live skip: fast-forwarding a gap from \(String(format: "%.2f", run.start))s", about: entry.item.trackID)
         detector.beginSkipping()
         liveSkip = (deck, entry)
+        liveSkipBegan = (Date(), run.start)
         deck.rate = Self.liveSkipRate
     }
 
@@ -146,6 +165,7 @@ extension AudioPlayerEngine {
     func endLiveSkip() {
         guard let (deck, entry) = liveSkip else { return }
         liveSkip = nil
+        liveSkipBegan = nil
         entry.tap?.silence.endSkipping()
         // Even mid-transition: a skip only starts on the session deck outside one, so this deck is
         // the outgoing side, which the controller never stretches.

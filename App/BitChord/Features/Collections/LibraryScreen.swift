@@ -86,10 +86,24 @@ struct LibraryScreen: View {
         .task(id: store.service.listenerKey) {
             await store.loadLibraryIfNeeded()
             await store.libraryShown()
+            let hidden = hiddenShelfTitles
+            if !hidden.isEmpty {
+                TrackLog.d("Library", "Library opened with these rows hidden by setting: \(hidden.sorted().joined(separator: ", "))", about: nil)
+            }
         }
         .task { await store.loadReplay() }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("screen.library")
+    }
+
+    /// Shelves the "Hide ..." settings drop: Artists, Subscriptions and Podcasts. (Duduron's
+    /// BitChord-iOS fork.) Kept out of the `@ViewBuilder` below, where an `insert` reads as a view.
+    private var hiddenShelfTitles: Set<String> {
+        var hidden: Set<String> = []
+        if settings.hideLibraryArtists { hidden.insert("Artists") }
+        if settings.hideLibrarySubscriptions { hidden.insert("Subscriptions") }
+        if settings.hideLibraryPodcasts { hidden.insert("Podcasts") }
+        return hidden
     }
 
     @ViewBuilder
@@ -102,7 +116,9 @@ struct LibraryScreen: View {
             let empty = HomeShelf(title: playlistsTitle, items: [])
             playlistShelf(empty, pinned: pinned)
         }
-        ForEach(Array(page.shelves.enumerated()), id: \.element.title) { _, shelf in
+        let hidden = hiddenShelfTitles
+        let shelves = page.shelves.filter { !hidden.contains($0.title) }
+        ForEach(Array(shelves.enumerated()), id: \.element.title) { _, shelf in
             if shelf.title == playlistsTitle {
                 playlistShelf(shelf.pinnedFirst(pinned), pinned: pinned)
             } else {

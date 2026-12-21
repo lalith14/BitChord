@@ -2,6 +2,7 @@
 
 import BitChordCore
 import Canvas
+import Integrations
 import SwiftUI
 
 /// Spotify library screen (ports ui/screens/SpotifyLibraryScreen.kt), pushed from Library -> Spotify.
@@ -14,20 +15,32 @@ struct SpotifyLibraryScreen: View {
     @State private var errorMessage: String?
     @State private var showingSpotifyLogin = false
     @State private var showingSpdcSetup = false
+    @State private var needsSignIn = false
+    @State private var loadID = UUID()
+    @State private var loadedConnection: Connection?
+
+    private enum Connection: Equatable {
+        case oauth(Int)
+        case saved(Int)
+    }
 
     private var store: CollectionsStore { CollectionsStore.shared(for: model) }
-    private var isConnected: Bool { !settings.spotifySpdcToken.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    private var connection: Connection? {
+        if let id = model.spotifyAccount.sessionID { return .oauth(id) }
+        let saved = settings.spotifySpdcToken.trimmingCharacters(in: .whitespacesAndNewlines)
+        return saved.isEmpty ? nil : .saved(saved.hashValue)
+    }
 
     var body: some View {
         Group {
-            if !isConnected {
+            if connection == nil || (needsSignIn && loadedConnection == connection) {
                 signedOutView
-            } else if isLoading && playlists.isEmpty {
-                ProgressView()
+            } else if loadedConnection != connection || (isLoading && playlists.isEmpty) {
+                ProgressView(L10n.spotifyLibraryLoading)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if let errorMessage, playlists.isEmpty {
                 MessageState(message: errorMessage, actionLabel: L10n.retry) {
-                    Task { await reload(force: true) }
+                    Task { await reload() }
                 }
             } else {
                 playlistList
@@ -45,10 +58,10 @@ struct SpotifyLibraryScreen: View {
                 }
                 .accessibilityLabel(L10n.spotifyImportTitle)
 
-                if isConnected {
+                if connection != nil {
                     Button {
                         Haptics.shared.play(.tap)
-                        Task { await reload(force: true) }
+                        Task { await reload() }
                     } label: {
                         Image(systemName: "arrow.clockwise")
                     }
@@ -58,21 +71,23 @@ struct SpotifyLibraryScreen: View {
             }
         }
         .sheet(isPresented: $showingSpotifyLogin) {
-            SpotifyLoginSheet()
+            SpotifyLibrarySignInSheet(account: model.spotifyAccount)
                 .environment(model)
                 .environment(settings)
         }
         .navigationDestination(isPresented: $showingSpdcSetup) {
             SpotifyCanvasSetupScreen()
         }
-        .task(id: settings.spotifySpdcToken) {
-            if isConnected {
-                await reload(force: false)
-            } else {
+        .task(id: connection) {
+            if loadedConnection != connection {
+                loadID = UUID()
+                loadedConnection = connection
                 playlists = []
+                needsSignIn = false
                 errorMessage = nil
                 isLoading = false
             }
+            if connection != nil { await reload() }
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("screen.spotifyLibrary")
@@ -93,7 +108,7 @@ struct SpotifyLibraryScreen: View {
 
             Text(L10n.spotify)
                 .font(AppTheme.Typeface.headline)
-            Text(L10n.spotifyReadAccess)
+            Text(needsSignIn ? L10n.tr("spotify_expired") : model.spotifyAccount.failure?.message ?? L10n.spotifyReadAccess)
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
@@ -173,7 +188,7 @@ struct SpotifyLibraryScreen: View {
             .padding(.vertical, 8)
         }
         .refreshable {
-            await reload(force: true)
+            await reload()
         }
         .collectionsListBottomInset()
     }
@@ -230,19 +245,33 @@ struct SpotifyLibraryScreen: View {
     }
 
     @MainActor
-    private func reload(force: Bool) async {
-        if isLoading && !force { return }
+    private func reload() async {
+        guard let source = connection, !Task.isCancelled else { return }
+        let request = UUID()
+        loadID = request
         isLoading = true
         errorMessage = nil
+        defer { if request == loadID { isLoading = false } }
         do {
             let fetched = try await store.service.spotifyPlaylists()
+            try Task.checkCancellation()
+            guard source == connection, request == loadID else { return }
+            needsSignIn = false
             playlists = fetched
-            isLoading = false
         } catch is CancellationError {
-            isLoading = false
+            return
         } catch {
-            errorMessage = error.localizedDescription
-            isLoading = false
+            guard source == connection, request == loadID, !Task.isCancelled else { return }
+            DebugLog.w("SpotifyLibrary", "Could not refresh Spotify playlists")
+            switch error {
+            case SpotifyLibraryError.notConnected, SpotifyLibraryError.httpError(401), SpotifyAccount.Failure.expired:
+                playlists = []
+                needsSignIn = true
+            case let failure as SpotifyAccount.Failure:
+                errorMessage = failure.message
+            default:
+                errorMessage = L10n.tr("spotify_retry")
+            }
         }
     }
 }

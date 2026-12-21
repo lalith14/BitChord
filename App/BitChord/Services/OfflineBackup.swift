@@ -54,7 +54,7 @@ final class OfflineBackup {
     }
 
     /// Recheck the cache at worker time. The displayed copy may have been evicted or replaced.
-    func downloadSource(for song: Song) async throws -> DownloadManager.CachedAudio? {
+    func downloadSource(for song: Song, requireYouTubeAAC: Bool = false) async throws -> DownloadManager.CachedAudio? {
         guard let cache, let id = Self.trackID(of: song) else { return nil }
         let pinned = isPinned(song.videoId)
         let atmos = atmosAllowed()
@@ -64,9 +64,16 @@ final class OfflineBackup {
                 try Task.checkCancellation()
                 guard reader.key.rendition != "download",
                       PlaybackSourceFactory.playsOffDisk(reader.key, pinned: pinned, atmosAllowed: atmos) else { continue }
+                // Auto can cache AAC or remuxed Opus under the same key. Only reuse a YouTube
+                // MP4 with an AAC sample entry when compatibility is requested.
+                let checkAAC = requireYouTubeAAC && SourceRegistry.parseTrackKey(song.videoId) == nil
+                    && !reader.key.isSubstitute && !PlaybackSourceFactory.isUpgradeCopy(reader.key)
+                let header = await reader.read(at: 0, count: checkAAC ? 4096 : 16)
                 let ext: String
-                switch AudioContentType.sniff(await reader.read(at: 0, count: 16)) {
-                case AudioContentType.mpeg4Audio, AudioContentType.mpeg4: ext = "m4a"
+                switch AudioContentType.sniff(header) {
+                case AudioContentType.mpeg4Audio, AudioContentType.mpeg4:
+                    if checkAAC && header.range(of: Data("mp4a".utf8)) == nil { continue }
+                    ext = "m4a"
                 case AudioContentType.flac: ext = "flac"
                 case AudioContentType.wave: ext = "wav"
                 case AudioContentType.mp3: ext = "mp3"

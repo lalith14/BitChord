@@ -3,6 +3,7 @@ import Canvas
 import Downloads
 import Foundation
 import InnerTube
+import Integrations
 import Observation
 import os
 import Replay
@@ -22,6 +23,18 @@ struct PlaylistAddSummary: Equatable {
     var failed = 0
 }
 
+/// The saved playlist and the matched tracks whose addition could not be confirmed.
+struct SpotifyPlaylistImportResult {
+    let browseId: String
+    let title: String
+    let thumbnailUrl: String?
+    let savedLocally: Bool
+    let count: Int
+    let unconfirmed: [Song]
+
+    var requestedCount: Int { count + unconfirmed.count }
+}
+
 @MainActor
 @Observable
 final class CollectionsStore {
@@ -31,10 +44,10 @@ final class CollectionsStore {
     @ObservationIgnored var notify: (String, String?) -> Void = { _, _ in }
     /// Hands a batch to the download queue (MainActivity's `startDownload`).
     @ObservationIgnored var enqueueDownloads: ([Song], DownloadTarget?) -> Void = { _, _ in }
-    /// Takes a deleted playlist's page off every tab's stack.
+    /// Called only after deletion succeeds to clear preferences and close the playlist on every tab.
     @ObservationIgnored var closePages: (String) -> Void = { _ in }
     /// Notifies offline sync when Liked Music or a playlist updates.
-    @ObservationIgnored var onLikedSongsLoaded: @MainActor ([Song]) -> Void = { _ in }
+    @ObservationIgnored var onLikedSongsLoaded: @MainActor ([Song], Bool) -> Void = { _, _ in }
     @ObservationIgnored var onPlaylistChanged: @MainActor (String, String?, String?) -> Void = { _, _, _ in }
     @ObservationIgnored var onPlaylistLoaded: @MainActor (String, DetailPage, [Song]) -> Void = { _, _, _ in }
 
@@ -90,15 +103,17 @@ final class CollectionsStore {
             }
         }
         store.closePages = { [weak model] browseId in
-            guard let router = model?.router else { return }
+            guard let model else { return }
+            model.settings.clearDeletedPlaylistPreferences(browseId)
+            let router = model.router
             for tab in AppTab.allCases {
                 let path = router.path(for: tab)
                 let kept = path.filter { $0.browseId != browseId }
                 if kept.count != path.count { router.setPath(kept, for: tab) }
             }
         }
-        store.onLikedSongsLoaded = { [weak model] songs in
-            model?.offlineSync.enqueueLikedSongsIfEnabled(songs)
+        store.onLikedSongsLoaded = { [weak model] songs, hasMore in
+            model?.offlineSync.enqueueLikedSongsIfEnabled(songs, hasMore: hasMore)
         }
         store.onPlaylistChanged = { [weak model] browseId, title, artwork in
             Task { [weak model] in
@@ -222,9 +237,11 @@ final class CollectionsStore {
         let mine = libraryGeneration
         let listener = service.listenerKey
         let next: LoadState<LibraryPage>
+        var hasMoreLikes = false
         do {
             var page = try await service.library()
             if let token = page.likedContinuation {
+                hasMoreLikes = true
                 likedSync?.cancel()
                 likedSync = Task { [service] in
                     // Stops rather than seeding one account's likes into the next one's session.
@@ -245,7 +262,7 @@ final class CollectionsStore {
         if preserveExisting, next.value == nil, library.value != nil { return }
         if let pageValue = next.value {
             libraryStale = false
-            onLikedSongsLoaded(pageValue.likedSongs)
+            onLikedSongsLoaded(pageValue.likedSongs, hasMoreLikes)
         }
         library = next
         libraryListener = listener
@@ -286,7 +303,10 @@ final class CollectionsStore {
     /// Which playlists the account made, by browse id; absent means nobody has asked yet.
     private(set) var playlistOwned: [String: Bool] = [:]
     @ObservationIgnored private var ownershipInFlight: Set<String> = []
+    @ObservationIgnored private var deletingPlaylists: Set<String> = []
     @ObservationIgnored private var savingOrders: Set<String> = []
+    @ObservationIgnored private var pendingPlaylistAdds: [String: Set<String>] = [:]
+    @ObservationIgnored private var nativeSuggestionPlaylists: Set<String> = []
     /// Whose `playlists` and `playlistOwned` these are.
     @ObservationIgnored private var playlistsListener: String?
     /// The load that is out, joined by anyone who asks meanwhile rather than turned away empty.
@@ -307,7 +327,9 @@ final class CollectionsStore {
         playlistsLoading = false
         playlistsLoad = nil
         playlistOwned = [:]
+        nativeSuggestionPlaylists.removeAll()
         ownershipInFlight = []
+        deletingPlaylists.removeAll()
     }
 
     /// Re-fetched rather than cached for the session: playlists are edited here.
@@ -398,10 +420,7 @@ final class CollectionsStore {
         return unique
     }
 
-    /// Adds `songs` to `playlist` from the picker. Not optimistic: YouTube has no objection to a
-    /// duplicate, so the playlist is checked first (its open page, or a fresh fetch) and a track
-    /// already in it is never sent. Returns whether everything was already there, for the notice;
-    /// nil when the write failed.
+    /// Returns true if all tracks were present, false after adding tracks, or nil on failure.
     @discardableResult
     func addToPlaylist(_ playlist: UserPlaylist, songs: [Song]) async -> Bool? {
         guard service.isSignedIn, !songs.isEmpty else { return nil }
@@ -410,25 +429,52 @@ final class CollectionsStore {
             collectionsLog.error("Add to playlist \(playlist.browseId, privacy: .public) skipped: no YouTube track IDs")
             return nil
         }
-        var known = pages[playlist.browseId]?.songs.value
-        if known == nil { known = try? await service.allSongs(playlist.browseId) }
-        let knownIds = Set((known ?? []).map(\.videoId))
-        let fresh = eligible.filter { !knownIds.contains($0.videoId) }
-        if fresh.isEmpty { return true }
+        let browseId = playlist.browseId
+        let listener = service.listenerKey
+        let generation = playlistsGeneration
+        // Reserve these tracks before awaiting a lookup so two adds cannot both see them missing.
+        let requested = Set(eligible.map(\.videoId))
+        guard pendingPlaylistAdds[browseId, default: []].isDisjoint(with: requested) else { return nil }
+        pendingPlaylistAdds[browseId, default: []].formUnion(requested)
+        defer {
+            pendingPlaylistAdds[browseId]?.subtract(requested)
+            if pendingPlaylistAdds[browseId]?.isEmpty == true { pendingPlaylistAdds[browseId] = nil }
+        }
+        func checkActive() throws {
+            try Task.checkCancellation()
+            guard service.isSignedIn, listener == service.listenerKey, generation == playlistsGeneration else {
+                throw CancellationError()
+            }
+        }
         do {
-            var added: [String: String] = [:]
+            try checkActive()
+            // A partial page proves presence, never absence. A failed continuation leaves
+            // incompletePages set even after the loading indicator disappears.
+            let visible = pages[browseId]?.songs.value
+            var knownIds = Set((visible ?? []).map(\.videoId))
+            if requested.isSubset(of: knownIds) { return true }
+            if visible == nil || isPageLoading(browseId) || incompletePages.contains(browseId) {
+                let complete = try await service.allSongs(browseId)
+                try checkActive()
+                knownIds.formUnion(complete.map(\.videoId))
+            }
+            let fresh = eligible.filter { !knownIds.contains($0.videoId) }
+            if fresh.isEmpty { return true }
             let batchSize = 50
             for start in stride(from: 0, to: fresh.count, by: batchSize) {
-                let chunk = Array(fresh[start..<min(start + batchSize, fresh.count)])
+                let chunk = fresh[start..<min(start + batchSize, fresh.count)]
                 let result = try await service.addToPlaylist(playlistId: playlist.playlistId, videoIds: chunk.map(\.videoId))
-                for (videoId, setVideoId) in result { added[videoId] = setVideoId }
+                try checkActive()
+                // Keep confirmed batches visible so a retry skips them if a later batch fails.
+                libraryStale = true
+                for song in chunk { appendToOpenPlaylist(browseId, song: song, setVideoId: result[song.videoId]) }
             }
-            libraryStale = true
-            for song in fresh { appendToOpenPlaylist(playlist.browseId, song: song, setVideoId: added[song.videoId]) }
-            onPlaylistChanged(playlist.browseId, playlist.title, playlist.thumbnailUrl)
+            onPlaylistChanged(browseId, playlist.title, playlist.thumbnailUrl)
             return false
+        } catch is CancellationError {
+            return nil
         } catch {
-            collectionsLog.error("Add to playlist \(playlist.browseId, privacy: .public) failed: \(error.localizedDescription, privacy: .public)")
+            collectionsLog.error("Add to playlist failed: \(error.localizedDescription, privacy: .private)")
             return nil
         }
     }
@@ -443,9 +489,12 @@ final class CollectionsStore {
     /// Android leaves no notice.
     func addToPlaylists(_ playlists: [UserPlaylist], songs: [Song]) async -> PlaylistAddSummary? {
         guard service.isSignedIn, !songs.isEmpty, !playlists.isEmpty else { return nil }
+        let listener = service.listenerKey
         var summary = PlaylistAddSummary()
         for playlist in playlists {
-            switch await addToPlaylist(playlist, songs: songs) {
+            let outcome = await addToPlaylist(playlist, songs: songs)
+            guard !Task.isCancelled, service.isSignedIn, listener == service.listenerKey else { return nil }
+            switch outcome {
             case true?: summary.alreadyThere += 1
             case false?: summary.added += 1
             case nil: summary.failed += 1
@@ -454,53 +503,41 @@ final class CollectionsStore {
         return summary
     }
 
-    /// Creates a playlist, seeded with the tracks that opened the picker in the same request, so it
-    /// can't half-succeed into an empty playlist (MainViewModel's `createPlaylist`).
+    private static let creationBatchSize = 50
+
+    /// Seed the new playlist in the create request, then confirm any remaining batches.
     func createPlaylist(title: String, privacy: PlaylistPrivacy, songs: [Song]) async {
         guard service.isSignedIn else { return }
         let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
         let name = trimmed.isEmpty ? L10n.newPlaylist : trimmed
         let listener = service.listenerKey
         let eligible = Self.remoteSongs(from: songs)
-        let batchSize = 50
-        let initial = Array(eligible.prefix(batchSize))
-        let playlistId: String
-        do {
-            playlistId = try await service.createPlaylist(title: name, privacy: privacy, videoIds: initial.map(\.videoId))
-        } catch {
-            collectionsLog.error("Create playlist failed: \(error.localizedDescription, privacy: .public)")
+        guard songs.isEmpty || !eligible.isEmpty else {
             notify(L10n.failed, AppSymbol.error)
             return
         }
-        var addedCount = initial.count
-        if eligible.count > batchSize {
-            for start in stride(from: batchSize, to: eligible.count, by: batchSize) {
-                let chunk = Array(eligible[start..<min(start + batchSize, eligible.count)])
-                do {
-                    _ = try await service.addToPlaylist(playlistId: playlistId, videoIds: chunk.map(\.videoId))
-                    addedCount += chunk.count
-                } catch {
-                    collectionsLog.error("Follow-up create chunk for \(playlistId, privacy: .public) failed: \(error.localizedDescription, privacy: .public)")
-                }
+        do {
+            try Task.checkCancellation()
+            let playlistId = try await service.createPlaylist(
+                title: name, privacy: privacy, videoIds: eligible.prefix(Self.creationBatchSize).map(\.videoId)
+            )
+            let result = try await finishPlaylistCreation(
+                playlistId: playlistId, name: name, eligible: eligible, thumbnailUrl: nil, listener: listener
+            )
+            guard !eligible.isEmpty else { return }
+            if eligible.count > Self.creationBatchSize {
+                let confirmed = eligible.count - result.unconfirmed.count
+                notify(L10n.spotifyImportPartial(confirmed, eligible.count),
+                       result.unconfirmed.isEmpty ? AppSymbol.playlistAdd : AppSymbol.error)
+            } else {
+                notify(L10n.songAddedToPlaylist, AppSymbol.playlistAdd)
             }
-        }
-        guard listener == service.listenerKey else { return }
-        let created = UserPlaylist(
-            playlistId: playlistId,
-            title: name,
-            subtitle: addedCount == 0 ? "" : L10n.songCountPlural(addedCount),
-            thumbnailUrl: eligible.first?.thumbnailUrl
-        )
-        // The owner by construction, so its card is editable the moment it appears.
-        setPlaylistOwned(created.browseId, true, askedBy: listener)
-        libraryStale = true
-        playlists = [created] + playlists.filter { $0.playlistId != created.playlistId }
-        editPlaylistShelf { items in
-            [ShelfItem(title: created.title, subtitle: created.subtitle, thumbnailUrl: created.thumbnailUrl, videoId: nil, browseId: created.browseId)]
-                + items.filter { $0.browseId != created.browseId }
-        }
-        if !songs.isEmpty {
-            notify(addedCount > 0 ? L10n.songAddedToPlaylist : L10n.failed, addedCount > 0 ? AppSymbol.playlistAdd : AppSymbol.error)
+        } catch is CancellationError {
+            return
+        } catch {
+            guard listener == service.listenerKey else { return }
+            collectionsLog.error("Create playlist failed: \(error.localizedDescription, privacy: .private)")
+            notify(L10n.failed, AppSymbol.error)
         }
     }
 
@@ -511,56 +548,102 @@ final class CollectionsStore {
         privacy: PlaylistPrivacy,
         thumbnailUrl: String?,
         songs: [Song]
-    ) async -> (browseId: String, title: String, savedLocally: Bool) {
+    ) async throws -> SpotifyPlaylistImportResult {
+        try Task.checkCancellation()
         let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
         let name = trimmed.isEmpty ? L10n.newPlaylist : trimmed
         let eligible = Self.remoteSongs(from: songs)
 
-        if service.isSignedIn, !eligible.isEmpty {
-            let listener = service.listenerKey
-            let batchSize = 50
-            let initial = Array(eligible.prefix(batchSize))
-            do {
-                let playlistId = try await service.createPlaylist(
-                    title: name,
-                    privacy: privacy,
-                    videoIds: initial.map(\.videoId)
-                )
-                if eligible.count > batchSize {
-                    for start in stride(from: batchSize, to: eligible.count, by: batchSize) {
-                        let chunk = Array(eligible[start..<min(start + batchSize, eligible.count)])
-                        _ = try? await service.addToPlaylist(playlistId: playlistId, videoIds: chunk.map(\.videoId))
-                    }
-                }
-                let created = UserPlaylist(
-                    playlistId: playlistId,
-                    title: name,
-                    subtitle: L10n.songCountPlural(eligible.count),
-                    thumbnailUrl: eligible.first?.thumbnailUrl ?? thumbnailUrl
-                )
-                if listener == service.listenerKey {
-                    setPlaylistOwned(created.browseId, true, askedBy: listener)
-                    libraryStale = true
-                    playlists = [created] + playlists.filter { $0.playlistId != created.playlistId }
-                    editPlaylistShelf { items in
-                        [ShelfItem(title: created.title, subtitle: created.subtitle, thumbnailUrl: created.thumbnailUrl,
-                                   videoId: nil, browseId: created.browseId)] + items.filter { $0.browseId != created.browseId }
-                    }
-                }
-                return (created.browseId, created.title, false)
-            } catch {
-                collectionsLog.error("Remote Spotify playlist import failed, falling back to local store: \(error.localizedDescription, privacy: .public)")
-            }
+        func saveLocally() throws -> SpotifyPlaylistImportResult {
+            let local = try service.saveLocalPlaylist(title: name, thumbnailUrl: thumbnailUrl, songs: songs)
+            return SpotifyPlaylistImportResult(
+                browseId: local.browseId, title: local.title, thumbnailUrl: local.thumbnailUrl,
+                savedLocally: true, count: local.songs.count, unconfirmed: []
+            )
         }
 
-        let local = service.saveLocalPlaylist(title: name, thumbnailUrl: thumbnailUrl, songs: songs)
-        return (local.browseId, local.title, true)
+        guard service.isSignedIn, !eligible.isEmpty else { return try saveLocally() }
+        let listener = service.listenerKey
+        let playlistId: String
+        do {
+            playlistId = try await service.createPlaylist(
+                title: name, privacy: privacy, videoIds: eligible.prefix(Self.creationBatchSize).map(\.videoId)
+            )
+        } catch {
+            try checkCreationActive(listener)
+            if error is CancellationError { throw error }
+            collectionsLog.error("Spotify playlist creation failed, saving locally: \(error.localizedDescription)")
+            return try saveLocally()
+        }
+
+        let result = try await finishPlaylistCreation(
+            playlistId: playlistId, name: name, eligible: eligible, thumbnailUrl: thumbnailUrl, listener: listener
+        )
+        return SpotifyPlaylistImportResult(
+            browseId: result.playlist.browseId, title: name, thumbnailUrl: thumbnailUrl ?? result.playlist.thumbnailUrl,
+            savedLocally: false, count: eligible.count - result.unconfirmed.count, unconfirmed: result.unconfirmed
+        )
+    }
+
+    private func checkCreationActive(_ listener: String?) throws {
+        try Task.checkCancellation()
+        guard service.isSignedIn, listener == service.listenerKey else { throw InnerTubeError.notSignedIn }
+    }
+
+    private func finishPlaylistCreation(
+        playlistId: String, name: String, eligible: [Song], thumbnailUrl: String?, listener: String?
+    ) async throws -> (playlist: UserPlaylist, unconfirmed: [Song]) {
+        let batchSize = Self.creationBatchSize
+        // Once created, keep the remote playlist even when later edits fail. An accepted edit
+        // may omit individual set-video IDs, so the returned dictionary isn't a song count.
+        try checkCreationActive(listener)
+        libraryStale = true
+        var unconfirmed: [Song] = []
+        for start in stride(from: batchSize, to: eligible.count, by: batchSize) {
+            let chunk = eligible[start..<min(start + batchSize, eligible.count)]
+            do {
+                _ = try await service.addToPlaylist(playlistId: playlistId, videoIds: chunk.map(\.videoId))
+            } catch {
+                try Task.checkCancellation()
+                if error is CancellationError { throw error }
+                collectionsLog.error("Playlist creation batch \(start / batchSize + 1) failed: \(error.localizedDescription)")
+                unconfirmed.append(contentsOf: chunk)
+            }
+            try checkCreationActive(listener)
+        }
+
+        // A response can be lost after YouTube has saved an edit. Reconcile once without
+        // resending any songs. A partial read can confirm additions but cannot disprove them.
+        if !unconfirmed.isEmpty {
+            do {
+                let saved = try await service.allSongs("VL\(playlistId)")
+                let ids = Set(saved.map(\.videoId))
+                unconfirmed.removeAll { ids.contains($0.videoId) }
+            } catch {
+                try Task.checkCancellation()
+                if error is CancellationError { throw error }
+                collectionsLog.error("Could not verify created playlist: \(error.localizedDescription)")
+            }
+            try checkCreationActive(listener)
+        }
+        let count = eligible.count - unconfirmed.count
+        let created = UserPlaylist(
+            playlistId: playlistId, title: name, subtitle: count == 0 ? "" : L10n.songCountPlural(count),
+            thumbnailUrl: eligible.first?.thumbnailUrl ?? thumbnailUrl
+        )
+        setPlaylistOwned(created.browseId, true, askedBy: listener)
+        playlists = [created] + playlists.filter { $0.playlistId != created.playlistId }
+        editPlaylistShelf { items in
+            [ShelfItem(title: created.title, subtitle: created.subtitle, thumbnailUrl: created.thumbnailUrl,
+                       videoId: nil, browseId: created.browseId)] + items.filter { $0.browseId != created.browseId }
+        }
+        return (created, unconfirmed)
     }
 
     /// Whether `browseId` supports manual drag-and-drop song reordering: owned YouTube
     /// playlists when signed in, or downloaded playlists stored on-device.
     func isPlaylistReorderable(_ browseId: String) -> Bool {
-        if DownloadLibrary.recordId(of: browseId) != nil { return true }
+        if DownloadLibrary.recordId(of: browseId) != nil { return service.localPlaylist(browseId) == nil }
         guard service.isSignedIn, playlistsListener == service.listenerKey else { return false }
         return playlistOwned[browseId] == true
     }
@@ -625,33 +708,83 @@ final class CollectionsStore {
         }
     }
 
-    /// Drops `song` from the playlist page it is being read on, taking the row out from under the
-    /// reader rather than waiting for a re-fetch.
-    func removeFromPlaylist(_ browseId: String, song: Song) async {
-        guard let setVideoId = song.setVideoId, service.isSignedIn else { return }
-        let playlistId = browseId.hasPrefix("VL") ? String(browseId.dropFirst(2)) : browseId
-        do {
-            try await service.removeFromPlaylist(playlistId: playlistId, entries: [PlaylistEntryRef(setVideoId: setVideoId, videoId: song.videoId)])
-            libraryStale = true
-            updatePage(browseId) { page in
-                guard let songs = page.songs.value else { return }
-                page.songs = .success(songs.filter { $0.setVideoId != setVideoId })
-            }
-        } catch {}
+    private struct PlaylistRemoval: Hashable {
+        let browseId: String
+        let entry: PlaylistEntryRef
+        let generation: Int
     }
+    @ObservationIgnored private var pendingPlaylistRemovals: Set<PlaylistRemoval> = []
 
-    /// Adds one of a playlist's suggestions to it: out of the Suggested section and into the
-    /// track list, per-entry id included so "Remove from this playlist" works on it at once.
-    func addSuggestedSong(_ browseId: String, song: Song) async {
-        guard service.isSignedIn else { return }
-        let playlistId = browseId.hasPrefix("VL") ? String(browseId.dropFirst(2)) : browseId
-        guard let added = try? await service.addToPlaylist(playlistId: playlistId, videoIds: [song.videoId]) else { return }
+    /// Keep the selected occurrence visible until YouTube Music confirms its removal.
+    func removeFromPlaylist(_ browseId: String, song: Song) async {
+        guard service.isSignedIn, let listener = service.listenerKey,
+              let playlist = editablePlaylist(browseId),
+              let setVideoId = song.setVideoId, !setVideoId.isEmpty, !song.videoId.isEmpty else {
+            notify(L10n.tr("remove_from_playlist_failed"), AppSymbol.error)
+            return
+        }
+        let entry = PlaylistEntryRef(setVideoId: setVideoId, videoId: song.videoId)
+        let removal = PlaylistRemoval(browseId: browseId, entry: entry, generation: playlistsGeneration)
+        guard pendingPlaylistRemovals.insert(removal).inserted else { return }
+        defer { pendingPlaylistRemovals.remove(removal) }
+        do {
+            try await service.removeFromPlaylist(playlistId: playlist.playlistId, entries: [entry])
+        } catch {
+            guard removal.generation == playlistsGeneration, listener == service.listenerKey else { return }
+            collectionsLog.error("Playlist song removal failed: \(error.localizedDescription, privacy: .private)")
+            notify(L10n.tr("remove_from_playlist_failed"), AppSymbol.error)
+            return
+        }
+        guard removal.generation == playlistsGeneration, listener == service.listenerKey else { return }
         libraryStale = true
         updatePage(browseId) { page in
-            page.suggestedSongs.removeAll { $0.videoId == song.videoId }
+            guard let songs = page.songs.value else { return }
+            page.songs = .success(songs.filter { $0.setVideoId != entry.setVideoId || $0.videoId != entry.videoId })
         }
-        appendToOpenPlaylist(browseId, song: song, setVideoId: added[song.videoId])
-        onPlaylistChanged(browseId, page(browseId)?.title, page(browseId)?.thumbnailUrl)
+    }
+
+    /// A native add-to-playlist shelf can arrive even if the header omitted its ownership flag.
+    /// This permits adding only the supplied suggestions, without granting rename or delete.
+    private func acceptsSuggestions(_ browseId: String) -> Bool {
+        if LocalBrowseID.isLocal(browseId) { return service.localPlaylist(browseId) != nil }
+        guard service.isSignedIn, playlistsListener == service.listenerKey,
+              browseId != YTMusicRepository.likedMusicBrowseId else { return false }
+        return playlistOwned[browseId] ?? nativeSuggestionPlaylists.contains(browseId)
+    }
+
+    /// Move the suggestion only after the local write or YouTube edit succeeds.
+    func addSuggestedSong(_ browseId: String, song: Song) async {
+        guard let page = pages[browseId], page.type == .playlist,
+              page.suggestedSongs.contains(where: { $0.videoId == song.videoId }),
+              pendingPlaylistAdds[browseId, default: []].insert(song.videoId).inserted else { return }
+        defer {
+            pendingPlaylistAdds[browseId]?.remove(song.videoId)
+            if pendingPlaylistAdds[browseId]?.isEmpty == true { pendingPlaylistAdds[browseId] = nil }
+        }
+        let listener = service.listenerKey
+        let generation = pageGeneration[browseId]
+        do {
+            if service.localPlaylist(browseId) != nil {
+                try service.appendLocalSong(song, to: browseId)
+                appendToOpenPlaylist(browseId, song: song, setVideoId: nil)
+                return
+            }
+            guard acceptsSuggestions(browseId) else { return }
+            let playlistId = browseId.hasPrefix("VL") ? String(browseId.dropFirst(2)) : browseId
+            let added = try await service.addToPlaylist(playlistId: playlistId, videoIds: [song.videoId])
+            guard service.listenerKey == listener, acceptsSuggestions(browseId) else { return }
+            libraryStale = true
+            if pageGeneration[browseId] == generation {
+                appendToOpenPlaylist(browseId, song: song, setVideoId: added[song.videoId])
+            }
+            onPlaylistChanged(browseId, page.title, page.thumbnailUrl)
+        } catch {
+            guard !(error is CancellationError) else { return }
+            collectionsLog.error("Adding playlist suggestion failed: \(error.localizedDescription)")
+            if listener == service.listenerKey, pageGeneration[browseId] == generation {
+                notify(LocalBrowseID.isLocal(browseId) ? L10n.tr("playlist_save_failed") : L10n.failed, AppSymbol.error)
+            }
+        }
     }
 
     /// Puts `song` at the end of the open playlist page — where YouTube puts it. An empty playlist
@@ -664,6 +797,7 @@ final class CollectionsStore {
             case .error(let message) where message == L10n.noTracksHere: songs = []
             default: return
             }
+            page.suggestedSongs = PlaylistSuggestions.merge([page.suggestedSongs], excluding: [song], limit: .max)
             guard !songs.contains(where: { $0.videoId == song.videoId }) else { return }
             var row = song
             row.setVideoId = setVideoId
@@ -748,14 +882,49 @@ final class CollectionsStore {
         updatePage(playlist.browseId) { $0.title = name }
     }
 
+    func deleteLocalPlaylist(_ browseId: String) {
+        do {
+            try service.deleteLocalPlaylist(browseId)
+            pages[browseId] = nil
+            closePages(browseId)
+        } catch {
+            collectionsLog.error("Deleting imported playlist failed: \(error.localizedDescription)")
+            notify(L10n.tr("playlist_save_failed"), AppSymbol.error)
+        }
+    }
+
     func deletePlaylist(_ playlist: UserPlaylist) async {
-        guard service.isSignedIn else { return }
-        guard (try? await service.deletePlaylist(playlistId: playlist.playlistId)) != nil else { return }
+        let browseId = playlist.browseId
+        guard service.isSignedIn, let listener = service.listenerKey,
+              editablePlaylist(browseId)?.playlistId == playlist.playlistId else {
+            notify(L10n.tr("playlist_delete_failed"), AppSymbol.error)
+            return
+        }
+        guard deletingPlaylists.insert(browseId).inserted else { return }
+        let generation = playlistsGeneration
+        defer {
+            if generation == playlistsGeneration { deletingPlaylists.remove(browseId) }
+        }
+        do {
+            try await service.deletePlaylist(playlistId: playlist.playlistId)
+        } catch is CancellationError {
+            return
+        } catch {
+            guard generation == playlistsGeneration, listener == service.listenerKey else { return }
+            collectionsLog.error("Deleting remote playlist failed: \(error.localizedDescription, privacy: .private)")
+            notify(L10n.tr("playlist_delete_failed"), AppSymbol.error)
+            return
+        }
+        guard generation == playlistsGeneration, listener == service.listenerKey else { return }
         playlists.removeAll { $0.playlistId == playlist.playlistId }
-        editPlaylistShelf { items in items.filter { $0.browseId != playlist.browseId } }
-        // Its page may be the one open; a deleted playlist has nothing left to show.
-        pages[playlist.browseId] = nil
-        closePages(playlist.browseId)
+        editPlaylistShelf { items in items.filter { $0.browseId != browseId } }
+        // Ignore any page or continuation response still in flight when the deletion succeeded.
+        pageGeneration[browseId, default: 0] += 1
+        loadingPages.remove(browseId)
+        incompletePages.remove(browseId)
+        playlistOwned[browseId] = nil
+        pages[browseId] = nil
+        closePages(browseId)
         libraryStale = true
     }
 
@@ -766,6 +935,8 @@ final class CollectionsStore {
     @ObservationIgnored private var pageGeneration: [String: Int] = [:]
     @ObservationIgnored private var spotifyMatchTasks: [String: Task<Void, Never>] = [:]
     private(set) var loadingPages: Set<String> = []
+    /// Remains set after an interrupted continuation, even when the loading task has finished.
+    private(set) var incompletePages: Set<String> = []
 
     func isPageLoading(_ browseId: String) -> Bool { loadingPages.contains(browseId) }
 
@@ -785,6 +956,7 @@ final class CollectionsStore {
         let type = BrowseType.of(browseId: browseId, fallback: seed?.type ?? fallback)
         let generation = (pageGeneration[browseId] ?? 0) + 1
         pageGeneration[browseId] = generation
+        incompletePages.remove(browseId)
         loadingPages.insert(browseId)
         defer {
             if pageGeneration[browseId] == generation {
@@ -797,13 +969,16 @@ final class CollectionsStore {
         pages[browseId] = DetailPage(browseId: browseId, title: title, subtitle: subtitle, thumbnailUrl: thumbnail, songs: .loading, type: type)
 
         var loaded = DetailPage(browseId: browseId, title: title, subtitle: subtitle, thumbnailUrl: thumbnail, songs: .loading, type: type)
+        let listener = service.listenerKey
+        var nativeSuggestions: [Song] = []
+        nativeSuggestionPlaylists.remove(browseId)
         var more: String?
-        if let downloaded = service.downloadedPlaylistSongs(browseId) {
-            loaded.songs = downloaded.isEmpty ? .error(L10n.downloadedPlaylistEmpty) : .success(downloaded)
-        } else if let local = service.localPlaylist(browseId) {
+        if let local = service.localPlaylist(browseId) {
             if loaded.title.isEmpty { loaded.title = local.title }
             if loaded.thumbnailUrl == nil { loaded.thumbnailUrl = local.thumbnailUrl ?? local.songs.first?.thumbnailUrl }
             loaded.songs = local.songs.isEmpty ? .error(L10n.noTracksHere) : .success(local.songs.withArtwork(loaded.thumbnailUrl))
+        } else if let downloaded = service.downloadedPlaylistSongs(browseId) {
+            loaded.songs = downloaded.isEmpty ? .error(L10n.downloadedPlaylistEmpty) : .success(downloaded)
         } else if let spotifyPlaylistId = SpotifyBrowse.playlistId(from: browseId) {
             await openSpotifyPlaylist(browseId: browseId, playlistId: spotifyPlaylistId, generation: generation)
             return
@@ -825,8 +1000,8 @@ final class CollectionsStore {
             }
         } else {
             do {
-                let listener = service.listenerKey
                 let first = try await service.browseSongs(browseId)
+                guard pageGeneration[browseId] == generation, listener == service.listenerKey else { return }
                 if let owned = first.owned { setPlaylistOwned(browseId, owned, askedBy: listener) }
                 if let header = first.header {
                     if title.isEmpty { loaded.title = header.title }
@@ -839,11 +1014,11 @@ final class CollectionsStore {
                     if thumbnail == nil { loaded.thumbnailUrl = header.thumbnailUrl }
                 }
                 loaded.description = first.description
-                if first.songs.isEmpty {
+                nativeSuggestions = first.suggested
+                more = first.continuation
+                if first.songs.isEmpty && more == nil {
                     loaded.songs = .error(L10n.noTracksHere)
                 } else {
-                    more = first.continuation
-                    loaded.suggestedSongs = first.suggested.withArtwork(loaded.thumbnailUrl)
                     loaded.library = first.library
                     loaded.songs = .success(first.songs.withArtwork(loaded.thumbnailUrl))
                 }
@@ -855,31 +1030,73 @@ final class CollectionsStore {
         }
         guard pageGeneration[browseId] == generation else { return }
         pages[browseId] = loaded
-        if let more { await fillIn(browseId, token: more, generation: generation) }
-        if type == .playlist, let finalSongs = pages[browseId]?.songs.value, let finalPage = pages[browseId] {
-            onPlaylistLoaded(browseId, finalPage, finalSongs)
+        if let more {
+            incompletePages.insert(browseId)
+            let suggestions = await fillIn(browseId, token: more, generation: generation)
+            guard pageGeneration[browseId] == generation, listener == service.listenerKey else { return }
+            if pages[browseId]?.songs.value?.isEmpty == true {
+                updatePage(browseId) { $0.songs = .error(L10n.noTracksHere) }
+            }
+            guard let suggestions, !Task.isCancelled else { return }
+            incompletePages.remove(browseId)
+            nativeSuggestions += suggestions
+        }
+        guard type == .playlist, pageGeneration[browseId] == generation, listener == service.listenerKey,
+              let finalPage = pages[browseId] else { return }
+        if let songs = finalPage.songs.value { onPlaylistLoaded(browseId, finalPage, songs) }
+        let songs = finalPage.songs.value ?? []
+        let native = PlaylistSuggestions.merge([nativeSuggestions], excluding: songs, limit: .max)
+        if !native.isEmpty, service.isSignedIn {
+            dropAnotherListenersPlaylists()
+            nativeSuggestionPlaylists.insert(browseId)
+        }
+        guard acceptsSuggestions(browseId) else { return }
+        if !native.isEmpty {
+            updatePage(browseId) { $0.suggestedSongs = native.withArtwork($0.thumbnailUrl) }
+            return
+        }
+        let seeds = PlaylistSuggestions.seeds(from: songs)
+        guard !seeds.isEmpty else { return }
+        let stations = await service.suggestionStations(for: seeds)
+        guard !Task.isCancelled, pageGeneration[browseId] == generation, listener == service.listenerKey,
+              acceptsSuggestions(browseId) else { return }
+        updatePage(browseId) { page in
+            guard let current = page.songs.value, page.suggestedSongs.isEmpty else { return }
+            page.suggestedSongs = PlaylistSuggestions.merge(stations, excluding: current).withArtwork(page.thumbnailUrl)
         }
     }
 
-    /// Follows a page's continuations, appending each to what is already on screen; stops when the
-    /// page is reopened or a page adds nothing new (a feed looping back on itself).
-    private func fillIn(_ browseId: String, token: String, generation: Int) async {
+    /// Display tracks as they arrive. Hold suggestions until every page has been checked for duplicates.
+    private func fillIn(_ browseId: String, token: String, generation: Int) async -> [Song]? {
         var next: String? = token
-        while let current = next {
-            guard let fetched = try? await service.moreSongs(current) else { return }
-            guard pageGeneration[browseId] == generation, let page = pages[browseId], let existing = page.songs.value else { return }
-            var known = Set(existing.map(\.videoId))
-            let added = fetched.songs.filter { known.insert($0.videoId).inserted }.withArtwork(page.thumbnailUrl)
-            var knownSuggested = Set(page.suggestedSongs.map(\.videoId))
-            let addedSuggested = fetched.suggested
-                .filter { !known.contains($0.videoId) && knownSuggested.insert($0.videoId).inserted }
-                .withArtwork(page.thumbnailUrl)
-            if added.isEmpty && addedSuggested.isEmpty { return }
-            updatePage(browseId) { page in
-                page.songs = .success(existing + added)
-                page.suggestedSongs += addedSuggested
+        let listener = service.listenerKey
+        var seen = Set<String>()
+        var suggestions: [Song] = []
+        do {
+            while let current = next {
+                try Task.checkCancellation()
+                guard !current.isEmpty, seen.insert(current).inserted else {
+                    throw InnerTubeError.missingData(L10n.couldntLoadTracks)
+                }
+                let fetched = try await service.moreSongs(current)
+                guard pageGeneration[browseId] == generation, listener == service.listenerKey, let page = pages[browseId],
+                      let existing = page.songs.value else { return nil }
+                var known = Set(existing.map(\.videoId))
+                let added = fetched.songs.filter { known.insert($0.videoId).inserted }.withArtwork(page.thumbnailUrl)
+                suggestions += fetched.suggested
+                if !added.isEmpty {
+                    updatePage(browseId) { $0.songs = .success(existing + added) }
+                    // The list grows under the listener while it is open: the suspect for the scroll that
+                    // jumps back ("Playlist" log lines beside "list jumped" ones show if it is).
+                    TrackLog.i("Playlist", "'\(page.title)': \(added.count) more songs arrived while the page is open "
+                        + "(now \(existing.count + added.count))", about: nil)
+                }
+                next = fetched.continuation
             }
-            next = fetched.continuation
+            return suggestions
+        } catch {
+            if !Task.isCancelled { collectionsLog.error("Playlist continuation failed: \(error.localizedDescription)") }
+            return nil
         }
     }
 
@@ -902,8 +1119,9 @@ final class CollectionsStore {
 
         do {
             try await service.spotifyTracks(playlistId: playlistId) { [weak self] pageTracks in
+                guard let self else { return }
                 await MainActor.run {
-                    guard let self, self.pageGeneration[browseId] == generation else { return }
+                    guard self.pageGeneration[browseId] == generation else { return }
                     let baseIndex = placeholders.count
                     var added: [Song] = []
                     added.reserveCapacity(pageTracks.count)
@@ -922,9 +1140,16 @@ final class CollectionsStore {
             return
         } catch {
             guard pageGeneration[browseId] == generation else { return }
-            if placeholders.isEmpty {
-                updatePage(browseId) { $0.songs = .error(error.localizedDescription) }
+            // Matching only starts once all pages arrive. A partial list would never finish.
+            DebugLog.w("SpotifyLibrary", "Could not load Spotify playlist tracks")
+            let message: String
+            switch error {
+            case let failure as SpotifyAccount.Failure: message = failure.message
+            case SpotifyLibraryError.notConnected, SpotifyLibraryError.httpError(401):
+                message = L10n.tr("spotify_expired")
+            default: message = L10n.tr("spotify_retry")
             }
+            updatePage(browseId) { $0.songs = .error(message) }
             return
         }
 
@@ -1164,7 +1389,7 @@ final class CollectionsStore {
     /// Hands `action` the release's whole track list (MainActivity's `withBrowseSongs`): the rows
     /// already in hand, or the full listing fetched for a card whose page was never opened. Album
     /// rows are stamped with the album's name and every row with where it was queued from.
-    func songs(for item: BrowseItem, known: [Song]) async -> Result<[Song], BrowseSongsError> {
+    func songs(for item: BrowseItem, known: [Song], sort: SongSort = .default) async -> Result<[Song], BrowseSongsError> {
         let songs: [Song]
         if !known.isEmpty {
             songs = known
@@ -1175,8 +1400,15 @@ final class CollectionsStore {
             return .failure(.message(L10n.noTracksHere))
         } else {
             do {
-                songs = try await service.allSongs(item.browseId).withArtwork(item.thumbnailUrl)
+                let listener = service.listenerKey
+                let complete = try await service.allSongs(item.browseId)
+                try Task.checkCancellation()
+                guard listener == service.listenerKey, !complete.isEmpty else {
+                    return .failure(.message(L10n.couldntLoadTracks))
+                }
+                songs = complete.sortedForDetail(sort).withArtwork(item.thumbnailUrl)
             } catch {
+                if !Task.isCancelled { collectionsLog.error("Loading release tracks failed: \(error.localizedDescription)") }
                 let message = error.localizedDescription
                 return .failure(.message(message.isEmpty ? L10n.couldntLoadTracks : message))
             }

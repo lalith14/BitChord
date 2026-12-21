@@ -65,11 +65,15 @@ public struct AudioTapTiming: Hashable, Sendable {
     /// other than 1× each buffer's frame count is output frames while this position is source time,
     /// so consecutive positions advance by `frameCount × rate`.
     public var sourceFramePosition: Int64?
+    /// Exclusive end in the same source timeline. A time-stretched buffer covers a different
+    /// number of source frames than the PCM frames delivered to the renderer.
+    public var sourceFrameEnd: Int64?
     /// The item's audio ends with this buffer.
     public var isEndOfStream: Bool
 
-    public init(sourceFramePosition: Int64? = nil, isEndOfStream: Bool = false) {
+    public init(sourceFramePosition: Int64? = nil, sourceFrameEnd: Int64? = nil, isEndOfStream: Bool = false) {
         self.sourceFramePosition = sourceFramePosition
+        self.sourceFrameEnd = sourceFrameEnd
         self.isEndOfStream = isEndOfStream
     }
 }
@@ -93,7 +97,7 @@ public protocol PlaybackAudioProcessor: AnyObject, Sendable {
     func beginItem(_ item: PlayableItem, loudnessDb: Double?)
     /// Render thread. Process `frameCount` frames in place. Only called for float formats.
     /// `timing` places the buffer in the item's timeline (AudioDSP's
-    /// `DSPChain.process(bufferList:frameCount:sourceFramePosition:)` takes it as is, and wants
+    /// `DSPChain.process(bufferList:frameCount:sourceFramePosition:sourceFrameEnd:)` takes it as is, and wants
     /// `finish()` at the end of the stream).
     func process(_ buffers: UnsafeMutableAudioBufferListPointer, frameCount: Int, format: AudioTapFormat, timing: AudioTapTiming)
     /// Main actor. Where this deck's transition filter should head; glide there rather than jump
@@ -104,7 +108,7 @@ public protocol PlaybackAudioProcessor: AnyObject, Sendable {
     /// Main actor. Whether the chain would change `item`'s samples at all as things stand: EQ,
     /// widening, a normalization gain other than 0 dB, or a transition filter an Automix plan may
     /// ride. Asked when an item is built and again after
-    /// ``AudioPlayerEngine/audioProcessingDidChange()``. A lossless item the chain would leave alone
+    /// ``AudioPlayerEngine/audioProcessingDidChange(bypass:)``. A lossless item the chain would leave alone
     /// plays with no tap at all, so the pipeline can honestly report it bit-transparent. The default
     /// is true: when in doubt, process.
     func altersSignal(for item: PlayableItem, loudnessDb: Double?) -> Bool
@@ -129,7 +133,7 @@ public typealias PlaybackAudioProcessorFactory = @MainActor (PlaybackDeckID) -> 
 public enum PlaybackSignalPath: Hashable, Sendable {
     /// Through the processing tap: the app's DSP chain and the silence detector.
     case processed
-    /// A lossless item the DSP chain would not touch, played with no tap: the samples reach the
+    /// An item the DSP chain would not touch, played with no tap: the samples reach the
     /// output as decoded (bar the listener's volume and a speed other than 1×).
     case bitTransparent
     /// Dolby Atmos (E-AC-3 JOC), played with no tap and multichannel spatialization allowed. A tap

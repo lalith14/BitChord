@@ -3,6 +3,15 @@ import Foundation
 import Observation
 import Sources
 
+extension AddonAddress.Failure {
+    @MainActor var settingsMessage: String {
+        switch self {
+        case .invalid: return L10n.tr("addon_invalid_url")
+        case .httpsRequired: return L10n.tr("addon_https_required")
+        }
+    }
+}
+
 // The state and rules of ui/screens/SourcesScreen.kt and its editors (SourceEditorAlert,
 // ServerEditorHost as MainActivity.kt configured it for WebDAV and SMB), apart from the views.
 
@@ -57,9 +66,9 @@ final class SourcesModel {
         return text
     }
 
-    /// The second line of a row: what the source is, or what is wrong with it. The ceiling outranks
-    /// the health line — a source that won't be asked isn't described by whether it answered.
+    /// An address that needs editing takes priority over the current quality limit.
     func statusLine(_ config: SourceConfig, ceiling: AudioQuality, metered: Bool) -> String {
+        if case .addressBlocked(let failure) = health[config.id] { return failure.settingsMessage }
         if Self.skippedByQuality(config, ceiling: ceiling) {
             return L10n.sourceSkippedByQuality(metered ? L10n.mobileData : L10n.wifi, ceiling.settingsLabel)
         }
@@ -73,6 +82,7 @@ final class SourcesModel {
         switch health {
         case .ok(let detail): return ([detail].compactMap { $0 } + [labels]).joined(separator: " · ")
         case .rejected(let reason): return reason
+        case .addressBlocked(let failure): return failure.settingsMessage
         case .unreachable(let reason): return L10n.sourceUnreachable(reason)
         case nil: return config.kind.needsServer ? L10n.checking : labels
         }
@@ -80,6 +90,7 @@ final class SourcesModel {
 
     /// Only a rejection is coloured: a server that is merely down will be up again on its own.
     func isRejected(_ config: SourceConfig) -> Bool {
+        if case .addressBlocked = health[config.id] { return true }
         if case .rejected = health[config.id] { return true }
         return false
     }
@@ -143,21 +154,39 @@ final class AddonEditorModel {
     }
 
     var title: String { isNew ? L10n.addAddon : original.displayName }
-    var canSubmit: Bool { !url.trimmingCharacters(in: .whitespaces).isEmpty && !busy }
+    private var address: String { url.trimmingCharacters(in: .whitespacesAndNewlines) }
+    var addressError: String? {
+        // Give guidance on public HTTP immediately. Wait for submission to flag incomplete input.
+        guard AddonAddress.issue(for: URL(string: address)) == .httpsRequired else { return nil }
+        return AddonAddress.Failure.httpsRequired.settingsMessage
+    }
+    var canSubmit: Bool { !busy && !address.isEmpty && addressError == nil }
+
+    func proxyChanged() {
+        status = nil
+        if !isNew { registry.reloadAddonRoutes() }
+    }
+
+    func discardUnusedProxy() {
+        guard isNew, original.kind == .addon, registry.config(original.id) == nil else { return }
+        do { try AddonProxyStore.shared.save(AddonProxy(mode: .inherit), for: original.id) }
+        catch { DebugLog.w("Sources", "Could not remove the draft proxy") }
+    }
 
     /// Runs the check; returns true when the source was stored.
     @discardableResult
     func run(save: Bool) async -> Bool {
+        guard canSubmit else { return false }
         busy = true
         status = nil
         defer { busy = false }
         let editing = isNew ? nil : original
         let found: SourceConfig
         do {
-            found = try await registry.identify(url.trimmingCharacters(in: .whitespacesAndNewlines), editing: editing)
+            found = try await registry.identify(address, editing: editing, newAddonID: original.id)
         } catch {
             statusIsGood = false
-            let message = error.localizedDescription
+            let message = (error as? AddonAddress.Failure)?.settingsMessage ?? error.localizedDescription
             status = message.isEmpty ? L10n.sourceUnrecognised : message
             return false
         }
@@ -173,6 +202,9 @@ final class AddonEditorModel {
         switch health {
         case .ok(let detail): status = ([L10n.connected, found.kind.label] + [detail].compactMap { $0 }).joined(separator: " · ")
         case .rejected(let reason), .unreachable(let reason): status = reason
+        case .addressBlocked(let failure):
+            status = failure.settingsMessage
+            return false
         }
         guard save else { return false }
         if isNew { registry.add(found) } else { registry.update(found) }

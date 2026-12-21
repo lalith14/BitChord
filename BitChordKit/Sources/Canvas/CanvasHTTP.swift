@@ -56,7 +56,7 @@ struct CanvasHTTP: Sendable {
         let sent = request
         do {
             let (data, response) = try await withCanvasDeadline(Self.deadline) {
-                try await self.session.data(for: sent)
+                try await self.session.musicSession().data(for: sent)
             }
             let status = (response as? HTTPURLResponse)?.statusCode ?? -1
             return (status, status / 100 == 2 ? data : nil)
@@ -77,7 +77,7 @@ struct CanvasHTTP: Sendable {
         let sent = request
         do {
             let (data, response) = try await withCanvasDeadline(Self.deadline) {
-                try await self.session.data(for: sent)
+                try await self.session.musicSession().data(for: sent)
             }
             let status = (response as? HTTPURLResponse)?.statusCode ?? -1
             guard status / 100 == 2 || includeErrorBody else { return (status, "") }

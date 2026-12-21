@@ -608,7 +608,7 @@ public struct AutomixRemoteAudioFetcher: Sendable {
         if let maxBytes, maxBytes > 0 {
             request.setValue("bytes=0-\(maxBytes - 1)", forHTTPHeaderField: "Range")
         }
-        let (downloaded, response) = try await session.download(for: request)
+        let (downloaded, response) = try await session.musicSession().download(for: request)
         if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
             try? FileManager.default.removeItem(at: downloaded)
             throw FetchError.httpStatus(http.statusCode)

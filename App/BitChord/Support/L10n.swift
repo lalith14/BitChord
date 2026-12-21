@@ -168,6 +168,10 @@ enum L10n {
     static var autoLoginSubtitle: String { tr("auto_login_subtitle") }
     /// Sign in to YouTube on your phone
     static var autoLoginTitle: String { tr("auto_login_title") }
+    /// Auto-play on Bluetooth connection
+    static var bluetoothAutoPlay: String { tr("auto_play_on_bluetooth_connection") }
+    /// Resumes playback when Bluetooth headphones or a speaker connect, unless you paused it yourself
+    static var bluetoothAutoPlaySubtitle: String { tr("auto_play_on_bluetooth_connection_subtitle") }
     /// Quick picks
     static var autoQuickPicks: String { tr("auto_quick_picks") }
     /// Recent
@@ -264,6 +268,8 @@ enum L10n {
     static var checking: String { tr("checking") }
     /// Chinese (Simplified)
     static var chinese: String { tr("chinese") }
+    /// Chinese (Traditional)
+    static var chineseTraditional: String { tr("chinese_traditional") }
     /// Choose a channel
     static var chooseAChannel: String { tr("choose_a_channel") }
     /// Choose file
@@ -344,6 +350,8 @@ enum L10n {
     static var customizeCard: String { tr("customize_card") }
     /// Status, wording and both buttons
     static var customizeCardSubtitle: String { tr("customize_card_subtitle") }
+    static var customizeHome: String { tr("customize_home") }
+    static var customizeHomeSubtitle: String { tr("customize_home_subtitle") }
     /// Dark
     static var dark: String { tr("dark") }
     /// Data-Saver
@@ -380,6 +388,10 @@ enum L10n {
     static var directSourceStreamQueueOnlySubtitle: String { tr("direct_source_stream_queue_only_subtitle") }
     /// Start on a higher priority source; YouTube remains the fallback.
     static var directSourceStreamSubtitle: String { tr("direct_source_stream_subtitle") }
+    /// Disable artist’s looping video
+    static var disableArtistVideo: String { tr("disable_artist_video") }
+    /// Shows a still photo on artist pages and in Home Top Picks.
+    static var disableArtistVideoSubtitle: String { tr("disable_artist_video_subtitle") }
     /// Disable blend effects
     static var disableBlendEffects: String { tr("disable_blend_effects") }
     /// Keep player text, icons and dark menus neutral as artwork changes.
@@ -480,6 +492,21 @@ enum L10n {
     static func downloadsProgress(_ a1: Int) -> String { String(format: tr("downloads_progress"), locale: LanguageBundle.locale, a1) }
     /// Drag to reorder
     static var dragToReorder: String { tr("drag_to_reorder") }
+    static var driveChooseDevice: String { tr("drive_choose_device") }
+    static var driveChooseDeviceSubtitle: String { tr("drive_choose_device_subtitle") }
+    static var driveDevicesChecking: String { tr("drive_devices_checking") }
+    static func driveDevicesFailed(_ value: String) -> String { String(format: tr("drive_devices_failed"), locale: LanguageBundle.locale, value) }
+    static var driveDevicesNoneOther: String { tr("drive_devices_none_other") }
+    static var driveDevicesTitle: String { tr("drive_devices_title") }
+    static var driveNewDevice: String { tr("drive_new_device") }
+    static var driveNewDeviceFooter: String { tr("drive_new_device_footer") }
+    static var driveRestoreAction: String { tr("drive_restore_action") }
+    static var driveRestoreAsHeader: String { tr("drive_restore_as_header") }
+    static var driveRestoreAsSubtitle: String { tr("drive_restore_as_subtitle") }
+    static var driveRestoreAsTitle: String { tr("drive_restore_as_title") }
+    static func driveRestoreConfirmBody(_ value: String) -> String { String(format: tr("drive_restore_confirm_body"), locale: LanguageBundle.locale, value) }
+    static func driveRestoreConfirmTitle(_ value: String) -> String { String(format: tr("drive_restore_confirm_title"), locale: LanguageBundle.locale, value) }
+    static var driveRestoreFirst: String { tr("drive_restore_first") }
     /// Enable
     static var enable: String { tr("enable") }
     /// Enable anyway
@@ -584,6 +611,7 @@ enum L10n {
     static var explore: String { tr("explore") }
     /// Export compatible downloads
     static var exportCompatibleDownloads: String { tr("export_compatible_downloads") }
+    static var exportCompatibleDownloadsSubtitle: String { tr("export_compatible_downloads_subtitle") }
     /// Export data
     static var exportData: String { tr("export_data") }
     /// Settings and listening history, as one JSON file
@@ -631,12 +659,18 @@ enum L10n {
     static var gotIt: String { tr("got_it") }
     /// Grid
     static var gridView: String { tr("grid_view") }
+    /// Haptic feedback
+    static var hapticFeedback: String { tr("haptic_feedback") }
+    /// Feel taps when you use controls, pause, resume or skip tracks
+    static var hapticFeedbackSubtitle: String { tr("haptic_feedback_subtitle") }
     /// HDMI
     static var hdmiOutput: String { tr("hdmi_output") }
     /// Hebrew
     static var hebrew: String { tr("hebrew") }
     /// Hi-Res Lossless
     static var hiResLossless: String { tr("hi_res_lossless") }
+    /// Hide Category Chips
+    static var hideHomeChips: String { tr("hide_home_chips") }
     /// Hide Find Your Mood
     static var hideHomeMoods: String { tr("hide_home_moods") }
     /// Hide videos from Home
@@ -647,6 +681,10 @@ enum L10n {
     static var hideLyricsPreview: String { tr("hide_lyrics_preview") }
     /// Hide the line above the progress bar. Tap the Lyrics button to see the full lyrics.
     static var hideLyricsPreviewSubtitle: String { tr("hide_lyrics_preview_subtitle") }
+    /// Hide player handle
+    static var hidePlayerHandle: String { tr("hide_player_handle") }
+    /// Removes the dash at the top of the main player
+    static var hidePlayerHandleSubtitle: String { tr("hide_player_handle_subtitle") }
     /// Hide Recents
     static var hideRecents: String { tr("hide_recents") }
     /// Hide Song Status
@@ -665,6 +703,12 @@ enum L10n {
     static var keepDiagnosticLog: String { tr("keep_diagnostic_log") }
     /// Writes what BitChord does to a file on this device, to help find bugs.
     static var keepDiagnosticLogSubtitle: String { tr("keep_diagnostic_log_subtitle") }
+    /// Keep screen on
+    static var keepScreenOn: String { tr("keep_screen_on") }
+    /// Prevents Auto-Lock while music plays with Now Playing open
+    static var keepScreenOnSubtitle: String { tr("keep_screen_on_subtitle") }
+    /// Korean
+    static var korean: String { tr("korean") }
     /// Share diagnostic log
     static var shareDiagnosticLog: String { tr("share_diagnostic_log") }
     /// Send the log file when no Mac is around
@@ -701,6 +745,8 @@ enum L10n {
     static var historySignInRequired: String { tr("history_sign_in_required") }
     /// Home
     static var home: String { tr("home") }
+    /// Nothing here for this one right now.
+    static var homeChipEmpty: String { tr("home_chip_empty") }
     /// %1$d AM
     static func hourAm(_ a1: Int) -> String { String(format: tr("hour_am"), locale: LanguageBundle.locale, a1) }
     /// %1$d PM
@@ -777,7 +823,7 @@ enum L10n {
     static var likedMusic: String { tr("liked_music") }
     /// Liquid Glass
     static var liquidGlass: String { tr("liquid_glass") }
-    /// Real refracting glass on the floating nav bar. Android 12+ only; uses more GPU.
+    /// Use glass for BitChord controls and menus.
     static var liquidGlassSubtitle: String { tr("liquid_glass_subtitle") }
     /// Requires Android 12 or newer
     static var liquidGlassUnavailable: String { tr("liquid_glass_unavailable") }
@@ -1061,6 +1107,10 @@ enum L10n {
     static var lyricsOffset: String { tr("lyrics_offset") }
     /// Positive values show lyrics later
     static var lyricsOffsetDescription: String { tr("lyrics_offset_description") }
+    /// Earlier
+    static var lyricsOffsetEarlier: String { tr("lyrics_offset_earlier") }
+    /// Later
+    static var lyricsOffsetLater: String { tr("lyrics_offset_later") }
     /// Reset
     static var lyricsOffsetReset: String { tr("lyrics_offset_reset") }
     /// Current provider
@@ -1253,6 +1303,8 @@ enum L10n {
     static var paxsenixApiKeyMissing: String { tr("paxsenix_api_key_missing") }
     /// Performance
     static var performance: String { tr("performance") }
+    /// Persian
+    static var persian: String { tr("persian") }
     /// Personal
     static var personal: String { tr("personal") }
     /// %1$s’s Phone
@@ -1354,6 +1406,10 @@ enum L10n {
     static var playerThemeSimple: String { tr("player_theme_simple") }
     /// Use a soft blur of the cover behind the player.
     static var playerThemeSimpleSubtitle: String { tr("player_theme_simple_subtitle") }
+    /// Color
+    static var playerThemeCoverColor: String { tr("player_theme_cover_color") }
+    /// One solid color from the cover behind the player, with shuffle and repeat beside the controls.
+    static var playerThemeCoverColorSubtitle: String { tr("player_theme_cover_color_subtitle") }
     /// Playing from %1$s
     static func playingFrom(_ a1: String) -> String { String(format: tr("playing_from"), locale: LanguageBundle.locale, a1) }
     /// Playing %1$s Radio
@@ -1366,6 +1422,10 @@ enum L10n {
     static var playlistName: String { tr("playlist_name") }
     /// Playlist order saved
     static var playlistReordered: String { tr("playlist_reordered") }
+    static var playlistSyncBackground: String { tr("playlist_sync_background") }
+    static func playlistSyncConfirm(_ count: Int) -> String {
+        String(format: tr("playlist_sync_confirm"), locale: LanguageBundle.locale, count)
+    }
     /// Playlists
     static var playlists: String { tr("playlists") }
     /// Polish
@@ -1874,6 +1934,10 @@ enum L10n {
     static var spatialAudioSubtitle: String { tr("spatial_audio_subtitle") }
     /// sp_dc token
     static var spdcToken: String { tr("spdc_token") }
+    /// Speed dial
+    static var speedDial: String { tr("speed_dial") }
+    /// Show YouTube's Listen again as a grid at the top of Home
+    static var speedDialSubtitle: String { tr("speed_dial_subtitle") }
     static var betterLyricsConnect: String { tr("better_lyrics_connect") }
     static var betterLyricsConnectDetail: String { tr("better_lyrics_connect_detail") }
     static var betterLyricsHelp: String { tr("better_lyrics_help") }
@@ -1890,8 +1954,11 @@ enum L10n {
     static var savedToDevice: String { tr("saved_to_device") }
     /// Spotify
     static var spotify: String { tr("spotify") }
+    static var spotifyAccessRestricted: String { tr("spotify_access_restricted") }
+    static var spotifyBrowserSignIn: String { tr("spotify_browser_sign_in") }
     /// Spotify Canvas setup
     static var spotifyCanvasSetup: String { tr("spotify_canvas_setup") }
+    static var spotifyConfigurationError: String { tr("spotify_configuration_error") }
     /// Import
     static var spotifyImportButton: String { tr("spotify_import_button") }
     /// Paste a Spotify playlist link to match its tracks on YouTube Music and save it to your account.
@@ -1912,6 +1979,9 @@ enum L10n {
     static var spotifyImportNone: String { tr("spotify_import_none") }
     /// Import from Spotify
     static var spotifyImportTitle: String { tr("spotify_import_title") }
+    /// YouTube Music didn’t confirm these tracks. Check the playlist before adding them again.
+    static var spotifyImportUnconfirmed: String { tr("spotify_import_unconfirmed") }
+    static var spotifyLibraryLoading: String { tr("spotify_library_loading") }
     /// Liked Songs
     static var spotifyLikedSongs: String { tr("spotify_liked_songs") }
     /// Matching tracks on YouTube Music…
@@ -1978,6 +2048,8 @@ enum L10n {
     static var subscriptions: String { tr("subscriptions") }
     /// Suggested
     static var suggested: String { tr("suggested") }
+    /// Swedish
+    static var swedish: String { tr("swedish") }
     /// When disabled, swiping adds the song to the end of the queue
     static var swipeAddsToQueue: String { tr("swipe_adds_to_queue") }
     /// Swiping a song plays it next
@@ -2234,7 +2306,7 @@ enum L10n {
     static var yourReplay: String { tr("your_replay") }
     /// YouTube audio format
     static var youtubeAudioCodec: String { tr("youtube_audio_codec") }
-    /// Preferred codec when streaming from YouTube
+    /// Preferred format for YouTube streaming and new downloads
     static var youtubeAudioCodecSubtitle: String { tr("youtube_audio_codec_subtitle") }
     /// Auto
     static var youtubeAudioCodecAuto: String { tr("youtube_audio_codec_auto") }
@@ -2244,9 +2316,10 @@ enum L10n {
     static var youtubeAudioCodecOpus: String { tr("youtube_audio_codec_opus") }
     /// Prefer WebM Opus remuxed to fragmented MP4
     static var youtubeAudioCodecOpusSubtitle: String { tr("youtube_audio_codec_opus_subtitle") }
+    static var youtubeAudioCodecStreamingOnly: String { tr("youtube_audio_codec_streaming_only") }
     /// AAC
     static var youtubeAudioCodecAac: String { tr("youtube_audio_codec_aac") }
-    /// Stream MP4 AAC directly without remuxing
+    /// Use MP4 AAC directly without remuxing
     static var youtubeAudioCodecAacSubtitle: String { tr("youtube_audio_codec_aac_subtitle") }
     /// YouTube Music account
     static var youtubeMusicAccount: String { tr("youtube_music_account") }
@@ -2304,6 +2377,10 @@ enum L10n {
     static func spotifyImportLocalFallback(_ title: String) -> String { String(format: tr("spotify_import_local_fallback"), locale: LanguageBundle.locale, title) }
     /// Matching tracks: %1$d / %2$d
     static func spotifyImportMatching(_ done: Int, _ total: Int) -> String { String(format: tr("spotify_import_matching"), locale: LanguageBundle.locale, done, total) }
+    /// %1$d of %2$d tracks confirmed
+    static func spotifyImportPartial(_ saved: Int, _ requested: Int) -> String {
+        String(format: tr("spotify_import_partial"), locale: LanguageBundle.locale, saved, requested)
+    }
     /// %1$d track(s) couldn't be matched on YouTube Music:
     static func spotifyImportUnmatched(_ count: Int) -> String { String(format: tr("spotify_import_unmatched"), locale: LanguageBundle.locale, count) }
 }

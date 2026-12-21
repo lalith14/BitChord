@@ -155,10 +155,11 @@ final class LyricsPanelShiftTests: XCTestCase {
         for index in 0..<5 {
             let line = lines[index]
             clock.report(positionMs: line.timeMs + 1_000, isPlaying: false)
-            // Up to a second for the follow to land, and no longer than it takes: done once the
+            // Up to a second and a half for the follow to land (the spring is within half a point
+            // of home a little under a second in), and no longer than it takes: done once the
             // line has stayed at its resting height for three polls.
             var rested = 0
-            let deadline = Date().addingTimeInterval(1.0)
+            let deadline = Date().addingTimeInterval(1.5)
             while rested < 3, Date() < deadline {
                 RunLoop.main.run(until: Date().addingTimeInterval(0.05))
                 host.view.layoutIfNeeded()

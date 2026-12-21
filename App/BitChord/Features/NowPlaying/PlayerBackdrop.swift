@@ -272,3 +272,47 @@ private struct BlobLayer: View, Animatable {
         .background(colors.base.color)
     }
 }
+
+// MARK: - Cover colour
+
+/// The "Color" player theme's background: one solid colour from the cover behind the player, the
+/// lyrics and the queue, as Apple Music (and Spotify with Vitrine) shows it.
+enum PlayerCoverColor {
+    /// White text keeps at least about 7:1 on anything at or under this luminance.
+    static let maxLuminance = 0.10
+    /// Hues are kept from going so dark they read as black.
+    static let minLightness: Float = 0.12
+
+    /// The cover's own main colour, its hue kept, made deep enough for white text; nil until the
+    /// cover has been read.
+    static func background(for seed: ArtworkSeed?) -> ThemeColor? {
+        guard let seed else { return nil }
+        var hsl = seed.dominant.hsl
+        // A grey cover stays a grey; a vivid one keeps its colour without glowing.
+        hsl.saturation = min(hsl.saturation, 0.78)
+        hsl.lightness = min(max(hsl.lightness, minLightness), 0.42)
+        var color = ThemeColor(hsl: hsl)
+        while color.luminance > maxLuminance, hsl.lightness > minLightness {
+            hsl.lightness = max(minLightness, hsl.lightness - 0.02)
+            color = ThemeColor(hsl: hsl)
+        }
+        return color
+    }
+
+    /// `#RRGGBB`, for the log.
+    static func hex(_ color: ThemeColor) -> String {
+        String(format: "#%06X", color.argb & 0xFF_FFFF)
+    }
+}
+
+/// The solid colour, easing to the next song's over 0.6 s (none with reduced motion).
+struct PlayerCoverColorBackdrop: View {
+    let color: ThemeColor?
+    let reduceMotion: Bool
+
+    var body: some View {
+        (color?.color ?? ArtworkMeshBackdropStyle.fallback.color)
+            .animation(reduceMotion ? nil : .easeInOut(duration: 0.6), value: color)
+            .ignoresSafeArea()
+    }
+}

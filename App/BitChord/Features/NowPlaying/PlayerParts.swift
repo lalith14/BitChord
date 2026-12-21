@@ -21,8 +21,18 @@ extension PlaybackOrigin {
     }
 }
 
-/// The grab handle — the promise that the player closes downwards — and under it where the music
-/// is playing from.
+/// Both layouts hide only the fill so the Close button keeps its size and tap target.
+struct PlayerHandle: View {
+    @Environment(AppSettings.self) private var settings
+
+    var body: some View {
+        Capsule()
+            .fill(settings.hidePlayerHandle ? Color.clear : Color.white.opacity(0.7))
+            .frame(width: 38, height: 5)
+    }
+}
+
+/// The grab handle and the playback source caption below it.
 struct PlayerTopStrip: View {
     var caption: String?
     var captionVisible = true
@@ -32,9 +42,7 @@ struct PlayerTopStrip: View {
     var body: some View {
         ZStack(alignment: .top) {
             Button(action: onClose) {
-                Capsule()
-                    .fill(Color.white.opacity(0.7))
-                    .frame(width: 38, height: 5)
+                PlayerHandle()
                     .shadow(color: .black.opacity(0.25), radius: 2)
                     .frame(width: 88, height: 18)
                     .contentShape(Rectangle())
@@ -96,6 +104,7 @@ struct PlayerCredits: View {
     @Environment(PlayerController.self) private var player
     @Environment(AppModel.self) private var app
     @Environment(AppRouter.self) private var router
+    @Environment(AppSettings.self) private var settings
     @State private var titleOverflowing = false
     @State private var pendingArtist: String?
 
@@ -141,7 +150,8 @@ struct PlayerCredits: View {
                     Haptics.shared.play(liked ? .toggleOff : .toggleOn)
                     player.toggleLike(song)
                 } label: {
-                    PlayerCircleGlyph(symbol: liked ? AppSymbol.heartFilled : AppSymbol.heart, active: liked)
+                    PlayerCircleGlyph(symbol: liked ? AppSymbol.heartFilled : AppSymbol.heart, active: liked,
+                                      style: settings.playerTheme == .coverColor ? .bare : .disc)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(liked ? L10n.removeFromLiked : L10n.like)
@@ -242,6 +252,7 @@ struct PlayerMenuEntry: Equatable {
 struct PlayerMenuButton: View {
     let model: NowPlayingModel
     @Environment(LyricsShareController.self) private var share: LyricsShareController?
+    @Environment(AppSettings.self) private var settings
 
     /// Android's `lyricsShareGlyphVisible`: the page has to be the lyrics, there has to be a card
     /// to make here, and the panel has to hold something to pick.
@@ -266,7 +277,7 @@ struct PlayerMenuButton: View {
             case .cancelPick: share?.cancel()
             }
         } label: {
-            PlayerCircleGlyph(symbol: entry.symbol)
+            PlayerCircleGlyph(symbol: entry.symbol, style: settings.playerTheme == .coverColor ? .soft : .disc)
         }
         .buttonStyle(.plain)
         // The identifier stays the same handle for the disc wherever it leads; the label is what
@@ -286,6 +297,8 @@ struct PlayerDeck: View {
     let model: NowPlayingModel
     /// Spare height a tall screen spends around the transport rather than as a hole.
     var spread: CGFloat = 0
+    var wideArtwork = false
+    private var actionGap: CGFloat { wideArtwork && showsActions ? spread / 4 : 0 }
     var showsActions = true
     var compact = false
 
@@ -306,15 +319,17 @@ struct PlayerDeck: View {
                     .accessibilityIdentifier("nowPlaying.restriction")
             } else if model.panes.lyricsOpen {
                 PlayerLyricsStatus(session: model.lyrics) { model.sheet = .lyricsProvider }
-            } else {
+            } else if settings.playerTheme != .coverColor {
+                // The Color theme leaves the line out, as Apple Music does; lyrics are the button
+                // at the bottom left.
                 PlayerLyricStrip(session: model.lyrics) {
                     withAnimation(NowPlayingMotion.collapse) { model.panes.openLyrics() }
                 }
             }
             PlayerScrubberView(scrub: model.scrub, loading: player.isSwappingVersion, badge: PlayerQuality.badge(player: player, app: app))
-            Spacer().frame(height: (compact ? 0 : 8) + spread / 2)
+            Spacer().frame(height: (compact ? 0 : 8) + (spread - actionGap) / 2)
             PlayerTransport(compact: compact)
-            Spacer().frame(height: (compact ? 0 : 12) + spread / 2)
+            Spacer().frame(height: (compact ? 0 : 12) + (spread - actionGap) / 2)
             if settings.hideVolumeBar {
                 // The slot keeps its footprint: a display preference shouldn't move the controls.
                 Color.clear.frame(height: 32)
@@ -322,7 +337,7 @@ struct PlayerDeck: View {
                 PlayerVolumeRow { model.volumeDragging = $0 }
             }
             if showsActions {
-                Spacer().frame(height: 6)
+                Spacer().frame(height: 6 + actionGap)
                 PlayerActions(song: song, model: model)
             }
         }
@@ -335,6 +350,7 @@ struct PlayerTransport: View {
     var compact = false
 
     @Environment(PlayerController.self) private var player
+    @Environment(AppSettings.self) private var settings
     @State private var canRestartCurrent = false
 
     var body: some View {
@@ -345,6 +361,12 @@ struct PlayerTransport: View {
             previousEnabled: !locked && (player.hasPrevious || canRestartCurrent),
             nextEnabled: PlayerTransportState.nextEnabled(controlsLocked: locked, hasNext: player.hasNext),
             compact: compact,
+            flanks: compact || settings.playerTheme != .coverColor ? nil : PlayerTransportFlanks(
+                shuffleEnabled: player.shuffleEnabled,
+                repeatMode: player.repeatMode,
+                onToggleShuffle: { player.toggleShuffle() },
+                onCycleRepeat: { player.cycleRepeatMode() }
+            ),
             onPrevious: { player.previous() },
             onPlayPause: { player.togglePlayPause() },
             onNext: { player.next() }
@@ -377,6 +399,7 @@ struct PlayerActions: View {
     @Environment(PlayerController.self) private var player
     @Environment(AppModel.self) private var app
     @Environment(AppRouter.self) private var router
+    @Environment(AppSettings.self) private var settings
 
     var body: some View {
         let output = AudioOutputStatus.shared.current
@@ -394,8 +417,12 @@ struct PlayerActions: View {
                 onCycleRepeat: { player.cycleRepeatMode() },
                 onToggleAutoplay: { player.toggleAutoplay() },
                 onOpenOutput: { model.sheet = .output },
-                onParty: openListenTogether
+                onParty: openListenTogether,
+                controlsLocked: player.controlsLocked
             )
+            // The Color theme drops the output's name under the row, as Apple Music does; a party
+            // still shows, since it says who else is listening.
+            if settings.playerTheme != .coverColor || model.party.inParty {
             PlayerOutputCaption(
                 outputName: PlayerOutputLabel.activeName(of: output.outputs, accountName: accountName),
                 party: model.party,
@@ -406,6 +433,7 @@ struct PlayerActions: View {
                 ),
                 action: { if model.party.inParty { openListenTogether() } else { model.sheet = .output } }
             )
+            }
         }
     }
 
@@ -469,8 +497,7 @@ enum PlayerQuality {
             isLoading: initialLoad,
             stillRacing: player.qualityUpgrade?.isUpgrading == true || NerdStats.shared.isRacing(song.videoId),
             effectiveQuality: ceiling,
-            stats: stats,
-            canUpgrade: initialLoad && ceiling == .lossless && canUpgrade(player: player, app: app)
+            stats: stats
         )
         switch badge {
         case .dataSaver, .mediumQuality: return nil

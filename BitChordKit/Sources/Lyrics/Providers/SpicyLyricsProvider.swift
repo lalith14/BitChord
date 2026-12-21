@@ -41,7 +41,7 @@ public struct SpicyLyricsProvider: LyricsProvider {
         do {
             let sent = post
             return try await withLyricsDeadline(LyricsHTTP.standardDeadline) {
-                let (bytes, response) = try await session.bytes(for: sent)
+                let (bytes, response) = try await session.musicSession().bytes(for: sent)
                 defer { bytes.task.cancel() }
                 guard let http = response as? HTTPURLResponse else { return nil }
                 guard http.statusCode == 200 else {

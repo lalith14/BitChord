@@ -8,7 +8,8 @@ struct DriveBackupScreen: View {
     @Environment(AppModel.self) private var app
     @State private var manager = DriveBackupManager.shared
     @State private var downloadsBackup = DriveDownloadsBackup.shared
-    @State private var deviceToRestore: RemoteDriveDevice?
+    @State private var showingDevices = false
+    @State private var refreshOnOpen = true
     @State private var deviceToDelete: RemoteDriveDevice?
     @State private var confirmRestoreDownloads = false
     @State private var confirmDeleteDownloads = false
@@ -20,7 +21,7 @@ struct DriveBackupScreen: View {
             if manager.isConnected {
                 downloadedSongsSection
                 scheduleSection
-                syncedDevicesSection
+                if !manager.needsDevice { syncedDevicesSection }
             }
         }
         .settingsGroupList()
@@ -28,13 +29,20 @@ struct DriveBackupScreen: View {
         .navigationTitle("Google Drive Backup")
         .navigationBarTitleDisplayMode(.large)
         .modifier(DriveBackupAlertsModifier(
-            deviceToRestore: $deviceToRestore,
             deviceToDelete: $deviceToDelete,
             confirmRestoreDownloads: $confirmRestoreDownloads,
             confirmDeleteDownloads: $confirmDeleteDownloads,
             manager: manager,
             downloadsBackup: downloadsBackup
         ))
+        .sheet(isPresented: $showingDevices) {
+            DriveDevicesSheet(manager: manager, refreshOnOpen: refreshOnOpen)
+        }
+        #if DEBUG
+        .onAppear {
+            if SettingsDebugLaunch.rawTarget == "driveDevices", manager.isConnected { showingDevices = true }
+        }
+        #endif
         .task(id: "\(manager.isConnected)|\(manager.hasDownloadsFileScope)") {
             await downloadsBackup.refreshRemoteSummary()
         }
@@ -43,9 +51,18 @@ struct DriveBackupScreen: View {
     @ViewBuilder
     private var driveAccountSection: some View {
         SettingsGroup(header: "Google Drive", topSpacing: 8) {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("BitChord uses your Google name and email to identify your account. Replay, settings, search history and device details sync to a hidden folder in Google Drive.")
+                Text("Back Up & Sync Now also saves downloaded songs, artwork and collection details in My Drive › BitChord Backups › Downloads when access is granted. Automatic downloads backup is optional.")
+                Text("BitChord can manage files it creates or you share with it. Backups go directly to Google and stay in Drive after you disconnect.")
+            }
+            .font(.subheadline)
+            .foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+
             if manager.isConnected {
                 LabeledContent("Google Account", value: manager.accountEmail ?? "")
-                if let lastSyncAt = manager.lastSyncAt {
+                if !manager.needsDevice, let lastSyncAt = manager.lastSyncAt {
                     LabeledContent("Last Synced", value: lastSyncAt.formatted(date: .abbreviated, time: .shortened))
                 }
                 if let status = manager.statusText ?? (downloadsBackup.isRunning ? downloadsBackup.statusText : nil) {
@@ -55,10 +72,21 @@ struct DriveBackupScreen: View {
                             .foregroundStyle(.secondary)
                     }
                 }
-                Button {
-                    Task { await manager.syncNow(stats: app.replayStats, downloadLibrary: app.downloadLibrary) }
-                } label: {
-                    Label("Back Up & Sync Now", systemImage: "arrow.triangle.2.circlepath")
+                if !manager.needsDevice {
+                    Button {
+                        Task { await manager.syncNow(stats: app.replayStats, downloadLibrary: app.downloadLibrary) }
+                    } label: {
+                        Label("Back Up & Sync Now", systemImage: "arrow.triangle.2.circlepath")
+                    }
+                    .disabled(manager.isSyncing || downloadsBackup.isRunning)
+                }
+                SettingsRow(
+                    symbol: "rectangle.on.rectangle",
+                    title: manager.needsDevice ? L10n.driveChooseDevice : L10n.driveRestoreAsTitle,
+                    subtitle: manager.needsDevice ? L10n.driveChooseDeviceSubtitle : L10n.driveRestoreAsSubtitle
+                ) {
+                    refreshOnOpen = true
+                    showingDevices = true
                 }
                 .disabled(manager.isSyncing || downloadsBackup.isRunning)
 
@@ -67,10 +95,6 @@ struct DriveBackupScreen: View {
                 }
                 .disabled(manager.isSyncing || downloadsBackup.isRunning)
             } else {
-                Text("Back up your listening stats (hidden app folder) and downloaded songs (My Drive › BitChord Backups) to your Google Drive.")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-
                 if let status = manager.statusText ?? (downloadsBackup.isRunning ? downloadsBackup.statusText : nil) {
                     HStack(spacing: 10) {
                         ProgressView()
@@ -80,17 +104,24 @@ struct DriveBackupScreen: View {
                 }
 
                 Button {
-                    Task { await manager.connect(stats: app.replayStats) }
+                    Task {
+                        await manager.connect(stats: app.replayStats)
+                        if manager.needsDevice {
+                            refreshOnOpen = false
+                            showingDevices = true
+                        }
+                    }
                 } label: {
                     Label("Connect Google Drive", systemImage: "icloud.and.arrow.up")
                 }
                 .disabled(manager.isSyncing || !DriveAuthSession.isConfigured)
 
-                if !DriveAuthSession.isConfigured {
-                    Text("Google Drive backup isn't available in this build.")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                }
+            }
+
+            if !DriveAuthSession.isConfigured {
+                Text("Google Drive backup isn't available in this build.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
             }
 
             if let err = manager.lastError {
@@ -103,7 +134,10 @@ struct DriveBackupScreen: View {
 
     @ViewBuilder
     private var scheduleSection: some View {
-        SettingsGroup(header: "Schedule & Device") {
+        SettingsGroup(
+            header: "Schedule & Device",
+            footer: "iOS decides when background sync runs. BitChord also checks for overdue backups when you open the app. Choose Off to stop automatic backups, including downloads."
+        ) {
             Picker("Automatic Sync", selection: Binding(
                 get: { manager.frequency },
                 set: { manager.setFrequency($0) }
@@ -163,20 +197,12 @@ struct DriveBackupScreen: View {
                 .font(.caption)
                 .foregroundStyle(.secondary)
             if device.deviceId != manager.deviceId {
-                HStack(spacing: 16) {
-                    Button("Restore as This Device") {
-                        deviceToRestore = device
-                    }
-                    .font(.caption.weight(.semibold))
-                    .buttonStyle(.borderless)
-                    .disabled(manager.isSyncing)
-                    Button("Remove", role: .destructive) {
-                        deviceToDelete = device
-                    }
-                    .font(.caption)
-                    .buttonStyle(.borderless)
-                    .disabled(manager.isSyncing)
+                Button("Remove", role: .destructive) {
+                    deviceToDelete = device
                 }
+                .font(.caption)
+                .buttonStyle(.borderless)
+                .disabled(manager.isSyncing || downloadsBackup.isRunning)
                 .padding(.top, 2)
             }
         }
@@ -311,9 +337,115 @@ struct DriveBackupScreen: View {
     }
 }
 
+private struct DriveDevicesSheet: View {
+    @Environment(AppModel.self) private var app
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    let manager: DriveBackupManager
+    let refreshOnOpen: Bool
+    @State private var selected: RemoteDriveDevice?
+    @State private var loading = true
+
+    var body: some View {
+        NavigationStack {
+            List {
+                if manager.needsDevice {
+                    SettingsGroup(footer: L10n.driveNewDeviceFooter, topSpacing: 12) {
+                        SettingsRow(symbol: "icloud.and.arrow.up", title: L10n.driveNewDevice,
+                                    subtitle: manager.deviceName,
+                                    enabled: !loading && !manager.isSyncing && manager.deviceListError == nil) {
+                            Task { await manager.chooseNewDevice(stats: app.replayStats) }
+                            dismiss()
+                        }
+                        .listRowBackground(Color.primary.opacity(0.075))
+                    }
+                }
+                SettingsGroup(header: L10n.driveRestoreAsHeader) {
+                    if loading || manager.isSyncing {
+                        HStack(spacing: 12) {
+                            ProgressView()
+                            Text(L10n.driveDevicesChecking).foregroundStyle(.secondary)
+                        }
+                    } else if let error = manager.deviceListError {
+                        SettingsRow(symbol: "arrow.clockwise", title: L10n.retry,
+                                    subtitle: L10n.driveDevicesFailed(error)) {
+                            Task { await manager.refreshDevices(interactive: true) }
+                        }
+                        .listRowBackground(Color.primary.opacity(0.075))
+                    } else {
+                        let others = manager.devices.filter { $0.id != manager.deviceId }
+                        if others.isEmpty {
+                            Text(L10n.driveDevicesNoneOther).foregroundStyle(.secondary)
+                        }
+                        ForEach(others) { device in
+                            Button {
+                                selected = device
+                            } label: {
+                                HStack(spacing: 14) {
+                                    SettingsIcon(symbol: "iphone")
+                                    VStack(alignment: .leading, spacing: 4) {
+                                        Text(device.name).font(.headline).foregroundStyle(.primary)
+                                        Text(device.updatedAt.formatted(date: .abbreviated, time: .shortened))
+                                        Text("\(SettingsBackup.countOfMonths(device.monthCount)) · \(ByteCountFormatter.string(fromByteCount: device.sizeBytes, countStyle: .file))")
+                                    }
+                                    .font(.subheadline)
+                                    .foregroundStyle(.secondary)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    Image(systemName: "icloud.and.arrow.down").accessibilityHidden(true)
+                                }
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .listRowBackground(Color.primary.opacity(0.075))
+                            .accessibilityHint(L10n.driveRestoreAction)
+                        }
+                    }
+                }
+            }
+            .settingsGroupList()
+            .scrollContentBackground(.hidden)
+            .navigationTitle(L10n.driveDevicesTitle)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(L10n.close, systemImage: "xmark") { dismiss() }
+                }
+            }
+        }
+        .presentationDetents([.medium, .large])
+        .presentationDragIndicator(.visible)
+        .presentationCornerRadius(26)
+        .presentationBackground {
+            if colorScheme == .dark {
+                PlayerSheetGlassBackdrop()
+            } else if reduceTransparency || app.settings.reduceDynamicBlur {
+                Color(.systemBackground)
+            } else {
+                Rectangle().fill(.thinMaterial)
+            }
+        }
+        .task {
+            if refreshOnOpen { await manager.refreshDevices() }
+            loading = false
+        }
+        .alert(L10n.driveRestoreConfirmTitle(selected?.name ?? ""), isPresented: Binding(
+            get: { selected != nil },
+            set: { if !$0 { selected = nil } }
+        ), presenting: selected) { device in
+            Button(L10n.cancel, role: .cancel) {}
+            Button(L10n.driveRestoreAction, role: .destructive) {
+                Task { await manager.restore(device: device, stats: app.replayStats) }
+                dismiss()
+            }
+        } message: { device in
+            Text(manager.keepsLocalListening ? L10n.driveRestoreFirst : L10n.driveRestoreConfirmBody(device.name))
+        }
+    }
+}
+
 private struct DriveBackupAlertsModifier: ViewModifier {
     @Environment(AppModel.self) private var app
-    @Binding var deviceToRestore: RemoteDriveDevice?
     @Binding var deviceToDelete: RemoteDriveDevice?
     @Binding var confirmRestoreDownloads: Bool
     @Binding var confirmDeleteDownloads: Bool
@@ -322,21 +454,6 @@ private struct DriveBackupAlertsModifier: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .alert("Restore Device?", isPresented: Binding(
-                get: { deviceToRestore != nil },
-                set: { if !$0 { deviceToRestore = nil } }
-            )) {
-                Button("Cancel", role: .cancel) { deviceToRestore = nil }
-                Button("Restore") {
-                    if let dev = deviceToRestore {
-                        Task { await manager.restore(device: dev, stats: app.replayStats) }
-                    }
-                    deviceToRestore = nil
-                }
-            } message: {
-                let name = deviceToRestore?.name ?? "this device"
-                Text("This replaces local Replay history with \(name)'s backup and adopts its device partition.")
-            }
             .alert("Remove Device Backup?", isPresented: Binding(
                 get: { deviceToDelete != nil },
                 set: { if !$0 { deviceToDelete = nil } }

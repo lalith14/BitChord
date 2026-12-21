@@ -216,6 +216,13 @@ final class ReplayYearClipPlayer {
             return AVURLAsset(url: saved.url)
         }
         let resolved = try await app.streamResolver.resolveForDownload(song.videoId, maxKbps: 128, requireM4a: true)
+        if try AddonProxyStore.network.session(for: nil) != nil {
+            guard let cache = app.audioCache else { throw AddonProxy.Failure.unsupportedStream }
+            let key = AudioCacheKey.youtube(videoId: song.videoId, rendition: "replay-\(resolved.itag)")
+            let stream = ResolvedStream(url: resolved.url, origin: .youtube, mimeType: resolved.mimeType,
+                                        headers: resolved.mediaHeaders, contentLength: resolved.contentLength)
+            return cache.makeAsset(for: key, stream: stream)
+        }
         let options: [String: Any]? = resolved.mediaHeaders.isEmpty
             ? nil
             : ["AVURLAssetHTTPHeaderFieldsKey": resolved.mediaHeaders]

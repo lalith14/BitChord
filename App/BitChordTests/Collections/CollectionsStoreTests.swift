@@ -48,18 +48,18 @@ final class AlbumPlaylistPageTests: XCTestCase {
         XCTAssertEqual(page?.library?.saved, false)
     }
 
-    /// A long playlist carries on behind the reader: continuations are appended, suggestions kept
-    /// apart, and a page that repeats itself ends the walk.
+    /// A duplicate page can still lead to new songs. Keep suggestions separate from the playlist.
     func testALongPlaylistIsFilledInFromItsContinuations() async {
         let (store, service) = makeCollectionsStore()
         service.songPages["VLPLlong"] = .init(songs: [CollectionsFixtures.song("a", "A")], continuation: "t1")
         service.continuations["t1"] = .init(songs: [CollectionsFixtures.song("b", "B")], continuation: "t2",
                                             suggested: [CollectionsFixtures.song("s", "Suggested")])
         service.continuations["t2"] = .init(songs: [CollectionsFixtures.song("b", "B")], continuation: "t3")
+        service.continuations["t3"] = .init(songs: [CollectionsFixtures.song("c", "C")], continuation: nil)
         await store.openPage("VLPLlong", seed: nil, type: .playlist)
-        XCTAssertEqual(store.page("VLPLlong")?.songs.value?.map(\.videoId), ["a", "b"])
+        XCTAssertEqual(store.page("VLPLlong")?.songs.value?.map(\.videoId), ["a", "b", "c"])
         XCTAssertEqual(store.page("VLPLlong")?.suggestedSongs.map(\.videoId), ["s"])
-        XCTAssertFalse(service.calls.contains("more:t3"))
+        XCTAssertTrue(service.calls.contains("more:t3"))
     }
 
     /// Saving to the library is optimistic and rolled back when YouTube refuses.

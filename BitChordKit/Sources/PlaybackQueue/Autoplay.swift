@@ -19,9 +19,24 @@ public protocol AutoplayRadioSource: Sendable {
     /// The related tracks YouTube Music's radio for `seedVideoId` lists, in order. Throws on a
     /// network or parse failure, which AutoPlay distinguishes from an empty station.
     func radio(seedVideoId: String) async throws -> [Song]
+
+    /// The related tracks for `seedSong`, whose YouTube id is `seedVideoId`: a source can ask with
+    /// what the song was played from (its playlist), as YouTube Music's own app does. Defaults to
+    /// ``radio(seedVideoId:)``.
+    func radio(seedVideoId: String, for seedSong: Song) async throws -> [Song]
+
+    /// Pure YouTube: the station's own order and artists stand, with only songs already queued
+    /// left out (no cap on one artist). Defaults to false.
+    var keepsYouTubeOrder: Bool { get }
 }
 
 extension AutoplayRadioSource {
+    public func radio(seedVideoId: String, for seedSong: Song) async throws -> [Song] {
+        try await radio(seedVideoId: seedVideoId)
+    }
+
+    public var keepsYouTubeOrder: Bool { false }
+
     /// Android passes a device file's `content://` id to YouTube's radio as it is, and the request
     /// fails every time the queue reaches one; there is no station to find for a local URI.
     public func youtubeSeed(for song: Song) async -> String? { song.isDeviceFile ? nil : song.videoId }
@@ -50,8 +65,13 @@ public struct AutoplayLoader: Sendable {
     /// request throws.
     public func loadTracks(existing: [Song], seedSong: Song, limit: Int = maxQueuedAutoplay) async throws -> [Song] {
         guard let seed = await source.youtubeSeed(for: seedSong) else { return [] }
-        let related = try await source.radio(seedVideoId: seed)
-        return QueueBuilder.extend(existing: existing, candidates: related, limit: limit).map { song in
+        let related = try await source.radio(seedVideoId: seed, for: seedSong)
+        let pure = source.keepsYouTubeOrder
+        let picked = QueueBuilder.extend(existing: existing, candidates: related, limit: limit, capArtists: !pure)
+        TrackLog.i("Recommendations", "AutoPlay after '\(seedSong.title)': YouTube sent \(related.count), queued "
+            + "\(picked.count)\(pure ? " in YouTube's order (Pure YouTube)" : " (BitChord's artist limit on)"): "
+            + picked.prefix(10).map { "'\($0.title)'" }.joined(separator: ", "), about: seedSong.videoId)
+        return picked.map { song in
             var tagged = song
             tagged.radioName = seedSong.radioName
             tagged.playbackSource = seedSong.playbackSource

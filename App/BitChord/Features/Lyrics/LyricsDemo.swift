@@ -171,7 +171,7 @@ private struct LyricsDebugHost: View {
                 .environment(session)
                 .presentationDetents([.medium, .large])
         case "offset":
-            LyricsOffsetSheet().presentationDetents([.medium])
+            LyricsOffsetSheet()
         case "sources":
             LyricsSourcesSheet()
         default:

@@ -74,6 +74,7 @@ public enum SourceHealth: Hashable, Sendable {
     case ok(detail: String? = nil)
     case unreachable(String)
     case rejected(String)
+    case addressBlocked(AddonAddress.Failure)
 
     public var isOk: Bool {
         if case .ok = self { return true }
@@ -85,6 +86,7 @@ public enum SourceHealth: Hashable, Sendable {
         switch self {
         case .ok(let detail): return detail
         case .unreachable(let reason), .rejected(let reason): return reason
+        case .addressBlocked(let failure): return failure.localizedDescription
         }
     }
 }
@@ -133,6 +135,13 @@ public protocol MusicSource: AnyObject, Sendable {
 
     /// Makes the next completed track lookups real requests again, for an explicit "Upgrade quality".
     func clearCompletedTrackCalls() async
+
+    /// When this source last could not answer at all (refused, a server error, unreachable), as
+    /// opposed to answering that it doesn't have something. Nil when it hasn't, or doesn't track it.
+    var lastFailure: Date? { get }
+
+    /// Until when this source asked to be left alone (a rate limit), or nil.
+    var restingUntil: Date? { get }
 }
 
 extension MusicSource {
@@ -140,6 +149,8 @@ extension MusicSource {
     public var allowsDownloads: Bool { true }
     public func release() {}
     public func clearCompletedTrackCalls() async {}
+    public var lastFailure: Date? { nil }
+    public var restingUntil: Date? { nil }
 
     public func search(
         _ query: String,

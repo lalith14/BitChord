@@ -27,9 +27,7 @@ import PackageDescription
 
 let core: Target.Dependency = "BitChordCore"
 
-// ONNX Runtime runs Automix's two models (Beat This! beats, open-unmix vocals).
-// A static xcframework with iOS, iOS Simulator and macOS slices, so the package
-// tests still run on the Mac host.
+// The local stub keeps the Automix model resources available without linking Microsoft's runtime.
 let onnxRuntime: Target.Dependency = .product(name: "onnxruntime", package: "onnxruntime-stub")
 
 let modules: [(name: String, dependencies: [Target.Dependency])] = [
@@ -81,7 +79,7 @@ let package = Package(
         .library(name: "BitChordKit", targets: modules.map(\.name)),
     ],
     // NetworkLibrary streams SMB shares through AMSMB2 (LGPL-2.1, wraps libsmb2);
-    // every other module stays dependency-free.
+    // Automix uses the local stub declared above.
     dependencies: [
         .package(url: "https://github.com/amosavian/AMSMB2.git", from: "4.0.0"),
         .package(path: "../onnxruntime-stub"),

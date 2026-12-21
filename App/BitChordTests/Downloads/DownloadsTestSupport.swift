@@ -15,6 +15,7 @@ import XCTest
 final class FakeDownloadsService: DownloadsService {
     let library: DownloadLibrary
     let session = DownloadSession()
+    var importFolders: [String: String] = [:]
     var remote: [NetworkLibraryKind: LoadState<[Song]>] = [:]
     var webDAVConfigured = true
     var conflictOnUpload = false
@@ -28,6 +29,10 @@ final class FakeDownloadsService: DownloadsService {
     init(library: DownloadLibrary) {
         self.library = library
     }
+
+    /// No linked import folders: the live service's list of them, which the protocol gained
+    /// after this stand-in was written (the Tests build stopped on it).
+    var importFolders: [String: String] { [:] }
 
     var libraryVersion: Int {
         var hasher = Hasher()

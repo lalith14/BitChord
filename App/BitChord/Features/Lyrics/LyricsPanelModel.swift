@@ -66,17 +66,24 @@ final class LyricsPanelModel {
     func offset(of index: Int) -> Int { scrollLine < 0 ? 0 : index - scrollLine }
 }
 
-/// How a row looks for where it sits relative to the singing (Android's LINE_FALLOFF_*, the
-/// browsing flatten, INACTIVE_SCALE / PRESSED_SCALE). Pure, so the hierarchy is testable.
+/// How a row looks for where it sits relative to the singing (the browsing flatten, PRESSED_SCALE,
+/// and the Android app's LINE_FALLOFF_* / INACTIVE_SCALE, which iOS tunes toward Apple Music: the
+/// lines around the sung one are much dimmer, blur further out, and sit a little smaller). The
+/// numbers are read off a screen recording of Apple Music playing the same song (ink density of
+/// the glyphs against the lit line's, and a blur fit against the sharp one), not guessed.
+/// Pure, so the hierarchy is testable.
 enum LyricRowStyle {
     /// Indexed by distance from the playing line; the last entry stands for everything further.
-    static let falloffAlpha: [Double] = [1, 0.8, 0.7, 0.58, 0.46]
-    static let falloffBlur: [CGFloat] = [0, 1, 1, 1.7, 2.4]
+    /// The lines still to come, which are the ones being read ahead: dim, but there.
+    static let falloffAlpha: [Double] = [1, 0.36, 0.27, 0.22, 0.18]
+    /// The lines already sung sit about half as bright again: they are done with.
+    static let falloffAlphaAbove: [Double] = [1, 0.19, 0.145, 0.115, 0.095]
+    static let falloffBlur: [CGFloat] = [0, 1.7, 2.4, 3.2, 3.4]
     static let browsingAlpha = 0.8
     static let inactiveScale: CGFloat = 0.98
     static let pressedScale: CGFloat = 0.96
     /// The unsung tail of a word-synced line, and a not-yet-sung line on a line-synced source.
-    static let unsungAlpha = 0.45
+    static let unsungAlpha = 0.53
     static let plainAlpha = 0.95
     static let backingAlpha = 0.72
     static let subAlpha = 0.85
@@ -89,7 +96,7 @@ enum LyricRowStyle {
         if !synced { return plainAlpha }
         if active { return 1 }
         if browsing { return browsingAlpha }
-        return falloffAlpha[step(forDistance: distance)]
+        return (distance < 0 ? falloffAlphaAbove : falloffAlpha)[step(forDistance: distance)]
     }
 
     /// Blur only where the listener wants it and the page is following along; never on the
@@ -97,6 +104,12 @@ enum LyricRowStyle {
     static func blur(synced: Bool, active: Bool, browsing: Bool, distance: Int, blurEnabled: Bool) -> CGFloat {
         if !synced || !blurEnabled || browsing || active { return 0 }
         return falloffBlur[step(forDistance: distance)]
+    }
+
+    /// Whether a line's background vocal is drawn: while it is sung, and whenever the page is not
+    /// following the singing.
+    static func backingShown(synced: Bool, active: Bool, browsing: Bool) -> Bool {
+        !synced || active || browsing
     }
 
     static func scale(pressed: Bool, active: Bool) -> CGFloat {
@@ -114,7 +127,8 @@ enum LyricRowStyle {
     static func tailAlpha(sung: Bool) -> Double { sung ? 1 : unsungAlpha }
 }
 
-/// The curve and timings every handover runs on (Android's LYRIC_EASING, LYRIC_SETTLE_MS).
+/// The curve and timings every handover runs on (Android's LYRIC_EASING, LYRIC_SETTLE_MS; the
+/// page's own move and the row scale are Apple Music's spring, see ``LyricHandover``).
 enum LyricMotion {
     /// Ease out the previous line and respond to presses.
     static func easing(milliseconds: Int) -> Animation {
@@ -122,6 +136,23 @@ enum LyricMotion {
     }
 
     static let settle = easing(milliseconds: 400)
+
+    /// The page's own move to the sung line: a spring, as Apple Music's is (fitted to its scroll
+    /// frame by frame: 8.5 rad/s at 0.78 damping, settled in about 0.75 s). The rows' fan-out
+    /// reads the same spring (``LyricHandover``), so the page and the rows trailing it stay on one
+    /// clock. A move given less time than the full settle is the same spring played faster.
+    static func glide(milliseconds: Int) -> Animation {
+        .spring(response: LyricHandover.response(durationMs: milliseconds), dampingFraction: LyricHandover.dampingRatio)
+    }
+
+    /// A row growing to the line being sung, or shrinking from it: the page's own spring, so a
+    /// row scales as it travels rather than on a clock of its own.
+    static let scale = glide(milliseconds: LyricHandover.settleMs)
+
+    /// The background vocal fading in as its line is sung and out as the page leaves (0.3 s).
+    static func backingReveal(reduceMotion: Bool) -> Animation {
+        reduceMotion ? reduced : .easeInOut(duration: 0.3)
+    }
 
     /// What iOS's Reduce Motion puts in place of the travel: a short, gentle ease, never a snap.
     static let reduced = Animation.easeInOut(duration: Double(LyricFollow.shortEase.durationMs) / 1_000)
@@ -149,11 +180,12 @@ enum LyricMotion {
         return min(max(remaining, LyricFollow.shortEase.durationMs), runUpMs)
     }
 
-    /// How the page gets to the playing line.
+    /// How the page gets to the playing line. `leadMs` is the time the move may take; the spring
+    /// never takes longer than its own settle, however long the silence before the line is.
     static func follow(placed: Bool, systemReduceMotion: Bool, rowOnScreen: Bool, leadMs: Int) -> LyricFollow {
         if !placed { return .jump }
         if systemReduceMotion { return .shortEase }
-        return rowOnScreen ? .glide(milliseconds: leadMs) : .staged
+        return rowOnScreen ? .glide(milliseconds: min(leadMs, LyricHandover.settleMs)) : .staged
     }
 }
 
@@ -189,23 +221,66 @@ enum LyricFollow: Equatable {
 }
 
 /// How the rows fan out as the page moves between lines (Android: STAGGER_STEPS, STAGGER_FRACTION,
-/// ScrollRun, and the row's `translationY`, PlayerLyrics.kt:359-366, 1804-1868).
+/// ScrollRun, and the row's `translationY`, PlayerLyrics.kt:359-366, 1804-1868; on iOS seven rows
+/// 50 ms apart, each step 5 % shorter than the one before, on a spring: that is how Apple Music's
+/// page runs, measured off a recording of it, and how the open-source clone AMLL does it, the wave
+/// that runs down the whole page rather than the top of it).
 ///
 /// The rows do not travel as a block. Each row after the one being scrolled to sets off a little
-/// later than the row before it, up to three rows back, on the same curve as the scroll, so the
+/// later than the row before it, up to seven rows back, on the same spring as the scroll, so the
 /// spacing opens as the page leaves and closes as it arrives. Rows at or above the new line move
 /// with the list and carry no offset at all.
 enum LyricHandover {
-    static let steps = 3
-    static let fraction = 0.06
-    private static let curve = UnitCurve.bezier(startControlPoint: UnitPoint(x: 0.41, y: 0), endControlPoint: UnitPoint(x: 0.12, y: 0.99))
+    static let steps = 7
+    /// One step of the stagger as a share of the move: 50 ms of the 750 ms the page takes to settle.
+    static let fraction = 50.0 / 750.0
+    /// Each step after the first is this much of the one before it.
+    static let decay = 0.95
+    /// How long the page takes to settle onto a line, which is the time the move is given in full.
+    static let settleMs = 750
+    /// The page's spring, fitted to Apple Music's scroll (natural frequency in rad/s, damping ratio).
+    /// It overshoots by about two percent and comes back, which is the page *arriving* rather than
+    /// stopping; the rows read the same spring.
+    static let angularFrequency = 8.5
+    static let dampingRatio = 0.78
 
-    /// The last row to arrive does so this long after the page sets off.
-    static func spanMs(durationMs: Int) -> Double { Double(durationMs) * (1 + fraction * Double(steps)) }
+    /// SwiftUI's `response` for a move of `durationMs`: the settle time scaled, so a move given less
+    /// than the full settle is the same spring played faster.
+    static func response(durationMs: Int) -> Double {
+        2 * .pi / angularFrequency * Double(max(durationMs, 1)) / Double(settleMs)
+    }
 
-    /// How long a row `behind` rows after the new line waits before it follows.
+    /// How far along its move the page is, `ms` after it set off: 0 at the start and, give or take
+    /// the two percent it overshoots, 1 from `durationMs` on. The closed form of the spring, so the
+    /// rows' offsets can read it at any instant without simulating.
+    static func progress(atMs ms: Double, durationMs: Int) -> Double {
+        guard ms > 0, durationMs > 0 else { return 0 }
+        let seconds = ms / 1_000 * Double(settleMs) / Double(durationMs)
+        let damped = angularFrequency * (1 - dampingRatio * dampingRatio).squareRoot()
+        let envelope = exp(-dampingRatio * angularFrequency * seconds)
+        return 1 - envelope * (cos(damped * seconds) + dampingRatio * angularFrequency / damped * sin(damped * seconds))
+    }
+
+    /// The spring's last ripples, as a share of the move: it is within a percent of home at the
+    /// move's own end and within a tenth of one after this much more, so the offsets are dropped
+    /// when nothing is left to jump.
+    static let tailFraction = 1.0 / 3
+
+    /// The last row to arrive does so this long after the page sets off, and the fan is over then.
+    static func spanMs(durationMs: Int) -> Double {
+        Double(durationMs) * (1 + tailFraction) + delayMs(behind: steps, durationMs: durationMs)
+    }
+
+    /// How long a row `behind` rows after the new line waits before it follows: the sum of the
+    /// steps up to it, each a `fraction` of the move and `decay` of the one before.
     static func delayMs(behind: Int, durationMs: Int) -> Double {
-        Double(min(max(behind, 0), steps)) * fraction * Double(durationMs)
+        var delay = 0.0
+        var step = fraction * Double(durationMs)
+        for _ in 0..<min(max(behind, 0), steps) {
+            delay += step
+            step *= decay
+        }
+        return delay
     }
 
     /// Rows behind the one being scrolled to are the ones that fan out: those after it on a move
@@ -218,8 +293,7 @@ enum LyricHandover {
     /// is held back, `elapsedMs` into a move of `delta` points over `durationMs`.
     static func shift(delta: CGFloat, elapsedMs: Double, durationMs: Int, delayMs: Double) -> CGFloat {
         guard delayMs > 0, durationMs > 0 else { return 0 }
-        func eased(_ ms: Double) -> Double { curve.value(at: min(max(ms / Double(durationMs), 0), 1)) }
-        return delta * CGFloat(eased(elapsedMs) - eased(elapsedMs - delayMs))
+        return delta * CGFloat(progress(atMs: elapsedMs, durationMs: durationMs) - progress(atMs: elapsedMs - delayMs, durationMs: durationMs))
     }
 }
 

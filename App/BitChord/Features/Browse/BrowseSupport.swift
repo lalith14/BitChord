@@ -23,10 +23,21 @@ protocol BrowseCatalog: Sendable {
     func searchPage(query: String, filter: SearchFilter) async throws -> InnerTubeParser.SearchPage
     func searchContinuation(token: String, filter: SearchFilter) async throws -> InnerTubeParser.SearchPage
     func searchSuggestions(input: String) async throws -> [String]
+    func searchCompletions(input: String) async throws -> (queries: [String], rows: [SearchResult])
     func searchTypeahead(input: String) async throws -> InnerTubeParser.SearchPage
 }
 
 extension BrowseCatalog {
+    /// Catalogues with only text completions still use the separate media lookup.
+    func searchCompletions(input: String) async throws -> (queries: [String], rows: [SearchResult]) {
+        do {
+            return (try await searchSuggestions(input: input), [])
+        } catch {
+            if !(error is CancellationError) { DebugLog.w("Search", "Could not load text suggestions", error: error) }
+            throw error
+        }
+    }
+
     func recentHistory() async -> [Song] {
         guard let repo = self as? YTMusicRepository else { return [] }
         return await repo.recentHistory()

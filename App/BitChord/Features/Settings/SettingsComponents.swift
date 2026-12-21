@@ -14,6 +14,7 @@ extension PlayerTheme {
         case .default: L10n.playerThemeDefault
         case .legacy: L10n.playerThemeLegacy
         case .simple: L10n.playerThemeSimple
+        case .coverColor: L10n.playerThemeCoverColor
         }
     }
 
@@ -22,6 +23,7 @@ extension PlayerTheme {
         case .default: L10n.playerThemeDefaultSubtitle
         case .legacy: L10n.playerThemeLegacySubtitle
         case .simple: L10n.playerThemeSimpleSubtitle
+        case .coverColor: L10n.playerThemeCoverColorSubtitle
         }
     }
 }
@@ -43,8 +45,9 @@ enum SettingsMetrics {
     static let textInset: CGFloat = iconSize + iconGap
 }
 
-/// The row glyph: an SF Symbol in the label colour, the Material rounded icon's stand-in.
+/// A settings row glyph in the label colour.
 struct SettingsIcon: View {
+    static let bluetoothBroadcast = "bc_bluetooth_broadcast"
     let symbol: String
     // Scaled with the text beside it, so a glyph doesn't shrink to a speck next to an
     // accessibility-size title.
@@ -52,11 +55,32 @@ struct SettingsIcon: View {
     @ScaledMetric(relativeTo: .body) private var box: CGFloat = SettingsMetrics.iconSize
 
     var body: some View {
-        Image(systemName: symbol)
-            .font(.system(size: glyph, weight: .regular))
-            .foregroundStyle(.primary)
-            .frame(width: box, height: box)
-            .accessibilityHidden(true)
+        Group {
+            if symbol == Self.bluetoothBroadcast {
+                // Match Android's BluetoothBroadcast glyph on its 24-point grid.
+                Path { path in
+                    path.move(to: CGPoint(x: 7, y: 8))
+                    path.addLine(to: CGPoint(x: 17, y: 16))
+                    path.addLine(to: CGPoint(x: 12, y: 21))
+                    path.addLine(to: CGPoint(x: 12, y: 3))
+                    path.addLine(to: CGPoint(x: 17, y: 8))
+                    path.addLine(to: CGPoint(x: 7, y: 16))
+                    path.move(to: CGPoint(x: 4, y: 8))
+                    path.addCurve(to: CGPoint(x: 4, y: 16), control1: CGPoint(x: 1.2, y: 10), control2: CGPoint(x: 1.2, y: 14))
+                    path.move(to: CGPoint(x: 20, y: 8))
+                    path.addCurve(to: CGPoint(x: 20, y: 16), control1: CGPoint(x: 22.8, y: 10), control2: CGPoint(x: 22.8, y: 14))
+                }
+                .stroke(style: StrokeStyle(lineWidth: 2.2, lineCap: .round, lineJoin: .round))
+                .frame(width: 24, height: 24)
+                .scaleEffect(box / 24)
+            } else {
+                Image(systemName: symbol)
+                    .font(.system(size: glyph, weight: .regular))
+            }
+        }
+        .foregroundStyle(.primary)
+        .frame(width: box, height: box)
+        .accessibilityHidden(true)
     }
 }
 
@@ -234,7 +258,7 @@ struct SettingsToggleRow: View {
         .disabled(!enabled)
         .opacity(enabled ? 1 : 0.45)
         .frame(minHeight: 28)
-        .sensoryFeedback(.selection, trigger: isOn)
+        .selectionHaptic(trigger: isOn)
     }
 }
 
@@ -252,7 +276,7 @@ struct SettingsSubToggleRow: View {
         }
         .tint(AppTheme.switchTint)
         .padding(.leading, SettingsMetrics.textInset)
-        .sensoryFeedback(.selection, trigger: isOn)
+        .selectionHaptic(trigger: isOn)
         // Pulled up against its parent: no top padding, 10 below (Android SettingsSubRow).
         .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 10, trailing: 16))
     }
@@ -288,7 +312,7 @@ struct SettingsSliderRow: View {
             }
             .padding(.leading, SettingsMetrics.textInset)
             .accessibilityValue(value)
-            .sensoryFeedback(.selection, trigger: sliderValue)
+            .selectionHaptic(trigger: sliderValue)
         }
         .padding(.vertical, 4)
     }
@@ -449,6 +473,7 @@ struct SettingsGroup<Content: View>: View {
             // Android's row padding: 16 either side, 12 above and below a 28 pt line (52 pt rows).
             content()
                 .listRowInsets(EdgeInsets(top: 12, leading: 16, bottom: 12, trailing: 16))
+                .oledRowBackground()
         } header: {
             Group {
                 if let header {
@@ -482,6 +507,7 @@ extension View {
         listStyle(.insetGrouped)
             .listSectionSpacing(0)
             .environment(\.defaultMinListRowHeight, 0)
+            .oledPageBackground()
     }
 }
 
@@ -624,5 +650,95 @@ struct SignatureAPIEditor: View {
 
     private var canSubmit: Bool {
         request == nil && !address.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+}
+
+/// A live editor for the main Home feed. Changes are saved as each switch or drag completes.
+struct HomeLayoutSheet: View {
+    @Environment(AppModel.self) private var app
+    @Environment(AppSettings.self) private var settings
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+
+    var body: some View {
+        let sections = HomeFeedSections(feed: app.homeFeed, settings: settings, editing: true)
+        let rows = sections.rows
+        NavigationStack {
+            List {
+                Section {
+                    ForEach(rows) { row in
+                        Toggle(isOn: Binding(
+                            get: { row.visible && !settings.homeSectionHiddenBySwitch(row.key) },
+                            set: { visible in
+                                var updated = rows
+                                guard let index = updated.firstIndex(where: { $0.key == row.key }) else { return }
+                                updated[index].visible = visible
+                                settings.homeLayout = HomeLayout(sections: updated)
+                                if visible { settings.showHomeSection(row.key) }
+                            }
+                        )) {
+                            Label(row.title, systemImage: symbol(for: row.key, dial: sections.speedDialKey))
+                                .lineLimit(2)
+                        }
+                        .toggleStyle(.switch)
+                        .frame(minHeight: 44)
+                        .listRowInsets(EdgeInsets(top: 5, leading: 16, bottom: 5, trailing: 12))
+                        .listRowBackground(Color.primary.opacity(0.06))
+                    }
+                    .onMove { offsets, destination in
+                        var updated = rows
+                        updated.move(fromOffsets: offsets, toOffset: destination)
+                        settings.homeLayout = HomeLayout(sections: updated)
+                    }
+                } header: {
+                    Text(L10n.customizeHomeSubtitle)
+                        .font(.subheadline)
+                        .textCase(nil)
+                        .padding(.bottom, 6)
+                }
+                Section {
+                    Button {
+                        settings.homeLayout = HomeLayout()
+                    } label: {
+                        Label(L10n.resetToDefault, systemImage: "arrow.counterclockwise")
+                            .frame(maxWidth: .infinity)
+                    }
+                    .disabled(settings.homeLayout.sections.isEmpty)
+                    .foregroundStyle(settings.homeLayout.sections.isEmpty ? Color.secondary : Color.primary)
+                    .listRowBackground(Color.primary.opacity(0.06))
+                }
+            }
+            .environment(\.editMode, .constant(.active))
+            .scrollContentBackground(.hidden)
+            .navigationTitle(L10n.customizeHome)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(L10n.done) { dismiss() }
+                }
+            }
+        }
+        .presentationDragIndicator(.visible)
+        .presentationCornerRadius(26)
+        .presentationBackground {
+            if colorScheme == .dark {
+                PlayerSheetGlassBackdrop()
+            } else if reduceTransparency || settings.reduceDynamicBlur {
+                Color(.systemBackground)
+            } else {
+                Rectangle().fill(.thinMaterial)
+            }
+        }
+    }
+
+    private func symbol(for key: String, dial: String?) -> String {
+        if key == dial { return "square.grid.3x3.fill" }
+        switch key {
+        case HomeLayout.topPicks: return "sparkles.rectangle.stack"
+        case HomeLayout.recents: return "clock.arrow.circlepath"
+        case HomeLayout.moods: return "face.smiling"
+        default: return "music.note.list"
+        }
     }
 }

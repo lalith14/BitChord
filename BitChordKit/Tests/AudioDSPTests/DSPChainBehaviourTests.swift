@@ -253,10 +253,17 @@ final class DSPChainBehaviourTests: XCTestCase {
         let block = AudioBlock(channelCount: 2, capacityFrames: 64)
         // 0.9 lifted by 3 dB is about 1.27, past nominal full scale.
         DSPTestSignals.fillBlock(block, with: [Float](repeating: 0.9, count: 128))
-        chain.process(block)
-
+        // The stages themselves keep the headroom; only the limiter at the end of the chain turns
+        // the over down, and down rather than squared off.
+        chain.equalizer.process(block)
         let sample = block.samples[64 * 2 - 2]
-        XCTAssertGreaterThan(sample, 1.1, "Headroom must be preserved above 1.0 (got \(sample))")
+        XCTAssertGreaterThan(sample, 1.1, "Headroom must be preserved above 1.0 between stages (got \(sample))")
+
+        DSPTestSignals.fillBlock(block, with: [Float](repeating: 0.9, count: 128))
+        chain.process(block)
+        let limited = (0..<128).map { abs(block.samples[$0]) }.max()!
+        XCTAssertLessThanOrEqual(limited, PeakLimiter.ceiling + 1e-5)
+        XCTAssertGreaterThan(limited, 0.9, "The limiter turns the over down, not mutes it (got \(limited))")
     }
 
     func testZeroLengthInputIsHandledSafelyAcrossTheChain() {

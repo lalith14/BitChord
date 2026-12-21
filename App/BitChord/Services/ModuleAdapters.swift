@@ -38,7 +38,7 @@ struct YouTubeStreamResolving: StreamResolving {
     let resolver: StreamResolver
 
     /// Only a confirmed restriction should stop the engine's automatic retry loop.
-    private struct RestrictedPlayback: PermanentPlaybackError, LocalizedError {
+    private struct RestrictedAudio: PermanentPlaybackError, AudioSourceUnavailable {
         let verdict: String
         var errorDescription: String? { verdict }
     }
@@ -46,17 +46,28 @@ struct YouTubeStreamResolving: StreamResolving {
     func resolveStream(for song: Song, request: StreamRequest) async throws -> ResolvedStream {
         switch request.purpose {
         case .download:
-            // AVPlayer can't play WebM, so a download is always AAC in MP4 (StreamResolution
-            // report); the ceiling is the download quality's.
-            let stream = try await resolver.resolveForDownload(song.videoId, maxKbps: request.maxKbps ?? Int.max, requireM4a: true)
-            return Self.resolved(stream)
+            do {
+                let stream = try await resolver.resolveForDownload(
+                    song.videoId, maxKbps: request.maxKbps ?? Int.max, codec: request.youtubeDownloadCodec ?? .aac
+                )
+                return Self.resolved(stream)
+            } catch StreamResolutionError.permanentlyUnplayable(let reason) {
+                TrackLog.w("Downloads", reason, about: song.videoId)
+                throw RestrictedAudio(verdict: reason)
+            } catch StreamResolutionError.downloadUnavailable(let message) {
+                TrackLog.w("Downloads", message, about: song.videoId)
+                throw AudioSourcesExhausted(L10n.tr("track_audio_unavailable"))
+            }
         case .playback:
             // The playback ceiling is read by the resolver itself through its configuration
             // (`playbackCeilingKbps`), which follows the same per-network setting.
             do {
                 return Self.resolved(try await resolver.resolve(song.videoId))
             } catch StreamResolutionError.permanentlyUnplayable(let reason) {
-                throw RestrictedPlayback(verdict: reason)
+                throw RestrictedAudio(verdict: reason)
+            } catch StreamResolutionError.noPlayableStream(let detail) {
+                TrackLog.w("Player", detail, about: song.videoId)
+                throw AudioSourcesExhausted(L10n.tr("track_audio_unavailable"))
             }
         }
     }
@@ -98,6 +109,10 @@ struct InnerTubeSongSearch: YouTubeSongSearching {
 /// AutoPlay and "Start radio" from YouTube Music's `RDAMVM` watch queue.
 struct InnerTubeRadioSource: AutoplayRadioSource {
     let repository: YTMusicRepository
+    /// Pure YouTube (Settings), readable off the main thread.
+    var pure: @Sendable () -> Bool = { false }
+
+    var keepsYouTubeOrder: Bool { pure() }
 
     /// A source-backed row (`src:<config>::<track>`) has no YouTube id, so it is matched on YouTube
     /// first, as Android's `youtubeSeedFor` did; a file on this device has no station at all.
@@ -107,14 +122,56 @@ struct InnerTubeRadioSource: AutoplayRadioSource {
             return nil
         }
         guard SourceRegistry.parseTrackKey(song.videoId) != nil else { return song.videoId }
+        // The station is YouTube's radio for this match, so a wrong match is a wrong station.
+        return await Self.youtubeMatch(for: song, repository: repository, purpose: "AutoPlay seed")
+    }
+
+    /// The YouTube song an add-on song (`src:<config>::<track>`) stands for, found by searching
+    /// YouTube Music for its title and artist; nil for anything else or when nothing turns up.
+    /// Logs the match, so a wrong one can be seen.
+    static func youtubeMatch(for song: Song, repository: YTMusicRepository, purpose: String) async -> String? {
+        guard SourceRegistry.parseTrackKey(song.videoId) != nil else { return nil }
         let query = "\(song.title) \(song.primaryArtist)"
         let candidates = (try? await repository.search(query: query, filter: .songs).compactMap(\.song)) ?? []
         let target = TrackMatcher.targetOf(song)
-        return (TrackMatcher.best(candidates, target) ?? candidates.first)?.videoId
+        let best = TrackMatcher.best(candidates, target)
+        let picked = best ?? candidates.first
+        if let picked {
+            TrackLog.i("Recommendations", "\(purpose): add-on song '\(song.title)' by \(song.primaryArtist) "
+                + "matched to YouTube's '\(picked.title)' by \(picked.primaryArtist) (\(picked.videoId))"
+                + (best == nil ? ": no close match, YouTube's top search result used" : ""), about: song.videoId)
+        } else {
+            TrackLog.w("Recommendations", "\(purpose): no YouTube match for add-on song '\(song.title)' by "
+                + "\(song.primaryArtist)", about: song.videoId)
+        }
+        return picked?.videoId
     }
 
     func radio(seedVideoId: String) async throws -> [Song] {
         try await repository.radio(videoId: seedVideoId)
+    }
+
+    /// Played from a YouTube playlist, the station follows the playlist (its automix, as YouTube
+    /// Music's app continues one); otherwise, or if that comes back empty, the song's own radio.
+    func radio(seedVideoId: String, for seedSong: Song) async throws -> [Song] {
+        if let browseId = seedSong.playbackSourceId, browseId.hasPrefix("VL"), browseId.count > 4 {
+            let playlistId = String(browseId.dropFirst(2))
+            do {
+                let mix = try await repository.automix(playlistId: playlistId, videoId: seedVideoId)
+                if !mix.isEmpty {
+                    TrackLog.i("Recommendations", "AutoPlay asked YouTube for the automix of playlist \(playlistId) "
+                        + "after \(seedVideoId)", about: seedSong.videoId)
+                    return mix
+                }
+                TrackLog.i("Recommendations", "playlist \(playlistId)'s automix came back empty; using the song's radio",
+                           about: seedSong.videoId)
+            } catch {
+                TrackLog.w("Recommendations", "playlist \(playlistId)'s automix failed (\(error.localizedDescription)); "
+                    + "using the song's radio", about: seedSong.videoId)
+            }
+        }
+        TrackLog.i("Recommendations", "AutoPlay asked YouTube for the song radio of \(seedVideoId)", about: seedSong.videoId)
+        return try await repository.radio(videoId: seedVideoId)
     }
 }
 

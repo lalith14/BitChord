@@ -31,6 +31,7 @@ enum MiniPlayerSwipe: Hashable {
 /// The mini player. Hosted natively inside iOS 26's `.tabViewBottomAccessory` (adapting between
 /// `.expanded` and scroll-collapsed `.inline` densities) or as a standalone Liquid Glass capsule.
 struct MiniPlayer: View {
+    var glass = GlassAppearance()
     let tab: AppTab
     var inSystemAccessory: Bool = false
     var isInline: Bool = false
@@ -39,6 +40,7 @@ struct MiniPlayer: View {
     @Environment(AppRouter.self) private var router
     @Environment(AppSettings.self) private var settings
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorScheme) private var colorScheme
 
     private var reducedMotion: Bool { reduceMotion || settings.reduceAnimation }
 
@@ -137,16 +139,16 @@ struct MiniPlayer: View {
             if inSystemAccessory {
                 row
                     .background {
-                        if settings.reduceDynamicBlur {
-                            shape.fill(Color(.secondarySystemBackground))
+                        if glass.solid {
+                            shape.fill(settings.oledBlack(in: colorScheme) ? Color.black : Color(.secondarySystemBackground))
                         }
                     }
             } else {
                 row
                     .background {
-                        if settings.reduceDynamicBlur {
-                            shape.fill(Color(.secondarySystemBackground))
-                        } else if #available(iOS 26.0, *) {
+                        if glass.solid {
+                            shape.fill(settings.oledBlack(in: colorScheme) ? Color.black : Color(.secondarySystemBackground))
+                        } else if #available(iOS 26.0, *), glass.refracting {
                             shape.fill(Color.clear)
                                 .glassEffect(.regular.interactive(), in: shape)
                         } else {
@@ -154,9 +156,7 @@ struct MiniPlayer: View {
                         }
                     }
                     .overlay {
-                        if settings.reduceDynamicBlur {
-                            shape.strokeBorder(AppTheme.glassEdgeColor, lineWidth: 0.5)
-                        } else if #unavailable(iOS 26.0) {
+                        if !glass.refracting {
                             shape.strokeBorder(AppTheme.glassEdgeColor, lineWidth: 0.5)
                         }
                     }

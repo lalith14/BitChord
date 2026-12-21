@@ -330,7 +330,8 @@ public final class HTTPAudioSource: AudioRangeDataSource, @unchecked Sendable {
             request.setValue(openEnded ? "bytes=\(position)-" : "bytes=\(position)-\(chunkEnd - 1)", forHTTPHeaderField: "Range")
             source.logRequest(position..<chunkEnd)
             chunk = Chunk(url: stream.url, start: position, end: chunkEnd)
-            events = HTTPAudioSource.events(for: request, session: source.session).makeAsyncIterator()
+            let session = try stream.routedProxySession() ?? source.session
+            events = HTTPAudioSource.events(for: request, session: session).makeAsyncIterator()
         }
 
         /// Dropping the iterator is what cancels an unfinished request.
@@ -561,6 +562,11 @@ public final class HTTPAudioSource: AudioRangeDataSource, @unchecked Sendable {
 
         func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
             continuation.yield(.data(data))
+        }
+
+        /// How fast the response arrived, for the adaptive quality ceiling.
+        func urlSession(_ session: URLSession, task: URLSessionTask, didFinishCollecting metrics: URLSessionTaskMetrics) {
+            ConnectionSpeed.shared.record(metrics)
         }
 
         func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {

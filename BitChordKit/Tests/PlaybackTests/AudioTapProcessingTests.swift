@@ -106,6 +106,34 @@ final class AudioTapProcessingTests: EngineTestCase {
         XCTAssertNil(deck.current?.playerItem.audioMix)
     }
 
+    /// A loudness figure that lands while a lossless item plays must not put a tap on it: attaching
+    /// one to a playing item rebuilds its audio path, heard as a drop of about 170 ms. The item keeps
+    /// its path; one that hasn't started yet takes the new one.
+    func testALoudnessFigureLeavesThePlayingItemsPathAlone() async throws {
+        let item = try tone(4, name: "loudness-playing")
+        let h = harness(queue: [item])
+        h.processors.values.forEach { $0.alters = false }
+        h.engine.load(item, playWhenReady: true)
+        await waitUntil("playing") { h.engine.isPlaying && h.engine.position > 0.4 }
+
+        let deck = h.engine.deck(h.engine.activeDeckID)
+        XCTAssertEqual(h.engine.signalPath, .bitTransparent)
+
+        // The figure arrives and normalization would now change the samples.
+        h.processors.values.forEach { $0.alters = true }
+        h.engine.loudnessDidChange()
+        XCTAssertEqual(h.engine.signalPath, .bitTransparent, "the playing item is not re-pathed mid-song")
+        XCTAssertNil(deck.current?.playerItem.audioMix, "no tap attached under the music")
+        XCTAssertTrue(h.engine.isPlaying)
+
+        // Paused, nothing is heard: the item takes its path now.
+        h.engine.pause()
+        await waitUntil("paused") { !deck.isPlaying }
+        h.engine.loudnessDidChange()
+        XCTAssertEqual(h.engine.signalPath, .processed)
+        XCTAssertNotNil(deck.current?.playerItem.audioMix)
+    }
+
     func testALossyItemKeepsItsTapEvenWithNothingToProcess() async throws {
         let url = try ToneFile.write([.tone(frequency: 440, seconds: 2)], to: directory, name: "tap-lossy", container: .aac(bitrate: 128_000))
         let item = PlayableItem.file(url, id: "tap-lossy")

@@ -30,22 +30,28 @@ final class SettingsSearchTests: XCTestCase {
                        ids(SettingsCatalog.groups(visibility: .init(), search: SettingsSearch("crossfade"))))
     }
 
-    func testABlankQueryShowsEveryGroupInAndroidsOrder() {
-        let groups = SettingsCatalog.groups(visibility: .init(), search: SettingsSearch(""))
-        XCTAssertEqual(groups.map(\.id), ["account", "audioQuality", "downloads", "playback", "appearance",
-                                          "storage", "yourData", "widgets", "checkForUpdates",
-                                          "miscellaneous", "language", "advanced", "about"])
-        XCTAssertEqual(groups.first?.rows.map(\.id), [.account, .listenTogether])
-        XCTAssertEqual(groups[1].rows.map(\.id), [.source, .onWifi, .onMobileData, .dolbyAtmos, .directSourceStream])
-        XCTAssertEqual(groups[3].rows.last?.id, .equalizer)
-        XCTAssertEqual(groups[5].rows.map(\.id), [.songCacheLimit, .clearSongCache, .clearImageCache])
-        XCTAssertEqual(groups[6].rows.map(\.id), [.googleDriveBackup, .replay, .workOutGenres, .exportData, .importData])
+    /// The clean iOS layout: every setting sits on exactly one page, and search still finds all.
+    func testEverySettingIsOnExactlyOnePageOrTheHub() {
+        let all = SettingsCatalog.allGroups(visibility: SettingsVisibility(animatedCanvas: true, artistSignatures: true,
+                                                                           syncedLyrics: true, alternateIcons: true,
+                                                                           diagnosticLog: true, offlineSyncEnabled: true))
+        let ids = all.flatMap(\.rows).map(\.id)
+        XCTAssertEqual(ids.count, Set(ids).count, "a setting is listed twice")
+        let missing = Set(SettingsRowID.allCases).subtracting(ids).subtracting([.appAnalytics])
+        XCTAssertEqual(missing, [], "settings with no page")
+        XCTAssertEqual(SettingsCatalog.groups(for: .sound, visibility: .init()).map(\.id), ["streaming", "soundSources"])
+        XCTAssertEqual(SettingsCatalog.groups(for: .home, visibility: .init()).first?.rows.first?.id, .pureYouTube)
+    }
+
+    func testSearchResultsSayWhichPageTheyComeFrom() {
+        let groups = SettingsCatalog.groups(visibility: .init(), search: SettingsSearch("crossfade"))
+        XCTAssertEqual(groups.first?.header, "\(L10n.playback) · Between songs")
     }
 
     /// Searching a group's header turns up the group entire.
     func testAHeaderMatchesEveryRowUnderIt() {
-        let groups = SettingsCatalog.groups(visibility: .init(), search: SettingsSearch(L10n.storage))
-        XCTAssertEqual(groups.first { $0.id == "storage" }?.rows.count, 3)
+        let groups = SettingsCatalog.groups(visibility: .init(), search: SettingsSearch("Song cache"))
+        XCTAssertEqual(groups.first { $0.id == "cache" }?.rows.count, 4)
     }
 
     func testCrossfadeGoesWhileAutomixIsOn() {
@@ -106,8 +112,9 @@ final class SettingsThemeTests: XCTestCase {
     }
 
     func testTheAppearanceGroupCarriesTheThemeSwitches() {
-        let appearance = SettingsCatalog.allGroups(visibility: .init()).first { $0.id == "appearance" }!.rows.map(\.id)
-        XCTAssertEqual(Array(appearance.prefix(4)), [.theme, .reduceAnimation, .reduceDynamicBlur, .fullScreenCoverArt])
+        let look = SettingsCatalog.groups(for: .look, visibility: .init()).flatMap(\.rows).map(\.id)
+        XCTAssertEqual(Array(look.prefix(2)), [.theme, .appFont])
+        XCTAssertTrue(look.contains(.reduceAnimation))
     }
 
     func testTheScreenRendersInDarkAndLight() {
@@ -148,10 +155,8 @@ final class SettingsQualityTests: XCTestCase {
         settings.wifiOnlyDownloads = true
         XCTAssertFalse(settings.downloadsAllowed(on: .cellular))
         XCTAssertTrue(settings.downloadsAllowed(on: .wifi))
-        let downloads = SettingsCatalog.allGroups(visibility: .init()).first { $0.id == "downloads" }!
-        XCTAssertEqual(downloads.rows.map(\.id), [
-            .downloadQuality, .downloadWifiOnly, .keepLikedDownloaded, .autoSyncPlaylists, .syncedPlaylists,
-        ])
+        let downloads = SettingsCatalog.allGroups(visibility: .init()).first { $0.id == "saving" }!
+        XCTAssertEqual(downloads.rows.map(\.id), [.downloadQuality, .downloadWifiOnly, .downloadCanvas])
         XCTAssertTrue(downloads.rows[1].isSubRow)
     }
 

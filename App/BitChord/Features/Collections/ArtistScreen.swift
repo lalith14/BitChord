@@ -90,7 +90,8 @@ struct ArtistScreen: View {
     }
 
     private var canvasAllowed: Bool {
-        !systemReduceMotion && !settings.reduceAnimation && model.network.status.isOnline &&
+        !settings.disableArtistVideo && !systemReduceMotion && !settings.reduceAnimation &&
+            model.network.status.isOnline &&
             CanvasPolicy.isAllowed(animatedCanvas: settings.animatedCanvas,
                                    canvasOverCellular: settings.canvasOverCellular,
                                    network: model.network.status)
@@ -104,6 +105,8 @@ struct ArtistScreen: View {
             thumbnailUrl: seed?.thumbnailUrl, songs: .loading, type: .artist
         )
     }
+
+    var glass = GlassAppearance()
 
     var body: some View {
         let page = page
@@ -123,6 +126,8 @@ struct ArtistScreen: View {
                                 .init(color: palette.backgroundColor.opacity(0.65), location: 0.42),
                                 .init(color: .clear, location: 1),
                             ], startPoint: .top, endPoint: .bottom)
+                            .opacity(glass.progressive ? 0.52 : 1)
+                            .background { if glass.progressive { TopEdgeBlur() } }
                             .frame(height: proxy.safeAreaInsets.top + 24)
                             .ignoresSafeArea(edges: .top)
                             .allowsHitTesting(false)

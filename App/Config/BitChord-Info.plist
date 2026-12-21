@@ -6,7 +6,8 @@
 	<string>$(BITCHORD_ANALYTICS_HOST)</string>
 	<key>BGTaskSchedulerPermittedIdentifiers</key>
 	<array>
-		<string>com.music.bitchord.analysis</string>
+		<string>com.music.bitchord.playlist-sync</string>
+		<string>com.music.bitchord.drive-sync</string>
 	</array>
 	<key>CADisableMinimumFrameDurationOnPhone</key>
 	<true/>
@@ -22,6 +23,14 @@
 		</dict>
 		<dict>
 			<key>CFBundleURLName</key>
+			<string>Google Drive OAuth</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>$(GOOGLE_DRIVE_CALLBACK_SCHEME)</string>
+			</array>
+		</dict>
+		<dict>
+			<key>CFBundleURLName</key>
 			<string>Spotify OAuth</string>
 			<key>CFBundleURLSchemes</key>
 			<array>
@@ -31,6 +40,8 @@
 	</array>
 	<key>SPOTIFY_ACCOUNTS_HOST</key>
 	<string>$(SPOTIFY_ACCOUNTS_HOST)</string>
+	<key>SPOTIFY_API_HOST</key>
+	<string>$(SPOTIFY_API_HOST)</string>
 	<key>SPOTIFY_CALLBACK_SCHEME</key>
 	<string>$(SPOTIFY_CALLBACK_SCHEME)</string>
 	<key>SPOTIFY_CLIENT_ID</key>
@@ -43,6 +54,8 @@
 	<array>
 		<string>INMediaCategoryMusic</string>
 	</array>
+	<key>LASTFM_RELAY_HOST</key>
+	<string>$(LASTFM_RELAY_HOST)</string>
 	<key>LASTFM_API_KEY</key>
 	<string>$(LASTFM_API_KEY)</string>
 	<key>LASTFM_API_SECRET</key>

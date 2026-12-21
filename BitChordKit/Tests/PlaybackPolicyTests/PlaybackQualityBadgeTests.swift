@@ -46,12 +46,14 @@ final class PlaybackQualityBadgeTests: XCTestCase {
         XCTAssertEqual(PlaybackQualityBadge.resolve(isLoading: false, stillRacing: true, effectiveQuality: .lossless, stats: atmos), .dolbyAtmos)
     }
 
-    /// Buffering reads as "upgrading" only while nothing is measured and lossless was asked for: a
-    /// seek rebuffers a track whose quality question was settled long ago.
-    func testBufferingOnlyReadsAsUpgradingBeforeAnythingIsMeasured() {
+    /// Loading alone never reads as "upgrading": only a lookup for a better copy does. Every song
+    /// used to say "Upgrading quality" while it loaded, a lossless one included.
+    func testLoadingAloneDoesNotReadAsUpgrading() {
+        XCTAssertNil(PlaybackQualityBadge.resolve(isLoading: true, stillRacing: false, effectiveQuality: .lossless, stats: nil))
         XCTAssertEqual(
-            PlaybackQualityBadge.resolve(isLoading: true, stillRacing: false, effectiveQuality: .lossless, stats: nil),
-            .upgrading(alreadyHighQuality: false)
+            PlaybackQualityBadge.resolve(isLoading: true, stillRacing: true, effectiveQuality: .lossless, stats: nil),
+            .upgrading(alreadyHighQuality: false),
+            "a lookup running while it loads is an upgrade"
         )
         XCTAssertNil(PlaybackQualityBadge.resolve(isLoading: true, stillRacing: false, effectiveQuality: .high, stats: nil))
         XCTAssertEqual(

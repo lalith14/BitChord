@@ -465,11 +465,20 @@ final class ReplayObserver: PlaybackEventObserver {
 @MainActor
 final class YouTubeHistoryObserver: PlaybackEventObserver {
     private let tracker: PlaybackHistoryTracker
+    /// The YouTube song an add-on song stands for (searched on YouTube), so its plays count in
+    /// the account's history too; nil when there is none.
+    private let match: @Sendable (Song) async -> String?
+    /// The YouTube id plays are reported under: the song's own, or its match.
     private var current: String?
+    /// The queue song `current` stands for (an add-on song's own key differs from its match).
+    private var currentSong: String?
+    private var matches: [String: String] = [:]
+    private var playing = false
     private var lastPositionSeconds = 0
 
-    init(tracker: PlaybackHistoryTracker) {
+    init(tracker: PlaybackHistoryTracker, match: @escaping @Sendable (Song) async -> String? = { _ in nil }) {
         self.tracker = tracker
+        self.match = match
     }
 
     private static func isCatalogue(_ song: Song) -> Bool {
@@ -480,7 +489,22 @@ final class YouTubeHistoryObserver: PlaybackEventObserver {
         let tracker = self.tracker
         let seconds = Int(previousPositionMs / 1_000)
         let hadPrevious = current != nil
-        current = Self.isCatalogue(song) ? song.videoId : nil
+        currentSong = song.videoId
+        playing = isPlaying
+        if Self.isCatalogue(song) {
+            current = song.videoId
+        } else if let known = matches[song.videoId] {
+            current = known
+        } else {
+            current = nil
+            if song.localUri != nil || song.videoId.hasPrefix("file:") || song.videoId.hasPrefix("ipod-library:")
+                || song.videoId.hasPrefix("content:") || song.videoId.hasPrefix("local:") {
+                TrackLog.i("History", "not added to your YouTube history: '\(song.title)' is a file on this phone",
+                           about: song.videoId)
+            } else {
+                lookUpMatch(for: song)
+            }
+        }
         lastPositionSeconds = 0
         let videoId = current
         Task {
@@ -495,14 +519,34 @@ final class YouTubeHistoryObserver: PlaybackEventObserver {
         }
     }
 
+    /// Finds an add-on song's YouTube match, then reports the play under it if the song is still
+    /// the one playing.
+    private func lookUpMatch(for song: Song) {
+        let match = self.match
+        let tracker = self.tracker
+        Task { @MainActor [weak self] in
+            guard let videoId = await match(song) else {
+                TrackLog.i("History", "not added to your YouTube history: no YouTube match for '\(song.title)'",
+                           about: song.videoId)
+                return
+            }
+            guard let self else { return }
+            self.matches[song.videoId] = videoId
+            guard self.currentSong == song.videoId, self.current == nil else { return }
+            self.current = videoId
+            if self.playing { await tracker.onPlaying(videoId) }
+        }
+    }
+
     func playback(didChangePlaying isPlaying: Bool, song: Song, positionMs: Int64, durationMs: Int64) {
-        guard isPlaying, let videoId = current, videoId == song.videoId else { return }
+        if currentSong == song.videoId { playing = isPlaying }
+        guard isPlaying, let videoId = current, currentSong == song.videoId else { return }
         let tracker = self.tracker
         Task { await tracker.onPlaying(videoId) }
     }
 
     func playback(progress song: Song, positionMs: Int64, durationMs: Int64, isPlaying: Bool) {
-        guard let videoId = current, videoId == song.videoId else { return }
+        guard let videoId = current, currentSong == song.videoId else { return }
         lastPositionSeconds = Int(positionMs / 1_000)
         guard isPlaying else { return }
         let tracker = self.tracker
@@ -535,6 +579,9 @@ final class WidgetSnapshotObserver: PlaybackEventObserver {
     private let reloadsWidgets: Bool
     private var lastArtworkURL: String?
     private var savedArtworkURL: String?
+    /// The last "cover not saved" reason logged, per song: the save is tried on every snapshot,
+    /// which put the same line in the log dozens of times a song.
+    private var lastCoverWarning: String?
     private(set) var lastWritten: NowPlayingSnapshot?
     private var queueShapeTracker: ChangeTracker?
     private var pipelineStatusTracker: ChangeTracker?
@@ -624,8 +671,18 @@ final class WidgetSnapshotObserver: PlaybackEventObserver {
             outputName: outputName,
             playbackStatus: statusString,
             statusMessage: statusMessage,
-            isExplicit: song.isExplicit
+            isExplicit: song.isExplicit,
+            qualityLabel: qualityLabel(PlayerQuality.snapshot(player: player))
         )
+    }
+
+    /// The tag the Live Activity shows for the measured stream: only a result worth naming, never a
+    /// guess ("Upgrading quality" is the player's to show, not a lock-screen tag).
+    static func qualityLabel(_ stats: NerdStats.Snapshot?) -> String? {
+        guard let stats else { return nil }
+        if stats.isDolbyAtmos { return "Dolby Atmos" }
+        if stats.isLossless { return stats.isHiRes ? "Hi-Res Lossless" : "Lossless" }
+        return nil
     }
 
     func write(playing: Bool? = nil, positionMsOverride: Int64? = nil, durationMsOverride: Int64? = nil) {
@@ -725,18 +782,34 @@ final class WidgetSnapshotObserver: PlaybackEventObserver {
     /// Copies the cover into the App Group, then writes the snapshot again pointing at it.
     private func saveArtwork(_ raw: String?) {
         lastArtworkURL = raw
+        let videoId = lastWritten?.videoId
         guard let raw, let url = URL(string: raw), let container = NowPlayingSnapshot.containerURL else {
             savedArtworkURL = nil
+            if raw != nil, NowPlayingSnapshot.containerURL == nil, lastCoverWarning != "\(videoId ?? "")|folder" {
+                lastCoverWarning = "\(videoId ?? "")|folder"
+                TrackLog.w("Widgets", "cover not saved for the Home Screen widgets: the shared folder "
+                    + "\(SharedConstants.appGroup) can't be opened (a signer may have blocked it); the Live "
+                    + "Activity gets a small copy inside its update instead", about: videoId)
+            }
             return
         }
         Task { [weak self] in
             guard let image = await ArtworkImageCache.shared.image(for: url),
-                  let data = Self.encodedWidgetArtworkData(from: image) else { return }
+                  let data = Self.encodedWidgetArtworkData(from: image) else {
+                TrackLog.w("Widgets", "cover not saved for the Live Activity and widgets: it didn't download", about: videoId)
+                return
+            }
             // Checked before the file is touched: after a quick skip an older cover can arrive
             // after the newer one, and must not overwrite the single shared file under it.
             guard let self, self.shouldPublish(), self.lastArtworkURL == raw, var snapshot = self.lastWritten else { return }
             let file = container.appending(path: NowPlayingSnapshot.artworkFileName)
-            guard (try? data.write(to: file, options: .atomic)) != nil else { return }
+            guard (try? data.write(to: file, options: .atomic)) != nil else {
+                TrackLog.w("Widgets", "cover not saved for the Live Activity and widgets: writing it to the shared "
+                    + "folder \(SharedConstants.appGroup) failed", about: snapshot.videoId)
+                return
+            }
+            TrackLog.d("Widgets", "cover saved for the Live Activity and widgets: \(data.count / 1_024) KB in "
+                + "\(SharedConstants.appGroup)", about: snapshot.videoId)
             self.savedArtworkURL = raw
             snapshot.artworkFileName = NowPlayingSnapshot.artworkFileName
             snapshot.save(to: self.defaults)

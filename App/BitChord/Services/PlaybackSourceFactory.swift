@@ -427,6 +427,7 @@ final class PlaybackSourceFactory {
             // Let go of mid-wait: not settled on the playlist, which the engine would keep for this
             // item's next open.
             if SegmentedAudioSource.handles(stream) { try Task.checkCancellation() }
+            try Self.checkNativeFallback(stream, hasCache: cache != nil)
             if SourcePlaylistLoader.handles(stream.url) {
                 var options: [String: Any] = [:]
                 if !stream.headers.isEmpty { options["AVURLAssetHTTPHeaderFieldsKey"] = stream.headers }
@@ -529,7 +530,7 @@ final class PlaybackSourceFactory {
     /// container moved) is skipped, so the row plays from the download library or streams, as
     /// Android's `restreamMissingLocalFile` does. A row whose id is the path has nothing else
     /// behind it and keeps the path, so the engine reports the missing file.
-    static func localFileURL(of song: Song) -> URL? {
+    nonisolated static func localFileURL(of song: Song) -> URL? {
         for raw in [song.localUri, song.localPath, song.videoId].compactMap({ $0 }) {
             let url = raw.hasPrefix("file://") ? URL(string: raw) : raw.hasPrefix("/") ? URL(fileURLWithPath: raw) : nil
             guard let url else { continue }
@@ -539,7 +540,7 @@ final class PlaybackSourceFactory {
     }
 
     /// An Apple Music / Media Library asset URL (`ipod-library://`) when the track came from `MPMediaLibrary`.
-    static func mediaLibraryURL(of song: Song) -> URL? {
+    nonisolated static func mediaLibraryURL(of song: Song) -> URL? {
         for raw in [song.localUri, song.videoId].compactMap({ $0 }) {
             if raw.hasPrefix("ipod-library://"), let url = URL(string: raw) {
                 return url
@@ -549,7 +550,7 @@ final class PlaybackSourceFactory {
     }
 
     /// Whether `song` plays straight from a file on disk or a local `MPMediaLibrary` asset.
-    static func isLocalDeviceTrack(_ song: Song) -> Bool {
+    nonisolated static func isLocalDeviceTrack(_ song: Song) -> Bool {
         localFileURL(of: song) != nil || mediaLibraryURL(of: song) != nil
     }
 
@@ -848,6 +849,7 @@ final class PlaybackSourceFactory {
             // Let go of mid-wait: not settled on the playlist, which the engine would keep for this
             // item's next open.
             if SegmentedAudioSource.handles(stream) { try Task.checkCancellation() }
+            try Self.checkNativeFallback(stream, hasCache: cache != nil)
             if SourcePlaylistLoader.handles(stream.url) {
                 // A DASH manifest converted to HLS: AVFoundation refuses a file:// playlist with
                 // remote segments, so the loader answers the custom scheme (Sources report).
@@ -1065,6 +1067,14 @@ final class PlaybackSourceFactory {
     }
 
     nonisolated static let logCategory = "Playback"
+
+    /// AVFoundation's native network fallback does not use our routed URLSession.
+    private nonisolated static func checkNativeFallback(_ stream: ResolvedStream, hasCache: Bool) throws {
+        if !hasCache || SegmentedAudioSource.handles(stream) || SourcePlaylistLoader.handles(stream.url),
+           try stream.routedProxySession() != nil {
+            throw AddonProxy.Failure.unsupportedStream
+        }
+    }
 
     /// An asset for a stream played without the cache, headers and MIME hint attached.
     nonisolated static func plainAsset(for stream: ResolvedStream) -> AVURLAsset {

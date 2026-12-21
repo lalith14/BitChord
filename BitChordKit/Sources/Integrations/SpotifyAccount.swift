@@ -10,7 +10,7 @@ import Security
 @Observable
 public final class SpotifyAccount {
     public enum Failure: Error {
-        case configuration, authorization, expired, unavailable, storage
+        case configuration, authorization, expired, unavailable, storage, restricted
     }
 
     private struct Session: Codable {
@@ -31,7 +31,9 @@ public final class SpotifyAccount {
     private static let key = "spotify.oauth.session"
     private static let scopes = ["playlist-read-private", "playlist-read-collaborative", "user-library-read"]
     private let store = KeychainStore()
+    private let librarySession = URLSession(configuration: .ephemeral)
     private let host: String
+    private let apiHost: String
     public let callbackScheme: String
     public let configuredClientID: String?
     public private(set) var failure: Failure?
@@ -41,6 +43,8 @@ public final class SpotifyAccount {
     @ObservationIgnored private var generation = 0
 
     public var connected: Bool { session != nil }
+    /// Remains stable during access token rotation. Pages from different logins must never mix.
+    public var sessionID: Int? { connected ? generation : nil }
 
     public var redirectURI: String {
         var components = URLComponents()
@@ -56,6 +60,7 @@ public final class SpotifyAccount {
             return trimmed.isEmpty || trimmed.hasPrefix("$(") ? nil : trimmed
         }
         host = setting("SPOTIFY_ACCOUNTS_HOST") ?? ""
+        apiHost = setting("SPOTIFY_API_HOST") ?? ""
         callbackScheme = setting("SPOTIFY_CALLBACK_SCHEME") ?? ""
         configuredClientID = Self.clientID(ProcessInfo.processInfo.environment["SPOTIFY_CLIENT_ID"] ?? "")
             ?? setting("SPOTIFY_CLIENT_ID").flatMap(Self.clientID)
@@ -112,7 +117,7 @@ public final class SpotifyAccount {
         defer { authorizing = false }
         let attempt = generation
         do {
-            guard let id = Self.clientID(input), !callbackScheme.isEmpty, !redirectURI.isEmpty else {
+            guard let id = Self.clientID(input), !callbackScheme.isEmpty, !redirectURI.isEmpty, !apiHost.isEmpty else {
                 throw Failure.configuration
             }
             let verifier = try Self.randomString()
@@ -162,11 +167,11 @@ public final class SpotifyAccount {
     }
 
     /// Called on foreground and before library requests. Concurrent callers share one token rotation.
-    public func validAccessToken() async throws -> String {
+    public func validAccessToken(replacing rejected: String? = nil) async throws -> String {
         do {
             guard let current = session else { throw Failure.expired }
-            if current.expiresAt.timeIntervalSinceNow > 60 { return current.access }
             if let refreshTask { return try await refreshTask.value }
+            if current.access != rejected, current.expiresAt.timeIntervalSinceNow > 60 { return current.access }
             let revision = generation
             let task = Task<String, Error> {
                 do {
@@ -181,6 +186,8 @@ public final class SpotifyAccount {
                     guard generation == revision, !Task.isCancelled else { throw CancellationError() }
                     if case Failure.expired = error {
                         try persist(nil)
+                        generation += 1
+                        refreshTask = nil
                         failure = .expired
                     } else {
                         failure = error as? Failure ?? .unavailable
@@ -194,6 +201,51 @@ public final class SpotifyAccount {
             return try await task.value
         } catch {
             if !(error is CancellationError) { DebugLog.d("SpotifyAccount", "No current Spotify authorization") }
+            throw error
+        }
+    }
+
+    /// Fetch a library page at the configured Web API host. Never forward authorization to
+    /// redirects or use a server-supplied pagination URL. Retry an early rejection only once.
+    public func libraryPage(path: String, offset: Int?, sessionID expected: Int) async throws -> Data {
+        do {
+            var parts = URLComponents()
+            parts.scheme = "https"
+            parts.host = apiHost
+            parts.path = "/v1/" + path
+            if let offset {
+                parts.queryItems = [URLQueryItem(name: "limit", value: "50"),
+                                    URLQueryItem(name: "offset", value: String(offset))]
+            }
+            guard !apiHost.isEmpty, let url = parts.url else { throw Failure.configuration }
+            var rejected: String?
+            for _ in 0..<2 {
+                try Task.checkCancellation()
+                guard sessionID == expected else { throw CancellationError() }
+                let access = try await validAccessToken(replacing: rejected)
+                guard sessionID == expected else { throw CancellationError() }
+                var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 25)
+                request.httpShouldHandleCookies = false
+                request.setValue("Bearer \(access)", forHTTPHeaderField: "Authorization")
+                let (data, response) = try await librarySession.data(for: request, delegate: TokenRequestDelegate())
+                try Task.checkCancellation()
+                guard sessionID == expected else { throw CancellationError() }
+                switch (response as? HTTPURLResponse)?.statusCode {
+                case 200: return data
+                case 401 where rejected == nil: rejected = access
+                case 401:
+                    guard session?.access == access, refreshTask == nil else { throw Failure.unavailable }
+                    try persist(nil)
+                    generation += 1
+                    failure = .expired
+                    throw Failure.expired
+                case 403, 404: throw Failure.restricted
+                default: throw Failure.unavailable
+                }
+            }
+            throw Failure.unavailable
+        } catch {
+            if !(error is CancellationError) { DebugLog.w("SpotifyAccount", "Library request did not complete") }
             throw error
         }
     }

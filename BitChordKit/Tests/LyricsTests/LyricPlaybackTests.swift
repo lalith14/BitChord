@@ -138,13 +138,16 @@ final class LyricFocusTests: XCTestCase {
             LyricLine(timeMs: 2_000, text: "b", sungUntilMs: 2_990),
             LyricLine(timeMs: 3_000, text: "c", sungUntilMs: 3_100),
             LyricLine(timeMs: 9_000, text: "d"),
+            LyricLine(timeMs: 14_000, text: "e"),
         ]
         XCTAssertEqual(LyricFocus.scrollLeadMs(lines, positionMs: 1_200), 400)
         XCTAssertEqual(LyricFocus.scrollLeadMs(lines, positionMs: 2_200), 350)
-        XCTAssertEqual(LyricFocus.scrollLeadMs(lines, positionMs: 3_200), 500)
+        XCTAssertEqual(LyricFocus.scrollLeadMs(lines, positionMs: 3_200), 1_500, "a long silence is capped, not followed all the way")
         // Before the first line, and on the last, there is nothing to measure.
         XCTAssertEqual(LyricFocus.scrollLeadMs(lines, positionMs: 0), 350)
-        XCTAssertEqual(LyricFocus.scrollLeadMs(lines, positionMs: 9_500), 350)
+        XCTAssertEqual(LyricFocus.scrollLeadMs(lines, positionMs: 14_500), 350)
+        // A line that states no end has no silence to measure: the old short run-up, not the long one.
+        XCTAssertEqual(LyricFocus.scrollLeadMs(lines, positionMs: 9_500), 500)
         XCTAssertEqual(LyricFocus.currentIndex(lines, positionMs: 2_500), 1)
     }
 }

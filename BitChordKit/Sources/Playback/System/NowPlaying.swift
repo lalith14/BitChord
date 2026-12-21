@@ -405,7 +405,7 @@ final class NowPlayingArtworkLoader {
     nonisolated private static func coverBytes(at url: URL, session: URLSession) async -> Data? {
         do {
             if url.isFileURL { return try Data(contentsOf: url, options: .mappedIfSafe) }
-            let (data, response) = try await session.data(from: url)
+            let (data, response) = try await session.musicSession().data(from: url)
             if let http = response as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
                 throw URLError(.badServerResponse)
             }

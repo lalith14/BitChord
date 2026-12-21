@@ -19,6 +19,7 @@ struct AlbumPlaylistScreen: View {
     @Environment(AppModel.self) private var model
     @Environment(PlayerController.self) private var player
     @Environment(AppSettings.self) private var settings
+    @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
     @State private var opened = false
     @State private var loadedListener: String?
@@ -72,6 +73,9 @@ struct AlbumPlaylistScreen: View {
         .modifier(DetailBar(state: bar, title: page.title, showsSystemBackground: false))
         .navigationBarTitleDisplayMode(.inline)
         .onChange(of: page.thumbnailUrl) { failedCover = nil }
+        .onChange(of: SpotifyBrowse.playlistId(from: browseId) == nil ? nil : model.spotifyAccount.sessionID) {
+            dismiss()
+        }
         .onDisappear {
             if reordering { model.router.detailReorderingBrowseId = nil }
             if model.router.detailSearchingBrowseId == browseId {
@@ -166,6 +170,7 @@ struct AlbumPlaylistScreen: View {
             .ignoresSafeArea(edges: .top)
             .detailHideTopScrollEdge()
             .scrollDismissesKeyboard(.interactively)
+            .modifier(ScrollJumpLogger(title: page.title, rows: tracks.rows.count))
             .task(id: searching) {
                 guard searching else {
                     searchFocused = false
@@ -360,7 +365,13 @@ struct AlbumPlaylistScreen: View {
         case .loading:
             ForEach(0..<8, id: \.self) { _ in SongRowSkeleton() }
         case .error(let message):
-            MessageState(message: message, textColor: palette.onBackgroundVariantColor)
+            if SpotifyBrowse.playlistId(from: browseId) != nil {
+                MessageState(message: message, actionLabel: L10n.retry, action: {
+                    Task { await store.openPage(browseId, seed: seed, type: type) }
+                }, textColor: palette.onBackgroundVariantColor)
+            } else {
+                MessageState(message: message, textColor: palette.onBackgroundVariantColor)
+            }
         case .success(let all):
             // Every row on an album carries the same sleeve, so an album numbers its rows instead.
             let numbered = page.type == .album
@@ -523,6 +534,7 @@ struct DetailBar: ViewModifier {
 
 /// Keep status icons readable over bright artwork, then strengthen the fade for the scrolled title.
 private struct DetailTopBarFadeScrim: View {
+    var glass = GlassAppearance()
     let bar: DetailBarState
     let palette: ArtworkPalette
     let topInset: CGFloat
@@ -540,6 +552,8 @@ private struct DetailTopBarFadeScrim: View {
             startPoint: .top,
             endPoint: .bottom
         )
+        .opacity(glass.progressive ? 0.52 : 1)
+        .background { if glass.progressive { TopEdgeBlur() } }
         .frame(height: topInset + 58)
         .ignoresSafeArea(edges: .top)
         .opacity(bar.scrolled ? 1 : (fullBleed ? 0.55 : 0))
@@ -610,6 +624,42 @@ private extension View {
             scrollEdgeEffectHidden(true, for: .top)
         } else {
             self
+        }
+    }
+}
+
+
+/// Logs the list jumping while it is being scrolled: one frame moving it further than a finger
+/// or a fling does. Rows are estimated at 64 points. Only where iOS reports scroll phases (18+).
+private struct ScrollJumpLogger: ViewModifier {
+    let title: String
+    let rows: Int
+    @State private var scrolling = false
+    @State private var offset: CGFloat = 0
+    @State private var startedAt: CGFloat?
+
+    func body(content: Content) -> some View {
+        if #available(iOS 18.0, *) {
+            content
+                .onScrollPhaseChange { _, phase in
+                    scrolling = phase == .interacting || phase == .decelerating
+                    // One line per scroll: where it started and where it came to rest, so a
+                    // swipe that didn't move the list shows as "from song 12 to song 12".
+                    if phase == .interacting, startedAt == nil { startedAt = offset }
+                    if phase == .idle, let from = startedAt {
+                        startedAt = nil
+                        TrackLog.d("Playlist", "'\(title)': scrolled from about song \(max(0, Int(from / 64))) to song "
+                            + "\(max(0, Int(offset / 64))) of \(rows)", about: nil)
+                    }
+                }
+                .onScrollGeometryChange(for: CGFloat.self, of: { $0.contentOffset.y }) { old, new in
+                    offset = new
+                    guard scrolling, abs(new - old) > 500 else { return }
+                    TrackLog.w("Playlist", "'\(title)': the list jumped while scrolling, from about song "
+                        + "\(max(0, Int(old / 64))) to song \(max(0, Int(new / 64))) of \(rows)", about: nil)
+                }
+        } else {
+            content
         }
     }
 }

@@ -786,7 +786,9 @@ struct LocalMusicView: View {
     private func heroHeader(listing: LocalMusicListing, containerSize: CGSize) -> some View {
         let sleeveSize = heroSleeveSize(for: containerSize)
         let queue = listing.songs.isEmpty ? listing.sorted : listing.songs
-        let playtime = listing.sorted.playtime
+        // While a downloaded file has an unknown length, only the track count is reliable.
+        let missingDuration = state.isDownloads && listing.sorted.contains { DurationText.millis(from: $0.durationText) == 0 }
+        let playtime = missingDuration ? nil : listing.sorted.playtime
         let countText = L10n.trackCountPlural(listing.sorted.count)
         let meta = [countText, playtime].compactMap { $0 }.joined(separator: " · ")
 
