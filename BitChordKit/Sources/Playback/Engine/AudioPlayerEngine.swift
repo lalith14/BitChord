@@ -157,6 +157,8 @@ public final class AudioPlayerEngine {
         }
     }
 
+    @ObservationIgnored private(set) var bypassProcessing = false
+
     /// No transitions while true: a Listen Together party (every member would start the next song
     /// at a different moment), or a version swap that owns the standby deck. Also true, whatever it
     /// was set to, while ``replaceCurrent(with:)`` holds the standby deck.
@@ -576,7 +578,8 @@ public final class AudioPlayerEngine {
     /// Call when a DSP setting changes (EQ, widening, normalization, Automix): each loaded item is
     /// asked again whether it needs its tap, so a lossless track gains one the moment the EQ goes
     /// on and loses it again when the EQ goes off.
-    public func audioProcessingDidChange() {
+    public func audioProcessingDidChange(bypass: Bool? = nil) {
+        if let bypass { bypassProcessing = bypass }
         for (entry, deck) in [(active.current, active), (active.queued, active), (standby.current, standby)] {
             guard let entry else { continue }
             applySignalPath(to: entry, on: deck)

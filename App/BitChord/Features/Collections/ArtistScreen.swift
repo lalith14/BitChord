@@ -106,6 +106,8 @@ struct ArtistScreen: View {
         )
     }
 
+    var glass = GlassAppearance()
+
     var body: some View {
         let page = page
         // Motion preferences gate the video only. A still header has its own logo and colors.
@@ -124,6 +126,8 @@ struct ArtistScreen: View {
                                 .init(color: palette.backgroundColor.opacity(0.65), location: 0.42),
                                 .init(color: .clear, location: 1),
                             ], startPoint: .top, endPoint: .bottom)
+                            .opacity(glass.progressive ? 0.52 : 1)
+                            .background { if glass.progressive { TopEdgeBlur() } }
                             .frame(height: proxy.safeAreaInsets.top + 24)
                             .ignoresSafeArea(edges: .top)
                             .allowsHitTesting(false)

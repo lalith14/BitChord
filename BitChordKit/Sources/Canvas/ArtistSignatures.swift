@@ -44,7 +44,7 @@ public actor ArtistSignatures {
 
     public func checkHealth(_ base: URL) async -> Bool {
         do {
-            let (_, response) = try await session.bytes(from: base.appending(path: "v1/health"))
+            let (_, response) = try await (AddonProxyStore.network.session(for: nil) ?? session).bytes(from: base.appending(path: "v1/health"))
             return (response as? HTTPURLResponse).map { (200..<300).contains($0.statusCode) } ?? false
         } catch {
             if !Task.isCancelled { DebugLog.w("ArtistSignatures", "Health check failed (\((error as NSError).code))") }
@@ -86,7 +86,7 @@ public actor ArtistSignatures {
 
     private func fetch(_ url: URL, limit: Int) async throws -> Data {
         do {
-            let (bytes, response) = try await session.bytes(from: url)
+            let (bytes, response) = try await (AddonProxyStore.network.session(for: nil) ?? session).bytes(from: url)
             guard let http = response as? HTTPURLResponse else { throw URLError(.badServerResponse) }
             switch http.statusCode {
             case 200..<300: break

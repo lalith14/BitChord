@@ -131,6 +131,8 @@ final class PlayerController {
     @ObservationIgnored var rate: (@Sendable (Song, LikeStatus) async throws -> Void)?
     /// Finds the song ↔ music video counterpart of a track (InnerTube's resolveAudio/resolveVideo).
     @ObservationIgnored var versionFinder: (@MainActor (Song) async -> Song?)?
+    @ObservationIgnored var musicOnlyRequest: (() -> StreamRequest)?
+    @ObservationIgnored var musicOnlyFinder: (@MainActor (Song, StreamRequest) async -> Song?)?
     /// Measures the offset between two versions (Automix's VersionAudioAligner), in ms.
     @ObservationIgnored var versionAligner: (@MainActor (Song, Song) async -> Int64?)?
     /// Whether a Listen Together party member put the current track on, for "Played by".
@@ -742,6 +744,9 @@ final class PlayerController {
         trackers.append(ChangeTracker.track({ [weak self] in self?.musicOnlyKey ?? "" }, initial: false) { [weak self] _ in
             self?.maybeConvertToMusicOnly()
         })
+        trackers.append(ChangeTracker.track({ [settings] in settings.preferMusicOnly }, initial: false) { [weak self] enabled in
+            if !enabled { self?.invalidateMusicOnlyLookups() }
+        })
         // A video that arrives by crossfade or Automix becomes the playing song at the hand-over,
         // with the mix still running, and the swap is refused until it ends: nothing else would ask
         // again, so the mix ending does.
@@ -771,8 +776,23 @@ final class PlayerController {
 
     /// Version lookups by video id, in flight or answered: the music-only preference looks the next
     /// videos' audio versions up while the current track plays, so their switch needs no search.
-    @ObservationIgnored private var versionLookups: [String: Task<Song?, Never>] = [:]
-    @ObservationIgnored private var versionLookupOrder: [String] = []
+    private struct VersionKey: Hashable {
+        let id: String
+        // Manual switching stays independent of automatic add-on matches and connection limits.
+        let request: StreamRequest?
+    }
+    @ObservationIgnored private var versionLookups: [VersionKey: Task<Song?, Never>] = [:]
+    @ObservationIgnored private var versionLookupOrder: [VersionKey] = []
+    @ObservationIgnored private var musicOnlyRevision = 0
+
+    func invalidateMusicOnlyLookups() {
+        musicOnlyRevision += 1
+        for key in versionLookupOrder where key.request != nil {
+            versionLookups.removeValue(forKey: key)?.cancel()
+        }
+        versionLookupOrder.removeAll { $0.request != nil }
+    }
+
     /// How many videos ahead the music-only preference converts: a quick skip through two or three
     /// still lands on songs the engine could preload.
     private static let musicOnlyLookahead = 3
@@ -780,16 +800,36 @@ final class PlayerController {
     /// the two cuts aren't measured (seconds of fetching and decoding for nothing heard yet).
     private static let musicOnlyFromTheTopSeconds: TimeInterval = 3
 
-    private func otherVersion(of song: Song) async -> Song? {
+    // The same recording can replace different uploads. Return to this queue entry's own video.
+    @ObservationIgnored private var originals: [(audioID: String, video: Song)] = []
+
+    private func otherVersion(of song: Song, automatic: Bool) async -> Song? {
+        if !automatic, !song.isVideo, let slot = song.queueEntryId,
+           let original = originals.last(where: { $0.audioID == song.videoId && $0.video.queueEntryId == slot }) {
+            return original.video
+        }
         guard let versionFinder else { return nil }
-        if let running = versionLookups[song.videoId] { return await running.value }
-        let task = Task { await versionFinder(song) }
-        versionLookups[song.videoId] = task
-        versionLookupOrder.append(song.videoId)
-        if versionLookupOrder.count > 32 { versionLookups[versionLookupOrder.removeFirst()] = nil }
+        let key = VersionKey(id: song.videoId, request: automatic ? musicOnlyRequest?() : nil)
+        let task: Task<Song?, Never>
+        if let running = versionLookups[key] {
+            task = running
+        } else {
+            task = Task { [musicOnlyFinder] in
+                if let request = key.request, let musicOnlyFinder {
+                    return await musicOnlyFinder(song, request)
+                }
+                return await versionFinder(song)
+            }
+            versionLookups[key] = task
+            versionLookupOrder.append(key)
+            if versionLookupOrder.count > 32 { versionLookups[versionLookupOrder.removeFirst()] = nil }
+        }
         let found = await task.value
-        // A miss may be a network blip: asked again next time, not remembered.
-        if found == nil { versionLookups[song.videoId] = nil }
+        if found == nil, versionLookups[key] == task {
+            versionLookups[key] = nil
+            versionLookupOrder.removeAll { $0 == key }
+        }
+        guard !task.isCancelled, !Task.isCancelled, !automatic || key.request == musicOnlyRequest?() else { return nil }
         return found
     }
 
@@ -803,13 +843,15 @@ final class PlayerController {
         let ahead = (state.currentIndex + 1)..<min(state.currentIndex + 1 + Self.musicOnlyLookahead, state.songs.count)
         for index in ahead {
             let video = state.songs[index]
-            guard video.isVideo else { continue }
+            guard video.isVideo, !video.isPodcast else { continue }
             Task { [weak self] in
-                guard let self, let audio = await self.otherVersion(of: video), audio.videoId != video.videoId, !audio.isVideo else { return }
+                guard let self, self.settings.preferMusicOnly, !self.isInParty,
+                      let audio = await self.otherVersion(of: video, automatic: true),
+                      audio.videoId != video.videoId, !audio.isVideo, !audio.isPodcast else { return }
                 let now = self.queue.state
                 guard self.settings.preferMusicOnly, !self.isInParty, now.songs.indices.contains(index), index != now.currentIndex,
                       now.songs[index].queueEntryId == video.queueEntryId, now.songs[index].videoId == video.videoId else { return }
-                self.queue.replaceItems(in: index..<(index + 1), with: [Self.inQueueSlot(of: video, audio)])
+                self.queue.replaceItems(in: index..<(index + 1), with: [self.inQueueSlot(of: video, audio)])
                 TrackLog.i("Player", "music video '\(video.title)' coming up swapped for its song '\(audio.title)' by "
                     + "\(audio.artist) (\(audio.videoId)), so it plays at song quality", about: video.videoId)
             }
@@ -817,8 +859,14 @@ final class PlayerController {
     }
 
     /// `replacement` dressed in `row`'s queue identity: same entry, tier and play source.
-    private static func inQueueSlot(of row: Song, _ replacement: Song) -> Song {
+    private func inQueueSlot(of row: Song, _ replacement: Song) -> Song {
+        if row.isVideo, !replacement.isVideo, let slot = row.queueEntryId {
+            originals.removeAll { $0.video.queueEntryId == slot }
+            originals.append((replacement.videoId, row))
+            if originals.count > 32 { originals.removeFirst() }
+        }
         var swapped = replacement
+        swapped.isVideoOrigin = row.isVideoOrigin || replacement.isVideo
         swapped.queueEntryId = row.queueEntryId
         swapped.queueTier = row.queueTier
         swapped.playbackSource = row.playbackSource
@@ -833,7 +881,7 @@ final class PlayerController {
         // A video the listener switched back to stays theirs until the song changes
         // (MainActivity's `if (keepVideoId != player.song?.videoId) keepVideoId = null`).
         if let kept = keepVideoId, kept != currentSong?.videoId { keepVideoId = nil }
-        guard settings.preferMusicOnly, let song = currentSong, song.isVideo, song.videoId != keepVideoId else { return }
+        guard settings.preferMusicOnly, let song = currentSong, song.isVideo, !song.isPodcast, song.videoId != keepVideoId else { return }
         Task { await switchVersion(automatic: true) }
     }
 
@@ -851,6 +899,9 @@ final class PlayerController {
     /// video playing rather than reporting it.
     func switchVersion(automatic: Bool = false) async {
         guard let song = currentSong, versionFinder != nil else { return }
+        if automatic {
+            guard settings.preferMusicOnly, song.isVideo, !song.isPodcast, song.videoId != keepVideoId else { return }
+        }
         guard !isSwappingVersion else {
             // A skip onto a second video while the first one's lookup runs: converted once that
             // lookup ends, or nothing would ever ask again.
@@ -883,11 +934,14 @@ final class PlayerController {
                 maybeConvertToMusicOnly()
             }
         }
-        let found = await otherVersion(of: song)
+        let revision = musicOnlyRevision
+        let request = automatic ? musicOnlyRequest?() : nil
+        let found = await otherVersion(of: song, automatic: automatic)
         // The queue moved on while the other cut was looked up: nothing to switch, and nothing
         // failed either, so no "Couldn't find" for a track that is no longer playing.
         guard currentSong?.queueEntryId == song.queueEntryId, currentSong?.videoId == song.videoId else { return }
-        guard let other = found, other.videoId != song.videoId else {
+        guard let other = found, other.videoId != song.videoId,
+              !automatic || (settings.preferMusicOnly && !other.isVideo && !other.isPodcast && !isInParty) else {
             if automatic {
                 DebugLog.w("Player", "music-only switch found no distinct song")
                 TrackLog.i("Player", "kept the music video '\(song.title)': YouTube has no matching song version "
@@ -911,7 +965,9 @@ final class PlayerController {
             updateTransitionSuspension()
         }
         let stillCurrent = currentSong?.queueEntryId == song.queueEntryId && currentSong?.videoId == song.videoId
-        guard stillCurrent, !isInParty, !engine.isTransitioning else {
+        let stillWanted = !automatic || (settings.preferMusicOnly && revision == musicOnlyRevision
+            && request == musicOnlyRequest?() && song.videoId != keepVideoId)
+        guard stillCurrent, stillWanted, !isInParty, !engine.isTransitioning else {
             if automatic, stillCurrent, engine.isTransitioning { musicOnlyWaitingForMix = true }
             // A listener who moved on took playback with them; the same track left held resumes.
             if stillCurrent, musicOnlyHold != nil { play() }
@@ -942,7 +998,7 @@ final class PlayerController {
     /// Replaces the playing entry with `replacement` (same queue slot) and continues from `atMs`.
     func swapCurrent(to replacement: Song, atMs positionMs: Int64) {
         guard let current = currentSong else { return }
-        let swapped = Self.inQueueSlot(of: current, replacement)
+        let swapped = self.inQueueSlot(of: current, replacement)
         let index = queue.state.currentIndex
         qualityUpgrades?.forget(current)
         sources.clearRendition(for: current)
@@ -1237,27 +1293,34 @@ final class PlayerController {
 
     // MARK: - Settings → engine
 
+    private struct ProcessingOptions: Equatable {
+        let dsp: AudioDSPSettings
+        let automix: Bool
+        let pureAudio: Bool
+    }
+
     private func bindSettings() {
         let settings = self.settings
-        trackers.append(ChangeTracker.track({ settings.crossfadeSeconds }) { [weak self] seconds in
+        trackers.append(ChangeTracker.track({ settings.effectiveCrossfadeSeconds }) { [weak self] seconds in
             self?.engine.crossfadeDuration = TimeInterval(seconds)
         })
-        trackers.append(ChangeTracker.track({ settings.skipSilence }) { [weak self] on in
+        trackers.append(ChangeTracker.track({ !settings.pureAudio && settings.skipSilence }) { [weak self] on in
             self?.engine.skipSilence = on
         })
         trackers.append(ChangeTracker.track({ settings.sleepTimerFadeOut }) { [weak self] on in
             self?.engine.sleepTimerFadeOut = on
         })
-        trackers.append(ChangeTracker.track({ settings.playbackSpeed }) { [weak self] speed in
+        trackers.append(ChangeTracker.track({ settings.effectivePlaybackSpeed }) { [weak self] speed in
             self?.engine.rate = speed
         })
-        trackers.append(ChangeTracker.track({ settings.smartFadeEnabled }) { [weak self] on in
-            self?.engine.automixEnabled = on
-        })
-        trackers.append(ChangeTracker.track({ AudioDSPSettings.from(settings) }) { [weak self] dsp in
+        trackers.append(ChangeTracker.track({
+            ProcessingOptions(dsp: AudioDSPSettings.from(settings), automix: settings.effectiveAutomix,
+                              pureAudio: settings.pureAudio)
+        }) { [weak self] options in
             guard let self else { return }
-            for processor in self.processors { processor.apply(dsp, automix: settings.smartFadeEnabled) }
-            self.engine.audioProcessingDidChange()
+            self.engine.automixEnabled = options.automix
+            for processor in self.processors { processor.apply(options.dsp, automix: options.automix) }
+            self.engine.audioProcessingDidChange(bypass: options.pureAudio)
         })
     }
 
@@ -1513,6 +1576,7 @@ extension PlayerController: AudioPlayerEngineDelegate {
             seek(to: max(engine.position - seconds, 0))
             return .success
         case .changePlaybackRate(let rate):
+            guard !settings.pureAudio else { return .commandFailed }
             setSpeed(rate)
             return .success
         }

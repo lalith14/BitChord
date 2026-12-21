@@ -210,8 +210,13 @@ final class AppModel {
         manager.remuxOpus = { input, output in
             try await Self.remuxDownloadedOpus(from: input, to: output)
         }
-        manager.cachedAudio = { [offlineBackup] song in
-            try await offlineBackup.downloadSource(for: song)
+        manager.cachedAudio = { [offlineBackup, settings] song in
+            do {
+                return try await offlineBackup.downloadSource(for: song, requireYouTubeAAC: settings.exportCompatibleDownloads)
+            } catch {
+                if !Task.isCancelled { DebugLog.w("Downloads", "Cached audio lookup failed", error: error) }
+                throw error
+            }
         }
         manager.cachedTags = { [settings] song in
             let preferences = LyricsPreferences(settings: settings)
@@ -363,6 +368,7 @@ final class AppModel {
     static let defaultPartyServer = "https://api.bitchord.kushagrasingh.in"
 
     @ObservationIgnored private var started = false
+    @ObservationIgnored private(set) var accountStartup: Task<Void, Never>?
     @ObservationIgnored private var observers: [PlaybackEventObserver] = []
     @ObservationIgnored private var widgetObserver: WidgetSnapshotObserver?
     @ObservationIgnored private var liveActivityController: LiveActivityController?
@@ -542,6 +548,13 @@ final class AppModel {
             TrackLog.i("History", "\(status) sent to YouTube for \(videoId)", about: song.videoId)
         }
         player.versionFinder = { [weak self] song in await self?.otherVersion(of: song) }
+        player.musicOnlyRequest = { ceiling.currentRequest }
+        player.musicOnlyFinder = { [sourceResolver, repository] video, request in
+            await sourceResolver.musicOnlyAudio(for: video, request: request) {
+                let row = await repository.resolveAudio(for: video, using: TrackMatcherVersions())
+                return row.videoId == video.videoId || row.isVideo || row.isPodcast ? nil : row
+            }
+        }
         engine.transitionPlanner = automix
         player.automix = automix
         player.qualityUpgrades = qualityUpgrades
@@ -649,6 +662,7 @@ final class AppModel {
     func start() {
         guard !started else { return }
         started = true
+        if UIApplication.shared.applicationState == .background { isInForeground = false }
         introduceCoverColorTheme()
         introduceSongsOverVideos()
         // YouTube's recommendations: the country and language picked in Settings, from the first
@@ -719,7 +733,7 @@ final class AppModel {
 
         // Automix measures nothing while it is off or a party is on (every device then moves
         // through the plain transition together), and at the CPU budget the listener chose.
-        trackers.append(ChangeTracker.track({ [settings, player] in !settings.smartFadeEnabled || player.isInParty }) { [automixStopped] stopped in
+        trackers.append(ChangeTracker.track({ [settings, player] in !settings.effectiveAutomix || player.isInParty }) { [automixStopped] stopped in
             automixStopped.value = stopped
         })
         // Direct source stream stands aside during a party: every member starts where the host is.
@@ -729,6 +743,7 @@ final class AppModel {
         trackers.append(ChangeTracker.track({ [sourceRegistry] in sourceRegistry.configs }, initial: false) { [weak self] _ in
             guard let self else { return }
             self.player.sources.invalidateReadAhead()
+            self.player.invalidateMusicOnlyLookups()
             self.sourceResolver.clearStillLooking()
             self.player.refreshPrefetch()
             let canSubstitute = self.sourceResolver.canSubstituteForYouTube(self.qualityCeiling.currentRequest)
@@ -738,7 +753,6 @@ final class AppModel {
             automixBudget.value = AutomixAnalysisBudget(mode)
         })
         listenTogether.start()
-        offlineSync.start(in: self)
         // Keep the audio output route snapshot fresh even while Now Playing is closed (e.g. Discord status).
         outputRouteTask?.cancel()
         outputRouteTask = AudioOutputStatus.shared.followAudioSession()
@@ -859,22 +873,39 @@ final class AppModel {
                 }
             }
         }
-        Task { [weak self] in
+        accountStartup = Task { [weak self] in
             guard let self else { return }
             await self.accounts.restore()
             if self.accounts.isSignedIn {
                 await self.refreshStreamSession()
                 Task { await self.accounts.loadChannels() }
             }
+            self.offlineSync.start(in: self)
+        }
+        Task { [weak self] in
+            guard let self else { return }
+            await self.accountStartup?.value
             // Downloads re-attach to their background session soon after launch, off the first frame.
-            try? await Task.sleep(for: .seconds(2))
+            do {
+                try await Task.sleep(for: .seconds(2))
+            } catch {
+                DebugLog.d("Downloads", "Startup interrupted")
+                return
+            }
             _ = self.downloads
-            self.offlineSync.scheduleInitialSync()
+            if UIApplication.shared.applicationState != .background {
+                self.offlineSync.catchUpIfDue()
+            }
             await self.syncLocalMusicOnWake()
         }
         Task.detached(priority: .utility) { [streamResolver] in
             await streamResolver.prewarm()
         }
+    }
+
+    func networkProxyChanged() {
+        sourceRegistry.reloadAddonRoutes()
+        Task { await refreshStreamSession() }
     }
 
     private func refreshStreamSession() async {
@@ -959,6 +990,7 @@ final class AppModel {
     func scenePhaseChanged(_ phase: ScenePhase) {
         isInForeground = phase == .active
         if phase == .active {
+            offlineSync.catchUpIfDue()
             spotifyAccount.refreshIfNeeded()
             if downloadsInitialized {
                 downloads.appDidBecomeActive()

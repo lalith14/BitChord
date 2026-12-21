@@ -755,7 +755,7 @@ final class QualityUpgradeController {
     /// one due meanwhile came late or as a hard cut. Unknown length is a yes.
     private func roomToSwap(length: TimeInterval?) -> Bool {
         guard let player, let length, length > 0 else { return true }
-        let transition = settings.smartFadeEnabled ? TimeInterval(AppSettings.crossfadeRange.upperBound) : TimeInterval(settings.crossfadeSeconds)
+        let transition = settings.effectiveAutomix ? TimeInterval(AppSettings.crossfadeRange.upperBound) : TimeInterval(settings.effectiveCrossfadeSeconds)
         let room = max(minRemaining, transition > 0 ? transition + Self.swapHold : 0)
         return length - player.engine.position >= room
     }

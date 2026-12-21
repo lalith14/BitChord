@@ -566,17 +566,20 @@ extension AppModel {
 
 // MARK: - Addon routing
 
-private struct ProxyTarget: Identifiable {
+struct ProxyTarget: Identifiable {
     let source: SourceConfig?
     let destination: String
-    var id: String { source?.id ?? "default" }
+    var network = false
+    var store: AddonProxyStore { network ? .network : .shared }
+    var id: String { network ? "network" : source?.id ?? "default" }
 
-    static func summary(_ id: String?) -> String {
+    static func summary(_ id: String?, network: Bool = false) -> String {
         do {
-            let route = try AddonProxyStore.shared.settings(for: id, includeCredentials: false)
+            let store: AddonProxyStore = network ? .network : .shared
+            let route = try store.settings(for: id, includeCredentials: false)
             switch route.mode {
-            case .inherit: return L10n.tr("addon_proxy_inherit")
-            case .direct: return id == nil ? L10n.off : L10n.tr("source_proxy_direct")
+            case .inherit: return id == nil ? L10n.tr("network_proxy") : L10n.tr("addon_proxy_inherit")
+            case .direct: return network ? L10n.off : L10n.tr("source_proxy_direct")
             case .custom: return route.transport == .http ? "HTTP" : "SOCKS5"
             }
         } catch {
@@ -597,7 +600,7 @@ private struct ProxyTarget: Identifiable {
     }
 }
 
-private struct AddonProxyEditor: View {
+struct AddonProxyEditor: View {
     let target: ProxyTarget
     let onSave: () -> Void
     @Environment(\.dismiss) private var dismiss
@@ -613,7 +616,7 @@ private struct AddonProxyEditor: View {
         NavigationStack {
             Form {
                 Section {
-                    if target.source == nil {
+                    if target.network {
                         Toggle(L10n.tr("proxy_enable"), isOn: Binding(
                             get: { draft.mode == .custom },
                             set: { draft.mode = $0 ? .custom : .direct }
@@ -621,13 +624,15 @@ private struct AddonProxyEditor: View {
                         .tint(AppTheme.switchTint)
                     } else {
                         Picker(L10n.tr("proxy_mode"), selection: $draft.mode) {
-                            Text(L10n.tr("addon_proxy_inherit")).tag(AddonProxy.Mode.inherit)
+                            Text(target.source == nil ? L10n.tr("network_proxy") : L10n.tr("addon_proxy_inherit")).tag(AddonProxy.Mode.inherit)
                             Text(L10n.tr("source_proxy_direct")).tag(AddonProxy.Mode.direct)
                             Text(L10n.tr("source_proxy_custom")).tag(AddonProxy.Mode.custom)
                         }
                     }
                 } footer: {
-                    if let source = target.source {
+                    if target.network {
+                        Text(L10n.tr("network_proxy_scope"))
+                    } else if let source = target.source {
                         Text(source.label.isEmpty ? L10n.addAddon : source.displayName)
                     } else {
                         Text(L10n.tr("addon_proxy_scope"))
@@ -674,7 +679,7 @@ private struct AddonProxyEditor: View {
                         Label(failure, systemImage: "exclamationmark.triangle").foregroundStyle(.red)
                         if !loaded {
                             Button(L10n.resetToDefault) {
-                                draft = AddonProxy(mode: target.source == nil ? .direct : .inherit)
+                                draft = AddonProxy(mode: target.network ? .direct : .inherit)
                                 loaded = true
                                 resetResult()
                             }
@@ -686,7 +691,7 @@ private struct AddonProxyEditor: View {
             .autocorrectionDisabled()
             .scrollDismissesKeyboard(.interactively)
             .disabled(testing)
-            .navigationTitle(target.source == nil ? L10n.tr("addon_proxy") : L10n.tr("source_proxy_edit"))
+            .navigationTitle(target.network ? L10n.tr("network_proxy") : target.source == nil ? L10n.tr("addon_proxy") : L10n.tr("source_proxy_edit"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -701,7 +706,7 @@ private struct AddonProxyEditor: View {
             .onAppear {
                 guard !loaded else { return }
                 do {
-                    draft = try AddonProxyStore.shared.settings(for: target.source?.id)
+                    draft = try target.store.settings(for: target.source?.id)
                     address = target.origin
                     loaded = true
                 } catch {
@@ -740,7 +745,7 @@ private struct AddonProxyEditor: View {
 
     private func save() {
         do {
-            try AddonProxyStore.shared.save(draft, for: target.source?.id)
+            try target.store.save(draft, for: target.source?.id)
             onSave()
             dismiss()
         } catch {

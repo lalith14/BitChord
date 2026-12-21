@@ -47,7 +47,7 @@ final class CollectionsStore {
     /// Called only after deletion succeeds to clear preferences and close the playlist on every tab.
     @ObservationIgnored var closePages: (String) -> Void = { _ in }
     /// Notifies offline sync when Liked Music or a playlist updates.
-    @ObservationIgnored var onLikedSongsLoaded: @MainActor ([Song]) -> Void = { _ in }
+    @ObservationIgnored var onLikedSongsLoaded: @MainActor ([Song], Bool) -> Void = { _, _ in }
     @ObservationIgnored var onPlaylistChanged: @MainActor (String, String?, String?) -> Void = { _, _, _ in }
     @ObservationIgnored var onPlaylistLoaded: @MainActor (String, DetailPage, [Song]) -> Void = { _, _, _ in }
 
@@ -112,8 +112,8 @@ final class CollectionsStore {
                 if kept.count != path.count { router.setPath(kept, for: tab) }
             }
         }
-        store.onLikedSongsLoaded = { [weak model] songs in
-            model?.offlineSync.enqueueLikedSongsIfEnabled(songs)
+        store.onLikedSongsLoaded = { [weak model] songs, hasMore in
+            model?.offlineSync.enqueueLikedSongsIfEnabled(songs, hasMore: hasMore)
         }
         store.onPlaylistChanged = { [weak model] browseId, title, artwork in
             Task { [weak model] in
@@ -237,9 +237,11 @@ final class CollectionsStore {
         let mine = libraryGeneration
         let listener = service.listenerKey
         let next: LoadState<LibraryPage>
+        var hasMoreLikes = false
         do {
             var page = try await service.library()
             if let token = page.likedContinuation {
+                hasMoreLikes = true
                 likedSync?.cancel()
                 likedSync = Task { [service] in
                     // Stops rather than seeding one account's likes into the next one's session.
@@ -260,7 +262,7 @@ final class CollectionsStore {
         if preserveExisting, next.value == nil, library.value != nil { return }
         if let pageValue = next.value {
             libraryStale = false
-            onLikedSongsLoaded(pageValue.likedSongs)
+            onLikedSongsLoaded(pageValue.likedSongs, hasMoreLikes)
         }
         library = next
         libraryListener = listener

@@ -51,6 +51,15 @@ struct DriveBackupScreen: View {
     @ViewBuilder
     private var driveAccountSection: some View {
         SettingsGroup(header: "Google Drive", topSpacing: 8) {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("BitChord uses your Google name and email to identify your account. Replay, settings, search history and device details sync to a hidden folder in Google Drive.")
+                Text("Back Up & Sync Now also saves downloaded songs, artwork and collection details in My Drive › BitChord Backups › Downloads when access is granted. Automatic downloads backup is optional.")
+                Text("BitChord can manage files it creates or you share with it. Backups go directly to Google and stay in Drive after you disconnect.")
+            }
+            .font(.subheadline)
+            .foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+
             if manager.isConnected {
                 LabeledContent("Google Account", value: manager.accountEmail ?? "")
                 if !manager.needsDevice, let lastSyncAt = manager.lastSyncAt {
@@ -86,10 +95,6 @@ struct DriveBackupScreen: View {
                 }
                 .disabled(manager.isSyncing || downloadsBackup.isRunning)
             } else {
-                Text("Back up Replay, settings and search history in BitChord’s private Google Drive folder. Downloaded songs are saved separately in My Drive › BitChord Backups.")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-
                 if let status = manager.statusText ?? (downloadsBackup.isRunning ? downloadsBackup.statusText : nil) {
                     HStack(spacing: 10) {
                         ProgressView()
@@ -129,7 +134,10 @@ struct DriveBackupScreen: View {
 
     @ViewBuilder
     private var scheduleSection: some View {
-        SettingsGroup(header: "Schedule & Device") {
+        SettingsGroup(
+            header: "Schedule & Device",
+            footer: "iOS decides when background sync runs. BitChord also checks for overdue backups when you open the app. Choose Off to stop automatic backups, including downloads."
+        ) {
             Picker("Automatic Sync", selection: Binding(
                 get: { manager.frequency },
                 set: { manager.setFrequency($0) }

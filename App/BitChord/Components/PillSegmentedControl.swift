@@ -29,6 +29,7 @@ struct PillSegmentedControl<Value: Hashable>: View {
     @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
     @Environment(AppSettings.self) private var settings: AppSettings?
 
+    var glass = GlassAppearance()
     @Namespace private var pillNamespace
     @State private var containerWidth: CGFloat = 0
     @State private var scrollLeftFade: CGFloat = 0
@@ -57,6 +58,11 @@ struct PillSegmentedControl<Value: Hashable>: View {
         colorScheme == .dark
             ? Color(white: highContrast ? 0.42 : 0.22).opacity(0.88)
             : .white
+    }
+
+    private var labelColor: Color {
+        guard glass.optimized, !highContrast else { return .secondary }
+        return colorScheme == .dark ? .white.opacity(0.66) : .black.opacity(0.64)
     }
 
     private var shouldScroll: Bool {
@@ -147,7 +153,7 @@ struct PillSegmentedControl<Value: Hashable>: View {
         } label: {
             Text(option.title)
                 .font(.subheadline.weight(selected ? .semibold : .medium))
-                .foregroundStyle(selected || highContrast ? Color.primary : Color.secondary)
+                .foregroundStyle(selected || highContrast ? Color.primary : labelColor)
                 .lineLimit(1)
                 .fixedSize(horizontal: !equalWidth, vertical: false)
                 .padding(.horizontal, Self.labelHorizontalPadding)

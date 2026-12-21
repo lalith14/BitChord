@@ -90,7 +90,7 @@ struct StreamURLProbe: Sendable {
 
     private static func read(_ request: URLRequest, session: URLSession, videoId: String?) async -> Check {
         do {
-            let (bytes, response) = try await session.bytes(for: request)
+            let (bytes, response) = try await session.musicSession().bytes(for: request)
             // Stop the multi-megabyte transfer once the sample has answered the check.
             defer { bytes.task.cancel() }
             guard let http = response as? HTTPURLResponse else { return .unreachable }

@@ -1,5 +1,6 @@
 // Google Drive appDataFolder OAuth, REST v3 client, and cross-device Replay sync compatible with BitChord Android.
 import AuthenticationServices
+import BackgroundTasks
 import BitChordCore
 import CryptoKit
 import Downloads
@@ -114,6 +115,20 @@ enum GzipCodec {
             } while status != Z_STREAM_END && stream.avail_out == 0
         }
         return output
+    }
+}
+
+// Keep automatic transfers off metered routes even if the network changes mid-upload.
+private enum DriveTransfer {
+    @TaskLocal static var unmeteredOnly = false
+
+    static func request(_ original: URLRequest) -> URLRequest {
+        guard unmeteredOnly else { return original }
+        var request = original
+        request.allowsCellularAccess = false
+        request.allowsExpensiveNetworkAccess = false
+        request.allowsConstrainedNetworkAccess = false
+        return request
     }
 }
 
@@ -238,7 +253,7 @@ final class DriveAuthSession: NSObject, ASWebAuthenticationPresentationContextPr
     func validAccessToken(requiringFileScope: Bool = false) async throws -> String {
         do {
             if requiringFileScope && !hasFileScope {
-                return try await signIn(scope: Self.combinedScope, includeGrantedScopes: true)
+                throw NSError(domain: "DriveAuth", code: 401, userInfo: [NSLocalizedDescriptionKey: "Google Drive folder access required"])
             }
             if let token = DriveKeychain.load(account: Self.accessTokenKey),
                let expRaw = DriveKeychain.load(account: Self.expiresAtKey),
@@ -250,7 +265,7 @@ final class DriveAuthSession: NSObject, ASWebAuthenticationPresentationContextPr
                let clientId = Self.resolvedClientId() {
                 let refreshed = try await refreshAccessToken(refreshToken: refresh, clientId: clientId)
                 if requiringFileScope && !hasFileScope {
-                    return try await signIn(scope: Self.combinedScope, includeGrantedScopes: true)
+                    throw NSError(domain: "DriveAuth", code: 401, userInfo: [NSLocalizedDescriptionKey: "Google Drive folder access required"])
                 }
                 return refreshed
             }
@@ -419,7 +434,7 @@ final class DriveAuthSession: NSObject, ASWebAuthenticationPresentationContextPr
             components.queryItems = params.map { URLQueryItem(name: $0.key, value: $0.value) }
             req.httpBody = components.percentEncodedQuery?.data(using: .utf8)
 
-            let (data, response) = try await URLSession.shared.data(for: req)
+            let (data, response) = try await URLSession.shared.data(for: DriveTransfer.request(req))
             guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
                 let text = String(data: data, encoding: .utf8) ?? "Token exchange failed"
                 throw NSError(
@@ -764,7 +779,7 @@ enum DriveApi {
             var putReq = URLRequest(url: uploadURL)
             putReq.httpMethod = "PUT"
             putReq.setValue(mimeType, forHTTPHeaderField: "Content-Type")
-            let (respData, putResponse) = try await URLSession.shared.upload(for: putReq, fromFile: fileURL)
+            let (respData, putResponse) = try await URLSession.shared.upload(for: DriveTransfer.request(putReq), fromFile: fileURL)
             guard let http = putResponse as? HTTPURLResponse else {
                 throw URLError(.badServerResponse)
             }
@@ -818,7 +833,7 @@ enum DriveApi {
 
     private static func execute(_ req: URLRequest) async throws -> (Data, HTTPURLResponse) {
         do {
-            let (data, response) = try await URLSession.shared.data(for: req)
+            let (data, response) = try await URLSession.shared.data(for: DriveTransfer.request(req))
             guard let http = response as? HTTPURLResponse else {
                 throw URLError(.badServerResponse)
             }
@@ -1353,39 +1368,115 @@ final class DriveBackupManager {
         }
     }
 
-    func syncIfDueOnLaunch(
-        stats: ReplayListeningStats,
-        downloadLibrary: DownloadLibrary? = nil,
-        isMetered: Bool
-    ) {
-        guard isConnected, frequency != .off, !isSyncing else { return }
-        if !overCellular && isMetered { return }
-        // A saved account can outlive its OAuth build configuration. Avoid triggering a
-        // sign-in alert on launch and leave the separate Downloads schedule independent.
-        let replayDue = !needsDevice && DriveAuthSession.isConfigured
-            && (lastSyncAt.map { Date().timeIntervalSince($0) >= frequency.intervalSeconds } ?? true)
-        let downloadsBackup = DriveDownloadsBackup.shared
-        let downloadsDue: Bool
-        if downloadLibrary != nil,
-           downloadsBackup.autoBackupEnabled,
-           hasDownloadsFileScope,
-           !downloadsBackup.isRunning {
-            if let lastDownloads = downloadsBackup.lastBackupAt,
-               Date().timeIntervalSince(lastDownloads) < frequency.intervalSeconds {
-                downloadsDue = false
-            } else {
-                downloadsDue = true
-            }
-        } else {
-            downloadsDue = false
+    // MARK: - Automatic Drive sync
+
+    private static let backgroundID = "com.music.bitchord.drive-sync"
+    @ObservationIgnored private var scheduleTracker: ChangeTracker?
+
+    private struct Schedule: Equatable {
+        let replay: Date?
+        let downloads: Date?
+        var next: Date? { [replay, downloads].compactMap { $0 }.min() }
+    }
+
+    private var schedule: Schedule {
+        guard isConnected, frequency != .off, DriveAuthSession.isConfigured else {
+            return Schedule(replay: nil, downloads: nil)
         }
-        guard replayDue || downloadsDue else { return }
-        Task {
-            if replayDue {
-                await syncNow(stats: stats)
+        let songs = DriveDownloadsBackup.shared
+        let interval = frequency.intervalSeconds
+        func due(_ last: Date?) -> Date {
+            last?.addingTimeInterval(interval) ?? .distantPast
+        }
+        return Schedule(
+            replay: needsDevice ? nil : due(lastSyncAt),
+            downloads: songs.autoBackupEnabled && hasDownloadsFileScope ? due(songs.lastCheckAt) : nil
+        )
+    }
+
+    static func registerBackgroundSync() {
+        guard !RootView.isUnitTestHost else { return }
+        let registered = BGTaskScheduler.shared.register(forTaskWithIdentifier: backgroundID, using: .main) { task in
+            let work = Task { @MainActor in
+                let manager = DriveBackupManager.shared
+                var success = false
+                defer {
+                    manager.updateSchedule()
+                    task.setTaskCompleted(success: success && !Task.isCancelled)
+                }
+                guard manager.schedule.next != nil else { success = true; return }
+                guard !Task.isCancelled, UIApplication.shared.isProtectedDataAvailable,
+                      let app = SystemAppAccess.model() else { return }
+                do {
+                    // NWPathMonitor starts offline on a cold launch.
+                    for _ in 0..<10 {
+                        if app.network.status.isOnline { break }
+                        try await Task.sleep(for: .milliseconds(100))
+                    }
+                    try Task.checkCancellation()
+                    success = await manager.syncIfDue(in: app)
+                } catch {
+                    driveLog.debug("Drive sync expired during network startup")
+                }
             }
-            if downloadsDue, let downloadLibrary {
-                await downloadsBackup.backUpDownloads(library: downloadLibrary, interactive: false)
+            task.expirationHandler = { work.cancel() }
+        }
+        guard registered else {
+            driveLog.error("Could not register Drive background sync")
+            return
+        }
+        shared.scheduleTracker = ChangeTracker.track({ DriveBackupManager.shared.schedule }) { _ in
+            DriveBackupManager.shared.updateSchedule()
+        }
+    }
+
+    private func updateSchedule() {
+        guard let next = schedule.next else {
+            BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: Self.backgroundID)
+            return
+        }
+        let request = BGProcessingTaskRequest(identifier: Self.backgroundID)
+        request.requiresNetworkConnectivity = true
+        // Retry overdue work without repeatedly waking for a locked device or an expired grant.
+        request.earliestBeginDate = next > Date() ? next : Date(timeIntervalSinceNow: 3600)
+        do {
+            try BGTaskScheduler.shared.submit(request)
+        } catch {
+            driveLog.warning("Unable to schedule Drive sync: \(error.localizedDescription, privacy: .private)")
+        }
+    }
+
+    /// Launch catch-up and iOS background wakes share the same silent authorization and lock.
+    @discardableResult
+    func syncIfDue(in app: AppModel) async -> Bool {
+        let songs = DriveDownloadsBackup.shared
+        let now = Date()
+        guard let next = schedule.next, next <= now else { return true }
+        let network = app.network.status
+        guard !Task.isCancelled, !isSyncing, !songs.isRunning, network.isOnline,
+              overCellular || network.isMetered == false else { return false }
+        isSyncing = true
+        defer { isSyncing = false; statusText = nil }
+        return await DriveTransfer.$unmeteredOnly.withValue(!overCellular) {
+            do {
+                // Verify the connected account even on a downloads-only wake.
+                let token = try await replayToken(interactive: false)
+                try Task.checkCancellation()
+                if let date = schedule.replay, date <= now {
+                    try await performSync(token: token, stats: app.replayStats)
+                }
+                try Task.checkCancellation()
+                statusText = nil
+                if let date = schedule.downloads, date <= now {
+                    let current = app.network.status
+                    guard current.isOnline, overCellular || current.isMetered == false else { return false }
+                    await songs.backUpDownloads(library: app.downloadLibrary, interactive: false)
+                    return !Task.isCancelled && songs.lastError == nil && (songs.lastCheckAt ?? .distantPast) >= now
+                }
+                return true
+            } catch {
+                driveLog.error("Automatic Drive sync deferred: \(error.localizedDescription, privacy: .private)")
+                return false
             }
         }
     }
@@ -1504,6 +1595,7 @@ final class DriveBackupManager {
                 )
             }
             let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0"
+            try Task.checkCancellation()
             let manifest = DeviceManifest(
                 schema: 1,
                 deviceId: myId,

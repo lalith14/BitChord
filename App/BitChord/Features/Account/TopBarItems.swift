@@ -91,6 +91,15 @@ extension View {
 }
 
 private struct AppTopBarItems: ViewModifier {
+    var glass = GlassAppearance()
+
+    private var usesArtworkHeader: Bool {
+        switch placement.route {
+        case .album, .playlist, .artist: return true
+        default: return false
+        }
+    }
+
     let placement: TopBarPlacement
     @Environment(AppRouter.self) private var router
 
@@ -108,6 +117,22 @@ private struct AppTopBarItems: ViewModifier {
         let showsAccountItem = keepRootItems || placement.showsAccountButton
 
         content
+            .overlay(alignment: .top) {
+                if glass.progressive && !usesArtworkHeader {
+                    GeometryReader { geometry in
+                        let top = geometry.safeAreaInsets.top
+                        if top > 0 {
+                            // A large title or a search field increases the reported inset.
+                            // Keep the blur above those controls as the bar expands.
+                            TopEdgeBlur()
+                                .frame(height: min(top + 12, 110))
+                                .ignoresSafeArea(edges: .top)
+                        }
+                    }
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+                }
+            }
             .background {
                 TopBarNavigationRedraw(
                     playerPresented: router.nowPlaying.isPresented,

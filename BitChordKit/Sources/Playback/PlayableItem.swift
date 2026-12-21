@@ -165,7 +165,7 @@ extension PlayableItem.Source {
             return OpenedAudio(asset: try await factory(), loudnessDb: nil, declaredFormat: nil)
         case .stream(let factory):
             let stream = try await factory()
-            guard try stream.addonProxySession() == nil else { throw AddonProxy.Failure.unsupportedStream }
+            guard try stream.routedProxySession() == nil else { throw AddonProxy.Failure.unsupportedStream }
             return OpenedAudio(asset: Self.asset(for: stream), loudnessDb: stream.loudnessDb, declaredFormat: Self.declared(stream))
         case .resolvedAsset(let factory):
             let (asset, stream) = try await factory()

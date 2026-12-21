@@ -468,11 +468,12 @@ private struct PlayerSongMenuOverlay: View {
         FrostedMenuRow(
             symbol: "speedometer",
             label: L10n.playbackSpeed,
-            value: PlaybackSpeedPicker.label(for: player.settings.playbackSpeed),
+            value: player.settings.pureAudio ? "1× · Pure Audio" : PlaybackSpeedPicker.label(for: player.settings.playbackSpeed),
             identifier: "songActions.playbackSpeed"
         ) {
             withAnimation(.snappy(duration: 0.24)) { subPanel = .playbackSpeed }
         }
+        .disabled(player.settings.pureAudio)
         SleepTimerMenuRow {
             withAnimation(.snappy(duration: 0.24)) { subPanel = .sleepTimer }
         }

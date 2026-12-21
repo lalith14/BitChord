@@ -388,7 +388,7 @@ actor InnerTubeStreamExtractor {
             signatureTimestamp: signatureTimestamp, auth: sessionAuth, poToken: poToken,
             language: language(), cpn: Self.newCpn(), now: now(), embed: embed
         )
-        let (data, response) = try await session.data(for: request)
+        let (data, response) = try await session.musicSession().data(for: request)
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         guard status == 200 else {
             throw StreamResolutionError.noPlayableStream(detail: "\(profile.clientName) player HTTP \(status)")
@@ -419,7 +419,7 @@ actor InnerTubeStreamExtractor {
         request.setValue(EmbedConfig.embedUrl, forHTTPHeaderField: "Referer")
         request.setValue("text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8", forHTTPHeaderField: "Accept")
         request.setValue("en-us,en;q=0.5", forHTTPHeaderField: "Accept-Language")
-        let (data, response) = try await session.data(for: request)
+        let (data, response) = try await session.musicSession().data(for: request)
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         guard status == 200, let html = String(data: data, encoding: .utf8) else {
             throw StreamResolutionError.noPlayableStream(detail: "embed page HTTP \(status)")

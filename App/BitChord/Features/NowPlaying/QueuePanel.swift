@@ -569,12 +569,8 @@ private struct QueueGlassCapsule: ViewModifier {
         let shape = Capsule(style: .continuous)
         content
             .background {
-                if #available(iOS 26.0, *) {
-                    shape.fill(Color.white.opacity(opacity * 0.5))
-                        .glassEffect(.clear.tint(Color.black.opacity(0.24)).interactive(), in: shape)
-                } else {
-                    shape.fill(Color.white.opacity(opacity))
-                }
+                PlayerGlassFill(shape: shape, fill: Color.white.opacity(opacity * 0.5),
+                                    tint: Color.black.opacity(0.24), fallback: Color.white.opacity(opacity))
             }
             .overlay {
                 shape.strokeBorder(Color.white.opacity(0.16), lineWidth: 0.5)
@@ -631,7 +627,7 @@ private struct QueuePlaybackControls: View {
         let shuffle = player.shuffleEnabled
         let repeatMode = player.repeatMode
         let autoplay = player.isAutoplayEnabled
-        let autoMix = player.settings.smartFadeEnabled
+        let autoMix = player.settings.effectiveAutomix
         HStack(spacing: 8) {
             pill(.shuffle, active: shuffle, label: shuffle ? L10n.shuffleOn : L10n.shuffleOff) {
                 guard shuffleTaps.allow() else { return }
@@ -659,6 +655,8 @@ private struct QueuePlaybackControls: View {
                 Haptics.shared.play(autoMix ? .toggleOff : .toggleOn)
                 player.settings.smartFadeEnabled.toggle()
             }
+            .disabled(player.settings.pureAudio)
+            .opacity(player.settings.pureAudio ? 0.45 : 1)
             .accessibilityValue(autoMix ? L10n.enabled : L10n.off)
             .accessibilityIdentifier("nowPlaying.automix")
         }

@@ -6,6 +6,72 @@ import UIKit
 // SearchField, QueueActionNotice, ArtworkBackdrop}.kt. Android faked Apple's materials with a
 // haze library; SwiftUI's materials are the real thing.
 
+/// Effective style shared by app-owned surfaces, independent of system tab bar styling.
+@MainActor
+struct GlassAppearance: DynamicProperty {
+    @Environment(AppSettings.self) private var settings: AppSettings?
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+
+    var solid: Bool {
+        reduceTransparency || settings?.reduceDynamicBlur == true || settings?.liquidGlass == false
+    }
+
+    var refracting: Bool {
+        if #available(iOS 26, *) { return !solid && settings?.glassPerformance != true }
+        return false
+    }
+
+    var optimized: Bool {
+        if #available(iOS 26, *) { return !solid && settings?.glassPerformance == true }
+        return false
+    }
+
+    var progressive: Bool { !solid && settings?.progressiveBlur == true }
+}
+
+/// Fixed highlights follow the shape without sampling the screen or tracking motion.
+@available(iOS 26, *)
+enum GlassFinish {
+    static func shading(_ base: Color, dark: Bool) -> LinearGradient {
+        LinearGradient(stops: [
+            .init(color: base.mix(with: .white, by: dark ? 0.045 : 0.32), location: 0),
+            .init(color: base, location: 0.22),
+            .init(color: base.mix(with: .black, by: dark ? 0.10 : 0.03), location: 0.76),
+            .init(color: base.mix(with: .white, by: dark ? 0.025 : 0.14), location: 1)
+        ], startPoint: .top, endPoint: .bottom)
+    }
+
+    static func rim(dark: Bool) -> LinearGradient {
+        LinearGradient(stops: [
+            .init(color: .white.opacity(dark ? 0.52 : 0.95), location: 0),
+            .init(color: .white.opacity(dark ? 0.20 : 0.55), location: 0.18),
+            .init(color: (dark ? Color.white : .black).opacity(0.08), location: 0.54),
+            .init(color: (dark ? Color.white : .black).opacity(dark ? 0.17 : 0.13), location: 0.85),
+            .init(color: (dark ? Color.white : .black).opacity(dark ? 0.37 : 0.18), location: 1)
+        ], startPoint: UnitPoint(x: 0.48, y: 0), endPoint: UnitPoint(x: 0.52, y: 1))
+    }
+}
+
+/// Background only, so changing the glass style never replaces the button or its gesture.
+struct PlayerGlassFill<S: InsettableShape>: View {
+    let shape: S
+    let fill: Color
+    let tint: Color
+    let fallback: Color
+    var glass = GlassAppearance()
+
+    var body: some View {
+        if #available(iOS 26, *), glass.refracting {
+            shape.fill(fill).glassEffect(.clear.tint(tint).interactive(), in: shape)
+        } else if #available(iOS 26, *), !glass.solid {
+            // The surrounding control already draws its own selection rim.
+            shape.fill(GlassFinish.shading(tint, dark: true)).overlay(shape.fill(fill))
+        } else {
+            shape.fill(fallback)
+        }
+    }
+}
+
 /// A frosted bar background (FrostedTopBar.kt), or a solid one with "Reduce dynamic blur" on.
 struct FrostedBackground: View {
     var reduceBlur = false
@@ -100,15 +166,16 @@ struct SearchField: View {
 }
 
 private struct ToastSurfaceModifier<SurfaceShape: InsettableShape>: ViewModifier {
+    var glass = GlassAppearance()
     let shape: SurfaceShape
     var reduceBlur: Bool = false
 
     func body(content: Content) -> some View {
         content
             .background {
-                if reduceBlur {
+                if reduceBlur || glass.solid {
                     shape.fill(Color(.secondarySystemBackground))
-                } else if #available(iOS 26.0, *) {
+                } else if #available(iOS 26.0, *), glass.refracting {
                     shape.fill(Color.clear)
                         .glassEffect(.regular, in: shape)
                 } else {
@@ -116,7 +183,7 @@ private struct ToastSurfaceModifier<SurfaceShape: InsettableShape>: ViewModifier
                 }
             }
             .overlay {
-                if reduceBlur {
+                if !glass.refracting || reduceBlur {
                     shape.strokeBorder(AppTheme.glassEdgeColor, lineWidth: 0.5)
                 } else if #unavailable(iOS 26.0) {
                     shape.strokeBorder(AppTheme.glassEdgeColor, lineWidth: 0.5)
@@ -340,13 +407,12 @@ struct PlayerSheetGlassBackdrop: View {
     var tintWash: Color? = nil
     var cornerRadius: CGFloat = 26
 
-    @Environment(AppSettings.self) private var settings: AppSettings?
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    var glass = GlassAppearance()
 
     private static let fallbackCharcoal = Color(red: 0x14 / 255, green: 0x14 / 255, blue: 0x16 / 255)
 
     var body: some View {
-        let reduceBlur = (settings?.reduceDynamicBlur ?? false) || reduceTransparency
+        let reduceBlur = glass.solid
         let blurIntensity: CGFloat = 0.45
         let topSmoke: Double = 0.15
         let midSmoke: Double = 0.28
@@ -429,12 +495,9 @@ private struct LiquidGlassSurface<S: InsettableShape>: ViewModifier {
     let reduceBlurOverride: Bool?
 
     @Environment(\.colorScheme) private var colorScheme
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
-    @Environment(AppSettings.self) private var settings: AppSettings?
+    var glass = GlassAppearance()
 
-    private var reduceBlur: Bool {
-        (reduceBlurOverride ?? settings?.reduceDynamicBlur ?? false) || reduceTransparency
-    }
+    private var reduceBlur: Bool { glass.solid || reduceBlurOverride == true }
 
     @ViewBuilder
     func body(content: Content) -> some View {
@@ -460,7 +523,7 @@ private struct LiquidGlassSurface<S: InsettableShape>: ViewModifier {
             content
                 .background(fallbackFill, in: shape)
                 .overlay(shape.strokeBorder(dark ? Color.white.opacity(0.12) : AppTheme.glassEdgeColor, lineWidth: 0.6))
-        } else if #available(iOS 26.0, *) {
+        } else if #available(iOS 26.0, *), glass.refracting {
             let glassTint = dark ? Color.black.opacity(0.45) : Color.white.opacity(0.28)
             content
                 .background {
@@ -471,6 +534,12 @@ private struct LiquidGlassSurface<S: InsettableShape>: ViewModifier {
                     in: shape
                 )
                 .overlay(shape.strokeBorder(rimGradient, lineWidth: 0.65))
+        } else if #available(iOS 26, *), glass.optimized {
+            content
+                .background {
+                    shape.fill(GlassFinish.shading(dark ? baseDarkFill : baseLightFill, dark: dark))
+                }
+                .overlay(shape.strokeBorder(GlassFinish.rim(dark: dark), lineWidth: 0.8))
         } else {
             content
                 .background(.ultraThinMaterial, in: shape)

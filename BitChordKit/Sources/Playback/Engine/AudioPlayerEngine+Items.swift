@@ -130,9 +130,12 @@ extension AudioPlayerEngine {
     /// only while the DSP chain would change it; everything else is processed (the tap also feeds
     /// the live silence detector).
     func desiredSignalPath(for entry: DeckEntry, on deck: PlaybackDeck) -> PlaybackSignalPath {
+        // Keep the native Atmos path. For stereo, bypass the tap even for lossy sources.
         switch entry.content {
         case .dolbyAtmos:
             return .spatialPassthrough
+        case _ where bypassProcessing:
+            return .bitTransparent
         case .lossless:
             let alters = deck.binding.processor?.altersSignal(for: entry.item, loudnessDb: entry.loudnessDb) ?? false
             return alters ? .processed : .bitTransparent

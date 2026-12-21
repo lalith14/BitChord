@@ -330,7 +330,7 @@ public final class HTTPAudioSource: AudioRangeDataSource, @unchecked Sendable {
             request.setValue(openEnded ? "bytes=\(position)-" : "bytes=\(position)-\(chunkEnd - 1)", forHTTPHeaderField: "Range")
             source.logRequest(position..<chunkEnd)
             chunk = Chunk(url: stream.url, start: position, end: chunkEnd)
-            let session = try stream.addonProxySession() ?? source.session
+            let session = try stream.routedProxySession() ?? source.session
             events = HTTPAudioSource.events(for: request, session: session).makeAsyncIterator()
         }
 

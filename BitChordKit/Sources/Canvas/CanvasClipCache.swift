@@ -85,7 +85,7 @@ public final class CanvasClipCache: Sendable {
         if primary.isCanvasHLS { return primary }
         if let cached = localFile(for: primary) { return cached }
         do {
-            let (data, response) = try await session.data(from: primary)
+            let (data, response) = try await session.musicSession().data(from: primary)
             let status = (response as? HTTPURLResponse)?.statusCode ?? -1
             if status / 100 == 2, !data.isEmpty, let stored = store(data, for: primary) {
                 return stored

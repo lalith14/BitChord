@@ -434,7 +434,7 @@ public actor InnerTubeClient {
     func send(_ request: URLRequest, label: String) async throws -> (Data, HTTPURLResponse) {
         var request = request
         if request.timeoutInterval > BitChordHTTP.requestTimeout { request.timeoutInterval = BitChordHTTP.requestTimeout }
-        let (data, response) = try await session.data(for: request)
+        let (data, response) = try await session.musicSession().data(for: request)
         guard let http = response as? HTTPURLResponse else {
             throw InnerTubeError.invalidResponse("\(label): not an HTTP response")
         }

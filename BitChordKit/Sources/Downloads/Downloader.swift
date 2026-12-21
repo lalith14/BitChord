@@ -222,7 +222,7 @@ struct Downloader: Sendable {
         request.setValue("bytes=0-0", forHTTPHeaderField: "Range")
         do {
             let (_, response) = try await performHTTP(request, allowsMeteredNetwork: allowsMeteredNetwork, label: "contentLength") { req in
-                try await (stream.addonProxySession() ?? http).data(for: req)
+                try await (stream.routedProxySession() ?? http).data(for: req)
             }
             let range = (response as? HTTPURLResponse)?.value(forHTTPHeaderField: "Content-Range")
             guard let total = range?.split(separator: "/").last.flatMap({ Int64($0) }), total > 0 else { return nil }
@@ -324,7 +324,7 @@ struct Downloader: Sendable {
         // Streamed, not `data(for:)`: a server that ignores the Range sends the whole track, and
         // only the first 32 bytes are wanted. Retries transient TLS/network blips automatically.
         return try await performHTTP(request, allowsMeteredNetwork: allowsMeteredNetwork, label: "probe") { req in
-            let (bytes, response) = try await (stream.addonProxySession() ?? http).bytes(for: req)
+            let (bytes, response) = try await (stream.routedProxySession() ?? http).bytes(for: req)
             defer { bytes.task.cancel() }
             let status = (response as? HTTPURLResponse)?.statusCode ?? 0
             guard (200..<300).contains(status) else { return .refused(status: status) }
@@ -460,7 +460,7 @@ struct Downloader: Sendable {
         var request = URLRequest(url: url)
         for (name, value) in stream.headers { request.setValue(value, forHTTPHeaderField: name) }
         let (data, response) = try await performHTTP(request, allowsMeteredNetwork: allowsMeteredNetwork, label: what) { req in
-            try await (stream.addonProxySession() ?? http).data(for: req)
+            try await (stream.routedProxySession() ?? http).data(for: req)
         }
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         guard (200..<300).contains(status) else { throw OfflinePackageError("\(what) failed (HTTP \(status))") }
@@ -516,7 +516,7 @@ struct Downloader: Sendable {
             request.allowsExpensiveNetworkAccess = metered
             request.allowsConstrainedNetworkAccess = metered
             // The shared background transport has no per-request proxy. Never give it a routed URL.
-            let routed = try stream.addonProxySession()
+            let routed = try stream.routedProxySession()
             do {
                 if let routed {
                     return try await downloadViaHTTP(request, session: routed, progress: progress)

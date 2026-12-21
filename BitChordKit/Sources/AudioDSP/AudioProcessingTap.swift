@@ -34,7 +34,7 @@ extension DSPChain {
     /// separate processor set per player for the same reason).
     ///
     /// Seeks need nothing from the caller: a block that doesn't follow on from
-    /// the previous one flushes the filters (see `process(_:sourceFramePosition:)`).
+    /// the previous one flushes the filters (see `process(_:sourceFramePosition:sourceFrameEnd:)`).
     /// When skipping silence live, seek with tight tolerances: the detector
     /// only treats a landing within 50 ms of what `expectSeek(toFrame:)`
     /// announced as the same silence, and AVPlayer's default tolerance can be wider.
@@ -101,11 +101,11 @@ private let dspTapProcess: MTAudioProcessingTapProcessCallback = { tap, numberFr
     dspChain(tap)._withUnsafeGuaranteedRef { chain in
         let sampleRate = chain.format.pointee.sampleRate
         guard sampleRate > 0 else { return }
-        var position: Int64?
-        if timeRange.start.isValid && timeRange.start.isNumeric {
-            position = Int64((timeRange.start.seconds * sampleRate).rounded())
-        }
-        chain.process(bufferList: bufferListInOut, frameCount: Int(numberFramesOut.pointee), sourceFramePosition: position)
+        let position = timeRange.start.isNumeric ? Int64(exactly: (timeRange.start.seconds * sampleRate).rounded()) : nil
+        let end = timeRange.duration.isNumeric && timeRange.duration.seconds > 0
+            ? Int64(exactly: (timeRange.end.seconds * sampleRate).rounded()) : nil
+        chain.process(bufferList: bufferListInOut, frameCount: Int(numberFramesOut.pointee),
+                      sourceFramePosition: position, sourceFrameEnd: end)
         if flagsOut.pointee & kMTAudioProcessingTapFlag_EndOfStream != 0 {
             chain.finish()
         }

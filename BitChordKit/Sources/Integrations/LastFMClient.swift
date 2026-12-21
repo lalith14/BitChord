@@ -66,6 +66,10 @@ public struct LastFMConfiguration: Hashable, Sendable {
     /// Whether API calls can be signed: both the key and the secret are present.
     public var isConfigured: Bool { !apiKey.isEmpty && !secret.isEmpty }
 
+    /// A managed login has its own opaque Keychain session. Never send it to a custom endpoint.
+    fileprivate var isManaged: Bool { sessionKey?.hasPrefix(LastFMRelay.prefix) == true }
+    fileprivate var canSubmit: Bool { isManaged ? LastFMRelay.url != nil : isConfigured }
+
     /// Normalises a user-supplied endpoint the way `LastFM.normalizeEndpoint`
     /// does: requires http/https with a host and no query/fragment, drops a
     /// bare `/` path in favour of `/2.0`, and guarantees a trailing slash.
@@ -171,6 +175,65 @@ public struct LastFMSessionInfo: Hashable, Sendable {
     }
 }
 
+/// Browser sessions use a dedicated HTTPS service. No password or personal API settings go there.
+public enum LastFMRelay {
+    fileprivate static let prefix = "bcfm1."
+
+    public static var url: URL? {
+        guard let host = Bundle.main.object(forInfoDictionaryKey: "LASTFM_RELAY_HOST") as? String,
+              !host.isEmpty, host.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "." || $0 == "-") })
+        else { return nil }
+        var parts = URLComponents()
+        parts.scheme = "https"
+        parts.host = host
+        parts.path = "/api/lastfm"
+        return parts.url
+    }
+
+    private final class NoRedirect: NSObject, URLSessionTaskDelegate {
+        func urlSession(_ session: URLSession, task: URLSessionTask,
+                        willPerformHTTPRedirection response: HTTPURLResponse,
+                        newRequest request: URLRequest, completionHandler: @escaping @Sendable (URLRequest?) -> Void) {
+            completionHandler(nil)
+        }
+    }
+
+    public static func exchange(code: String, verifier: String) async throws -> LastFMSessionInfo {
+        do {
+            let data = try await post(["method": "auth.getSession", "code": code, "verifier": verifier])
+            let auth = try JSONDecoder().decode(LastFMAuthentication.self, from: data)
+            guard auth.session.key.hasPrefix(prefix), !auth.session.name.isEmpty else { throw LastFMError.missingSession }
+            return LastFMSessionInfo(username: auth.session.name, sessionKey: auth.session.key)
+        } catch {
+            TrackLog.w("Scrobbling", "Last.fm browser exchange failed")
+            throw error
+        }
+    }
+
+    fileprivate static func post(_ fields: [String: String]) async throws -> Data {
+        do {
+            guard let url else { throw LastFMError.missingCredentials }
+            var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 20)
+            request.httpMethod = "POST"
+            request.httpShouldHandleCookies = false
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            request.httpBody = try JSONEncoder().encode(fields)
+            let (data, response) = try await BitChordHTTP.session.data(for: request, delegate: NoRedirect())
+            guard let http = response as? HTTPURLResponse else { throw URLError(.badServerResponse) }
+            if let failure = try? JSONDecoder().decode(LastFMErrorBody.self, from: data) {
+                throw LastFMError(code: failure.error, message: failure.message)
+            }
+            guard http.statusCode == 200 else {
+                throw LastFMError(code: http.statusCode, message: HTTPURLResponse.localizedString(forStatusCode: http.statusCode))
+            }
+            return data
+        } catch {
+            TrackLog.w("Scrobbling", "Last.fm relay request failed")
+            throw error
+        }
+    }
+}
+
 /// Last.fm / Libre.fm API client (ports `LastFM.kt`).
 ///
 /// Browser login is `requestToken()`, then the user approves
@@ -199,7 +262,7 @@ public actor LastFMClient {
     public func currentConfiguration() -> LastFMConfiguration { configuration }
 
     public func status() -> LastFMStatus {
-        configuration.isConfigured ? .ready(sessionKey: configuration.sessionKey) : .missingCredentials
+        configuration.canSubmit ? .ready(sessionKey: configuration.sessionKey) : .missingCredentials
     }
 
     // MARK: - Auth
@@ -274,7 +337,7 @@ public actor LastFMClient {
         trackNumber: Int? = nil,
         durationSeconds: Int? = nil
     ) async throws {
-        guard configuration.isConfigured else { throw LastFMError.missingCredentials }
+        guard configuration.canSubmit else { throw LastFMError.missingCredentials }
         guard configuration.sessionKey != nil else { throw LastFMError.missingSession }
         var extra = ["artist": artist, "track": track]
         if let album { extra["album"] = album }
@@ -291,7 +354,7 @@ public actor LastFMClient {
         trackNumber: Int? = nil,
         durationSeconds: Int? = nil
     ) async throws {
-        guard configuration.isConfigured else { throw LastFMError.missingCredentials }
+        guard configuration.canSubmit else { throw LastFMError.missingCredentials }
         guard configuration.sessionKey != nil else { throw LastFMError.missingSession }
         var extra = ["artist[0]": artist, "track[0]": track, "timestamp[0]": String(timestamp)]
         if let album { extra["album[0]"] = album }
@@ -381,6 +444,16 @@ public actor LastFMClient {
     @discardableResult
     private func postRaw(method: String, extra: [String: String] = [:]) async throws -> String {
         let config = configuration
+        if config.isManaged {
+            guard method == "track.scrobble" || method == "track.updateNowPlaying",
+                  let sessionKey = config.sessionKey else { throw LastFMError.missingSession }
+            var fields = extra
+            fields["method"] = method
+            fields["session"] = sessionKey
+            let data = try await LastFMRelay.post(fields)
+            guard try decoder.decode(PlaybackReceipt.self, from: data).ok else { throw URLError(.badServerResponse) }
+            return String(decoding: data, as: UTF8.self)
+        }
         guard let url = URL(string: config.endpoint) else {
             throw LastFMError(code: -1, message: "Invalid Last.fm endpoint: \(config.endpoint)")
         }
@@ -405,4 +478,6 @@ public actor LastFMClient {
         }
         return text
     }
+
+    private struct PlaybackReceipt: Decodable { let ok: Bool }
 }

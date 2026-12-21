@@ -297,6 +297,8 @@ struct PlayerDeck: View {
     let model: NowPlayingModel
     /// Spare height a tall screen spends around the transport rather than as a hole.
     var spread: CGFloat = 0
+    var wideArtwork = false
+    private var actionGap: CGFloat { wideArtwork && showsActions ? spread / 4 : 0 }
     var showsActions = true
     var compact = false
 
@@ -325,9 +327,9 @@ struct PlayerDeck: View {
                 }
             }
             PlayerScrubberView(scrub: model.scrub, loading: player.isSwappingVersion, badge: PlayerQuality.badge(player: player, app: app))
-            Spacer().frame(height: (compact ? 0 : 8) + spread / 2)
+            Spacer().frame(height: (compact ? 0 : 8) + (spread - actionGap) / 2)
             PlayerTransport(compact: compact)
-            Spacer().frame(height: (compact ? 0 : 12) + spread / 2)
+            Spacer().frame(height: (compact ? 0 : 12) + (spread - actionGap) / 2)
             if settings.hideVolumeBar {
                 // The slot keeps its footprint: a display preference shouldn't move the controls.
                 Color.clear.frame(height: 32)
@@ -335,7 +337,7 @@ struct PlayerDeck: View {
                 PlayerVolumeRow { model.volumeDragging = $0 }
             }
             if showsActions {
-                Spacer().frame(height: 6)
+                Spacer().frame(height: 6 + actionGap)
                 PlayerActions(song: song, model: model)
             }
         }

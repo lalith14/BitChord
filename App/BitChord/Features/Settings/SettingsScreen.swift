@@ -1,6 +1,8 @@
 import BitChordCore
 import Combine
+import InnerTube
 import Lyrics
+import PlaybackPolicy
 import Replay
 import Sources
 import SwiftUI
@@ -27,7 +29,10 @@ struct SettingsScreen: View {
     @Environment(AppRouter.self) private var router
     @Environment(PlayerController.self) private var player
 
+    var glass = GlassAppearance()
     @State private var query = ""
+    @State private var editingNetworkProxy = false
+    @State private var networkSummary = ProxyTarget.summary(nil, network: true)
     @State private var playerFillsWindow = true
     @State private var metered: Bool?
     @State private var picking: QualityTarget?
@@ -144,7 +149,9 @@ struct SettingsScreen: View {
                 SettingsLayoutLog.hubOpened()
             }
             #if DEBUG
-            if category == nil, let presetQuery = SettingsDebugLaunch.takeSearchQuery() {
+            if category == nil, SettingsDebugLaunch.rawTarget == "networkProxy" {
+                editingNetworkProxy = true
+            } else if category == nil, let presetQuery = SettingsDebugLaunch.takeSearchQuery() {
                 query = presetQuery
             } else if category == nil, SettingsDebugLaunch.takeCachedSongs() {
                 openingCachedSongs = true
@@ -174,6 +181,12 @@ struct SettingsScreen: View {
         .task {
             for await status in app.network.statusUpdates() {
                 metered = status.isMetered
+            }
+        }
+        .sheet(isPresented: $editingNetworkProxy) {
+            AddonProxyEditor(target: ProxyTarget(source: nil, destination: InnerTubeClient.musicOrigin, network: true)) {
+                networkSummary = ProxyTarget.summary(nil, network: true)
+                app.networkProxyChanged()
             }
         }
         .sheet(item: $picking) { target in qualitySheet(target) }
@@ -321,7 +334,10 @@ struct SettingsScreen: View {
         SettingsGroup(header: group.header, topSpacing: topSpacing) {
             ForEach(Array(group.rows.enumerated()), id: \.element.id) { index, spec in
                 let nextIsSub = index + 1 < group.rows.count && group.rows[index + 1].isSubRow
+                let bypassed = settings.pureAudio && Self.audioEffects.contains(spec.id)
                 rowView(spec.id)
+                    .disabled(bypassed)
+                    .opacity(bypassed ? 0.55 : 1)
                     .id(spec.id)
                     .listRowSeparator(nextIsSub ? .hidden : .automatic, edges: .bottom)
                     .listRowSeparator(spec.isSubRow && index > 0 ? .hidden : .automatic, edges: .top)
@@ -331,6 +347,11 @@ struct SettingsScreen: View {
     }
 
     // MARK: - Rows
+
+    private static let audioEffects: Set<SettingsRowID> = [
+        .loudnessNormalization, .loudnessOffOnSpeaker, .crossfade, .automix,
+        .automixPerformance, .skipSilence, .spatialAudio, .equalizer
+    ]
 
     private func hiddenSection(_ key: String, setting: Binding<Bool>) -> Binding<Bool> {
         Binding(
@@ -369,6 +390,10 @@ struct SettingsScreen: View {
             SettingsRow(symbol: "puzzlepiece.extension.fill", title: L10n.source, subtitle: L10n.sourcesSubtitle) {
                 router.open(.sources)
             }
+        case .networkProxy:
+            SettingsRow(symbol: "network", title: L10n.tr("network_proxy"), value: networkSummary) {
+                editingNetworkProxy = true
+            }
         case .onWifi:
             SettingsRow(symbol: "wifi", title: L10n.onWifi, value: settings.audioQualityWifi.settingsLabel,
                         badge: metered == false ? L10n.inUse : nil) { picking = .wifi }
@@ -391,7 +416,7 @@ struct SettingsScreen: View {
                               isOn: Binding(get: { settings.dolbyAtmos && supported }, set: { settings.dolbyAtmos = $0 }))
         case .youtubeAudioCodec:
             SettingsRow(symbol: "waveform", title: L10n.youtubeAudioCodec,
-                        subtitle: L10n.youtubeAudioCodecSubtitle,
+                        subtitle: youtubeAudioCodecSubtitle,
                         value: settings.youtubeAudioCodec.settingsLabel) { pickingYouTubeAudioCodec = true }
         case .directSourceStream:
             SettingsRow(symbol: "arrow.triangle.branch", title: L10n.directSourceStream,
@@ -406,6 +431,10 @@ struct SettingsScreen: View {
             SettingsSubToggleRow(title: L10n.downloadWifiOnly,
                                  badge: settings.wifiOnlyDownloads && metered == true ? L10n.blocking : nil,
                                  isOn: $settings.wifiOnlyDownloads)
+        case .exportCompatibleDownloads:
+            SettingsToggleRow(symbol: "square.and.arrow.up", title: L10n.exportCompatibleDownloads,
+                              subtitle: L10n.exportCompatibleDownloadsSubtitle, titleLineLimit: 2,
+                              isOn: $settings.exportCompatibleDownloads)
         case .downloadCanvas:
             SettingsToggleRow(symbol: "play.square.stack", title: L10n.downloadCanvas,
                               subtitle: settings.animatedCanvas ? L10n.downloadCanvasSubtitle : "\(L10n.animatedCoverArt) · \(L10n.off)",
@@ -444,6 +473,16 @@ struct SettingsScreen: View {
             .padding(.leading, SettingsMetrics.textInset)
             .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 10, trailing: 16))
 
+        case .pureAudio:
+            VStack(alignment: .leading, spacing: 12) {
+                SettingsToggleRow(symbol: "waveform", title: "Pure Audio Mode",
+                                  subtitle: "Play at 1× without EQ, normalization, stereo widening, Automix, crossfade or silence skipping. Your settings are saved.",
+                                  isOn: $settings.pureAudio)
+                if settings.pureAudio {
+                    PureAudioReadout()
+                        .padding(.leading, SettingsMetrics.textInset)
+                }
+            }
         case .preferMusicOnly:
             SettingsToggleRow(symbol: "play.rectangle", title: L10n.preferMusicOnly,
                               subtitle: L10n.preferMusicOnlySubtitle, isOn: $settings.preferMusicOnly)
@@ -565,6 +604,17 @@ struct SettingsScreen: View {
         case .reduceAnimation:
             SettingsToggleRow(symbol: "circle.dashed", title: L10n.reduceAnimation,
                               subtitle: L10n.reduceAnimationSubtitle, isOn: $settings.reduceAnimation)
+        case .liquidGlass:
+            SettingsToggleRow(symbol: "square.on.square", title: L10n.liquidGlass,
+                              subtitle: L10n.liquidGlassSubtitle, isOn: $settings.liquidGlass)
+        case .glassPerformance:
+            SettingsToggleRow(symbol: "speedometer", title: L10n.tr("glass_performance"),
+                              subtitle: L10n.tr("glass_performance_detail"), titleLineLimit: 2,
+                              enabled: !glass.solid, isOn: $settings.glassPerformance)
+        case .progressiveBlur:
+            SettingsToggleRow(symbol: "rectangle.topthird.inset.filled", title: L10n.tr("progressive_blur"),
+                              subtitle: L10n.tr("progressive_blur_detail"), titleLineLimit: 2,
+                              enabled: !glass.solid, isOn: $settings.progressiveBlur)
         case .reduceDynamicBlur:
             SettingsToggleRow(symbol: "drop.halffull", title: L10n.reduceDynamicBlur,
                               subtitle: L10n.reduceDynamicBlurSubtitle, isOn: $settings.reduceDynamicBlur)
@@ -709,6 +759,14 @@ struct SettingsScreen: View {
                     linkingLocalFolder = true
                 }
             }
+        case .filterNonMusicAudio:
+            SettingsToggleRow(symbol: "line.3.horizontal.decrease.circle", title: L10n.filterNonMusicAudio,
+                              subtitle: L10n.filterNonMusicAudioSubtitle, isOn: $settings.filterNonMusicAudio)
+                .onChange(of: settings.filterNonMusicAudio) { _, enabled in
+                    guard !enabled, settings.isLocalMusicFolderLinked else { return }
+                    let context = DownloadsContext.shared(for: app)
+                    Task { await context.syncLocalMusic(force: true, notifyWhenEmpty: true, filterDisabled: true) }
+                }
         case .appleMusicLibrary:
             SettingsToggleRow(
                 symbol: "music.note.house",
@@ -905,11 +963,15 @@ struct SettingsScreen: View {
         ) { settings.downloadQuality = $0 }
     }
 
+    private var youtubeAudioCodecSubtitle: String {
+        settings.exportCompatibleDownloads ? L10n.youtubeAudioCodecStreamingOnly : L10n.youtubeAudioCodecSubtitle
+    }
+
     private var youtubeAudioCodecSheet: some View {
         SettingsChoiceSheet(
             symbol: "waveform",
             title: L10n.youtubeAudioCodec,
-            subtitle: L10n.youtubeAudioCodecSubtitle,
+            subtitle: youtubeAudioCodecSubtitle,
             options: YouTubeAudioCodec.allCases.map {
                 SettingsChoice(value: $0, label: $0.settingsLabel, detail: $0.settingsDetail)
             },
@@ -1133,5 +1195,42 @@ private struct SettingsColophon: View {
         }
         result += AttributedString("\n~YouTube Music & Listen Together Backend")
         return result
+    }
+}
+
+/// Only report an active session. A paused route can retain the last track's rate.
+private struct PureAudioReadout: View {
+    @Environment(PlayerController.self) private var player
+
+    var body: some View {
+        let route = AudioOutputStatus.shared.current
+        let source = PlayerQuality.snapshot(player: player)?.sampleRateHz
+        let hardware = route.hardwareSampleRateHz
+        VStack(alignment: .leading, spacing: 6) {
+            Label(route.routeKind == .usb ? "USB DAC · \(route.deviceName)" : route.deviceName,
+                  systemImage: PlayerOutputLabel.symbol(for: route.routeKind))
+                .font(.subheadline.weight(.medium))
+            if player.isPlaying {
+                LabeledContent("Source", value: rate(source))
+                LabeledContent("Output", value: rate(hardware))
+                if let source, let hardware, source > 0, hardware > 0 {
+                    Text(source == hardware ? "Sample rates match" : "Sample rate conversion active")
+                }
+                if player.signalPath?.isProcessed == false {
+                    Text("BitChord processing bypassed")
+                }
+            } else {
+                Text("Play a track to check sample rates.")
+            }
+        }
+        .font(.footnote)
+        .monospacedDigit()
+        .padding(12)
+        .background(.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 14))
+    }
+
+    private func rate(_ hz: Int?) -> String {
+        guard let hz, hz > 0 else { return "—" }
+        return "\((Double(hz) / 1000).formatted(.number.precision(.fractionLength(0...3)))) kHz"
     }
 }

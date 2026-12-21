@@ -88,7 +88,8 @@ struct AccountScreen: View {
             case .lastfmLogin:
                 LastfmLoginAlert(onDismiss: closeAlert,
                                  signIn: AccountScrobbling.liveLastfmSignIn(settings: settings),
-                                 browserSignIn: AccountScrobbling.liveLastfmBrowserSignIn(settings: settings))
+                                 browserSignIn: AccountScrobbling.liveLastfmBrowserSignIn(settings: settings),
+                                 managedSignIn: LastFMRelay.url == nil ? nil : AccountScrobbling.managedSignIn)
             default:
                 ListenBrainzTokenAlert(onDismiss: closeAlert)
             }

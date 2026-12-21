@@ -1070,7 +1070,8 @@ final class PlaybackSourceFactory {
 
     /// AVFoundation's native network fallback does not use our routed URLSession.
     private nonisolated static func checkNativeFallback(_ stream: ResolvedStream, hasCache: Bool) throws {
-        if !hasCache || SegmentedAudioSource.handles(stream), try stream.addonProxySession() != nil {
+        if !hasCache || SegmentedAudioSource.handles(stream) || SourcePlaylistLoader.handles(stream.url),
+           try stream.routedProxySession() != nil {
             throw AddonProxy.Failure.unsupportedStream
         }
     }

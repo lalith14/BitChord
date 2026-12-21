@@ -163,7 +163,9 @@ private struct StageReadings: View {
                 Text(PlayerPipelineWording.label(row.label))
                     .foregroundStyle(.white.opacity(0.6))
                 Spacer(minLength: 12)
-                Text(row.value)
+                // Matching rates cannot verify the samples after the iOS mixer.
+                Text(row.label == "Bit-exact" && row.value.hasPrefix("Yes")
+                     ? "Rates match · Bit accuracy unverified" : row.value)
                     .foregroundStyle(.white.opacity(0.92))
                     .multilineTextAlignment(.trailing)
             }

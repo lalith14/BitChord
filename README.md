@@ -36,7 +36,7 @@ Open-source YouTube Music client · Hi-Res Lossless add-ons · Home &amp; Lock S
 
 <div align="center">
 
-<a href="https://github.com/K007-K/BitChord/releases/latest"><img src="https://img.shields.io/badge/Download_IPA-v1.6.0-2F81F7?style=for-the-badge&logo=apple&logoColor=white" alt="Download IPA" height="52"></a>
+<a href="https://github.com/K007-K/BitChord/releases/latest"><img src="https://img.shields.io/badge/Download_IPA-v1.7.0-2F81F7?style=for-the-badge&logo=apple&logoColor=white" alt="Download IPA" height="52"></a>
 
 <sub><b>iPhone &amp; iPad:</b> sideload IPA for iOS 17 or later &nbsp;·&nbsp; Install via AltStore / SideStore (live widgets), FlareStore or eSign &nbsp;·&nbsp; In-app updater included</sub>
 
@@ -56,6 +56,7 @@ The IPA is attached to the [latest release](https://github.com/K007-K/BitChord/r
   <li><b>Search, browse and play</b> anything available on YouTube Music across home, explore, charts, radio mixes, and playlists.</li>
   <li><b>Hi-Res lossless &amp; Dolby Atmos</b> — FLAC/ALAC and immersive mixes from configured add-on sources, with YouTube Music as fallback.</li>
   <li><b>Gapless playback with true crossfade</b>, adjustable <code>0–12s</code>.</li>
+  <li><b>Pure Audio Mode</b> — listen at normal speed with effects and transitions off, then restore your saved settings with one switch.</li>
   <li><b>Automix</b> — DJ-style transitions with built-in tempo analysis and audio processing.</li>
   <li><b>Playlist suggestions</b> — discover songs to add to playlists you own or import.</li>
   <li><b>Offline downloads</b> — choose Auto, Opus or AAC for new YouTube downloads. Save tracks with embedded metadata and lyrics, and keep liked songs and playlists synced automatically.</li>
@@ -149,6 +150,22 @@ Select the `BitChord` scheme, choose your device or simulator, and build (⌘B).
 > The project uses a local ONNX Runtime stub so the build works without the upstream Swift package. No extra steps needed.
 
 <details>
+<summary><b>Google Drive sign-in and release packaging</b></summary>
+
+For Drive backup, enable the Drive API and create an iOS OAuth client for the app's bundle identifier in Google Cloud. Download the client plist and copy these values into the gitignored `Local.xcconfig` at the repository root.
+
+| Xcode setting | Value from the iOS plist |
+| --- | --- |
+| `GOOGLE_DRIVE_CLIENT_ID` | `CLIENT_ID` |
+| `GOOGLE_DRIVE_CALLBACK_SCHEME` | `REVERSED_CLIENT_ID` |
+
+Use one `SETTING = value` line per entry. Keep the downloaded plist outside the repository. Local builds can run without these settings, with Drive sign-in unavailable.
+
+For a sideload release, run `scripts/make-ipa.sh`. It checks the packaged client ID and callback scheme before saving the IPA to `build/`. The manual unsigned build below skips this check.
+
+</details>
+
+<details>
 <summary><b>Build unsigned IPA (for eSign)</b></summary>
 
 <br>
@@ -165,6 +182,21 @@ xcodebuild \
 ```
 
 Then wrap the `.app` in a `Payload/` folder and zip it as `.ipa`.
+
+</details>
+
+<details>
+<summary><b>Last.fm browser sign-in for self-hosted builds</b></summary>
+
+Register an application with Last.fm. Set its HTTPS callback to the production host serving `/api/lastfm`. Add `LASTFM_RELAY_HOST` (hostname only) to the ignored `Local.xcconfig` or pass it to Xcode. Without a relay host, the app opens personal API settings directly.
+
+Configure the following environment variables for the Vercel function in `api/lastfm.js`.
+
+- Store `LASTFM_API_KEY` and `LASTFM_API_SECRET` as server-side secrets. Keep the service credentials out of Xcode and the IPA.
+- Set `LASTFM_AUTH_URL` to the Last.fm browser authorization endpoint and `LASTFM_API_URL` to its HTTPS 2.0 API endpoint.
+- Set `LASTFM_CALLBACK_URL` to the registered HTTPS callback and `LASTFM_RETURN_URL` to the app’s `bitchord` scheme with host `lastfm-auth`.
+
+Redeploy after configuration. Rotating the key or secret requires managed accounts to reconnect. Personal API credentials and existing direct sessions stay on the device.
 
 </details>
 

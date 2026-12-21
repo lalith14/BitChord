@@ -119,15 +119,28 @@ private struct EdgeBlur: UIViewRepresentable {
     }
 }
 
+/// One native backdrop with a fading mask. No per-frame snapshots or scroll callbacks.
+struct TopEdgeBlur: UIViewRepresentable {
+    func makeUIView(context: Context) -> EdgeBlurView {
+        let view = EdgeBlurView(topBar: true)
+        view.effect = UIBlurEffect(style: .systemThinMaterial)
+        view.isUserInteractionEnabled = false
+        return view
+    }
+
+    func updateUIView(_ view: EdgeBlurView, context: Context) {}
+}
+
 /// A blur view faded by a gradient in its `mask` view, the masking UIKit supports for effect views.
 final class EdgeBlurView: UIVisualEffectView {
     private let fadeMask = UIView()
     private let gradient = CAGradientLayer()
 
-    init() {
+    init(topBar: Bool = false) {
         super.init(effect: nil)
-        gradient.colors = [0, 0.55, 1, 0.45, 0].map { UIColor.black.withAlphaComponent($0).cgColor }
-        gradient.locations = [0, 0.15, 0.35, 0.7, 1]
+        let opacity: [CGFloat] = topBar ? [1, 0.98, 0.74, 0.26, 0] : [0, 0.55, 1, 0.45, 0]
+        gradient.colors = opacity.map { UIColor.black.withAlphaComponent($0).cgColor }
+        gradient.locations = topBar ? [0, 0.36, 0.58, 0.8, 1] : [0, 0.15, 0.35, 0.7, 1]
         fadeMask.layer.addSublayer(gradient)
         mask = fadeMask
     }

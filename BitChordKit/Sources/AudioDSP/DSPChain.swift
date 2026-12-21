@@ -145,7 +145,7 @@ public final class DSPChain: FloatAudioProcessor, @unchecked Sendable {
     /// first milliseconds after it. The silence detector and loudness stage
     /// handle the jump themselves (Android's `LoudnessEnhancer` is a session
     /// effect and is never flushed).
-    public func process(_ channels: DSPChannels, sourceFramePosition: Int64?) {
+    public func process(_ channels: DSPChannels, sourceFramePosition: Int64?, sourceFrameEnd: Int64? = nil) {
         guard channels.frameCount > 0 else { return }
         let expected = format.pointee.nextSourceFrame
         if let position = sourceFramePosition {
@@ -156,7 +156,13 @@ public final class DSPChain: FloatAudioProcessor, @unchecked Sendable {
                 bass.flush()
                 format.pointee.limiter.reset()
             }
-            format.pointee.nextSourceFrame = position + Int64(channels.frameCount)
+            // The post-effects tap reports item time. During beat matching, counting output
+            // samples here would classify every buffer boundary as a seek and reset the filters.
+            if let sourceFrameEnd, sourceFrameEnd > position {
+                format.pointee.nextSourceFrame = sourceFrameEnd
+            } else {
+                format.pointee.nextSourceFrame = position + Int64(channels.frameCount)
+            }
         } else if expected >= 0 {
             format.pointee.nextSourceFrame = expected + Int64(channels.frameCount)
         }
@@ -183,9 +189,10 @@ public final class DSPChain: FloatAudioProcessor, @unchecked Sendable {
     @discardableResult
     public func process(bufferList: UnsafeMutablePointer<AudioBufferList>,
                         frameCount: Int,
-                        sourceFramePosition: Int64? = nil) -> Bool {
+                        sourceFramePosition: Int64? = nil,
+                        sourceFrameEnd: Int64? = nil) -> Bool {
         guard let channels = DSPChannels(bufferList: bufferList, frameCount: frameCount) else { return false }
-        process(channels, sourceFramePosition: sourceFramePosition)
+        process(channels, sourceFramePosition: sourceFramePosition, sourceFrameEnd: sourceFrameEnd)
         return true
     }
 

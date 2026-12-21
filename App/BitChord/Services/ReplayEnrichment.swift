@@ -126,7 +126,7 @@ enum LastFMArtistTags {
 
     static func fetch(artist: String, apiKey: String, session: URLSession) async -> [String] {
         guard !apiKey.isEmpty, let url = LastFMArtistTags.url(artist: artist, apiKey: apiKey),
-              let (data, response) = try? await session.data(from: url),
+              let (data, response) = try? await session.musicSession().data(from: url),
               (response as? HTTPURLResponse)?.statusCode == 200
         else { return [] }
         return names(in: data)

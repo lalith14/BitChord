@@ -41454,6 +41454,131 @@
         }
       }
     },
+    "export_compatible_downloads_subtitle": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Neue YouTube-Downloads als AAC (.m4a) für mehr Player speichern"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Save new YouTube downloads as AAC (.m4a) for wider compatibility"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Guarda las nuevas descargas de YouTube en AAC (.m4a) para más reproductores"
+          }
+        },
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "دانلودهای جدید یوتیوب را برای سازگاری بیشتر با قالب AAC (.m4a) ذخیره کنید"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enregistrer les nouveaux téléchargements YouTube en AAC (.m4a) pour plus de compatibilité"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "שמירת הורדות חדשות מ־YouTube בפורמט AAC (.m4a) לתאימות עם יותר נגנים"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ज़्यादा प्लेयर पर चलाने के लिए YouTube के नए डाउनलोड AAC (.m4a) में सेव करें"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Simpan unduhan YouTube baru dalam format AAC (.m4a) agar kompatibel dengan lebih banyak pemutar"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Salva i nuovi download da YouTube in AAC (.m4a) per una maggiore compatibilità"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "より多くのプレーヤーで再生できるように、YouTube からの新規ダウンロードを AAC（.m4a）で保存"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "더 많은 플레이어에서 재생할 수 있도록 새 YouTube 다운로드를 AAC(.m4a)로 저장합니다"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zapisuj nowe pliki z YouTube w formacie AAC (.m4a) zgodnym z większą liczbą odtwarzaczy"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Salve novos downloads do YouTube em AAC (.m4a) para maior compatibilidade"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Сохранять новые загрузки с YouTube в AAC (.m4a) для совместимости с другими плеерами"
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Spara nya hämtningar från YouTube som AAC (.m4a) för stöd i fler spelare"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "บันทึกเพลงที่ดาวน์โหลดใหม่จาก YouTube เป็น AAC (.m4a) เพื่อใช้กับเครื่องเล่นได้มากขึ้น"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Daha fazla oynatıcıyla uyumluluk için yeni YouTube indirmelerini AAC (.m4a) olarak kaydet"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lưu bản tải xuống mới từ YouTube ở định dạng AAC (.m4a) để dùng được trên nhiều trình phát hơn"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "将从 YouTube 新下载的歌曲保存为 AAC (.m4a)，以兼容更多播放器"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "將從 YouTube 新下載的歌曲儲存為 AAC (.m4a)，支援更多播放器"
+          }
+        }
+      }
+    },
     "export_data": {
       "extractionState": "manual",
       "localizations": {
@@ -52240,6 +52365,756 @@
         }
       }
     },
+    "lastfm_advanced": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Erweiterte Optionen"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Advanced Options"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Opciones avanzadas"
+          }
+        },
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "گزینه‌های پیشرفته"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Options avancées"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "אפשרויות מתקדמות"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "उन्नत विकल्प"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Opsi lanjutan"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Opzioni avanzate"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "詳細オプション"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "고급 옵션"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Opcje zaawansowane"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Opções avançadas"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Дополнительные параметры"
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Avancerade alternativ"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ตัวเลือกขั้นสูง"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gelişmiş seçenekler"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tùy chọn nâng cao"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "高级选项"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "進階選項"
+          }
+        }
+      }
+    },
+    "lastfm_browser": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Im Browser anmelden"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sign in with browser"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Acceder en el navegador"
+          }
+        },
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ورود با مرورگر"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ouvrir le navigateur"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "כניסה דרך הדפדפן"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ब्राउज़र से साइन इन करें"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Masuk lewat peramban"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Accedi dal browser"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ブラウザでログイン"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "브라우저로 로그인"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zaloguj w przeglądarce"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Entrar pelo navegador"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Войти в браузере"
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Logga in i webbläsaren"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "เข้าสู่ระบบผ่านเบราว์เซอร์"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tarayıcıyla giriş yap"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đăng nhập bằng trình duyệt"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "使用浏览器登录"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "使用瀏覽器登入"
+          }
+        }
+      }
+    },
+    "lastfm_continue": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Weiter mit Last.fm"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Continue with Last.fm"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Continuar con Last.fm"
+          }
+        },
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ادامه با Last.fm"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Continuer avec Last.fm"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "המשך עם Last.fm"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Last.fm से जारी रखें"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lanjutkan dengan Last.fm"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Continua con Last.fm"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Last.fm で続ける"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Last.fm으로 계속"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kontynuuj z Last.fm"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Continuar com Last.fm"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Войти через Last.fm"
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fortsätt med Last.fm"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ดำเนินการต่อด้วย Last.fm"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Last.fm ile devam et"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tiếp tục với Last.fm"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "使用 Last.fm 继续"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "使用 Last.fm 繼續"
+          }
+        }
+      }
+    },
+    "lastfm_managed_description": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "BitChord sendet deine Höraktivität über seinen Server an Last.fm."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sign in on Last.fm. BitChord will send your listening activity to Last.fm through its server."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "BitChord enviará tus escuchas a Last.fm a través de su servidor."
+          }
+        },
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "بیت‌کورد فعالیت شنیداری شما را از طریق سرور خود به Last.fm می‌فرستد."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "BitChord transmettra vos écoutes à Last.fm via son serveur."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "פעילות ההאזנה שלך תישלח אל Last.fm דרך השרת של BitChord."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "BitChord अपने सर्वर के ज़रिए आपकी सुनने की गतिविधि Last.fm को भेजेगा।"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "BitChord akan mengirim aktivitas mendengarkan Anda ke Last.fm melalui servernya."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "BitChord invierà i tuoi ascolti a Last.fm tramite il proprio server."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "BitChord は自社サーバー経由で再生情報を Last.fm に送信します。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "BitChord 서버를 통해 청취 기록이 Last.fm으로 전송됩니다."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "BitChord prześle informacje o odsłuchach do Last.fm przez swój serwer."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O BitChord enviará sua atividade de escuta ao Last.fm por meio do próprio servidor."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "BitChord передаст сведения о прослушиваниях в Last.fm через свой сервер."
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "BitChord skickar din lyssningsaktivitet till Last.fm via sin server."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "BitChord จะส่งกิจกรรมการฟังของคุณไปยัง Last.fm ผ่านเซิร์ฟเวอร์ของ BitChord"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "BitChord dinleme etkinliğinizi kendi sunucusu üzerinden Last.fm'e iletir."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "BitChord sẽ gửi hoạt động nghe nhạc của bạn đến Last.fm qua máy chủ của BitChord."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "BitChord 将通过自己的服务器向 Last.fm 发送你的收听记录。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "BitChord 將透過自己的伺服器向 Last.fm 傳送你的聆聽紀錄。"
+          }
+        }
+      }
+    },
+    "lastfm_personal_setup": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gib deinen API-Schlüssel und das zugehörige Geheimnis ein."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enter your personal API key and shared secret to unlock sign-in."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Introduce tu clave de API y tu secreto compartido para iniciar sesión."
+          }
+        },
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "برای ورود کلید API شخصی و رمز مشترک را وارد کنید."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Saisissez votre clé API personnelle et votre secret partagé pour vous connecter."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "כדי להתחבר יש להזין מפתח API אישי וסוד משותף."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "साइन इन करने के लिए अपनी API कुंजी और साझा सीक्रेट दर्ज करें।"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Masukkan kunci API pribadi dan rahasia bersama untuk masuk."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Inserisci la chiave API personale e il segreto condiviso per accedere."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ログインするには個人の API キーと共有シークレットを入力してください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "로그인하려면 개인 API 키와 공유 암호를 입력하세요."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Podaj osobisty klucz API i wspólny sekret, aby się zalogować."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Digite sua chave de API pessoal e o segredo compartilhado para entrar."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Для входа введите личный ключ API и общий секрет."
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ange din personliga API-nyckel och delade hemlighet för att logga in."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ป้อนคีย์ API ส่วนตัวและรหัสลับที่ใช้ร่วมกันเพื่อเข้าสู่ระบบ"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Giriş yapmak için kişisel API anahtarınızı ve paylaşılan gizli anahtarı girin."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nhập khóa API cá nhân và mã bí mật dùng chung để đăng nhập."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请输入个人 API 密钥和共享密钥以登录。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "請輸入個人 API 金鑰和共用密鑰以登入。"
+          }
+        }
+      }
+    },
+    "lastfm_unavailable": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Last.fm-Anmeldung nicht verfügbar. Versuche es später erneut."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Last.fm sign-in is unavailable. Please try again later."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Acceso a Last.fm no disponible. Inténtalo más tarde."
+          }
+        },
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ورود به Last.fm فعلاً ممکن نیست. بعداً تلاش کنید."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Connexion à Last.fm indisponible. Réessayez plus tard."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "הכניסה ל-Last.fm לא זמינה כעת. נסו שוב מאוחר יותר."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "अभी Last.fm पर साइन इन नहीं हो सकता। बाद में फिर कोशिश करें।"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Login Last.fm tidak tersedia. Coba lagi nanti."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Accesso a Last.fm non disponibile. Riprova più tardi."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "現在 Last.fm にログインできません。後でもう一度お試しください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "현재 Last.fm에 로그인할 수 없습니다. 나중에 다시 시도하세요."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Logowanie do Last.fm jest niedostępne. Spróbuj ponownie później."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Login no Last.fm indisponível. Tente novamente mais tarde."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Вход в Last.fm недоступен. Повторите попытку позже."
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Inloggning på Last.fm är inte tillgänglig. Försök igen senare."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ไม่สามารถเข้าสู่ระบบ Last.fm ได้ในขณะนี้ โปรดลองอีกครั้งภายหลัง"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Last.fm girişi kullanılamıyor. Daha sonra tekrar deneyin."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Không thể đăng nhập Last.fm. Vui lòng thử lại sau."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "暂时无法登录 Last.fm，请稍后重试。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "暫時無法登入 Last.fm，請稍後再試。"
+          }
+        }
+      }
+    },
     "lastfm_login": {
       "extractionState": "manual",
       "localizations": {
@@ -54246,121 +55121,621 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Echtes brechendes Glas auf der Navigationsleiste. Nur Android 12+."
+            "value": "Glas für Bedienelemente und Menüs in BitChord verwenden."
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Real refracting glass on the floating nav bar. Android 12+ only; uses more GPU."
+            "value": "Use glass for BitChord controls and menus."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Cristal refractante real en la barra de navegación flotante. Solo Android 12+; usa más GPU."
+            "value": "Usa cristal en los controles y menús de BitChord."
           }
         },
         "fa": {
           "stringUnit": {
             "state": "translated",
-            "value": "جلوهٔ شیشه‌ای شفاف با شکست نور در نوار پیمایش شناور."
+            "value": "برای کنترل‌ها و منوهای BitChord از جلوهٔ شیشه‌ای استفاده شود."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Effet de verre réfracté sur la barre flottante. Android 12+ uniquement."
+            "value": "Appliquer l’effet verre aux commandes et menus de BitChord."
           }
         },
         "he": {
           "stringUnit": {
             "state": "translated",
-            "value": "אפקט זכוכית בסרגל הניווט. Android 12+ בלבד."
+            "value": "אפקט זכוכית בפקדים ובתפריטים של BitChord."
           }
         },
         "hi": {
           "stringUnit": {
             "state": "translated",
-            "value": "नेविगेशन बार पर ग्लास प्रभाव। केवल Android 12+।"
+            "value": "BitChord के कंट्रोल और मेन्यू में ग्लास का इस्तेमाल करें।"
           }
         },
         "id": {
           "stringUnit": {
             "state": "translated",
-            "value": "Efek kaca pada bilah navigasi. Khusus Android 12+."
+            "value": "Gunakan efek kaca pada kontrol dan menu BitChord."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Vetro rifrangente reale sulla barra di navigazione flottante. Solo Android 12+; usa più GPU."
+            "value": "Usa l’effetto vetro per i controlli e i menu di BitChord."
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "フローティング ナビゲーション バーの屈折ガラス効果。Android 12 以降のみ。"
+            "value": "BitChord のコントロールとメニューにガラス効果を使用します。"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "플로팅 탐색 막대에 빛이 굴절되는 투명한 유리 효과를 적용합니다."
+            "value": "BitChord 컨트롤과 메뉴에 유리 효과를 적용합니다."
           }
         },
         "pl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Efekt szkła na pasku nawigacyjnym. Tylko Android 12+."
+            "value": "Efekt szkła w elementach sterujących i menu BitChord."
           }
         },
         "pt": {
           "stringUnit": {
             "state": "translated",
-            "value": "Efeito de vidro na barra de navegação. Requer Android 12+."
+            "value": "Use o efeito de vidro nos controles e menus do BitChord."
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Эффект стекла на панели навигации. Только Android 12+."
+            "value": "Эффект стекла для элементов управления и меню BitChord."
           }
         },
         "sv": {
           "stringUnit": {
             "state": "translated",
-            "value": "Genomskinligt glas med ljusbrytning på det flytande navigeringsfältet."
+            "value": "Använd glas för reglage och menyer i BitChord."
           }
         },
         "th": {
           "stringUnit": {
             "state": "translated",
-            "value": "กระจกหักเหแสงจริงบนแถบนำทางแบบลอย ใช้ได้เฉพาะ Android 12 ขึ้นไป และใช้ GPU มากขึ้น"
+            "value": "ใช้เอฟเฟ็กต์กระจกกับปุ่มควบคุมและเมนูของ BitChord"
           }
         },
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Yüzen gezinme çubuğunda gerçek kırılan cam. Yalnızca Android 12+; daha fazla GPU kullanır."
+            "value": "BitChord denetimlerinde ve menülerinde cam efekti kullan."
           }
         },
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Hiệu ứng kính khúc xạ trên thanh điều hướng nổi. Chỉ dành cho Android 12+; sử dụng nhiều GPU hơn."
+            "value": "Dùng hiệu ứng kính cho các nút điều khiển và menu BitChord."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "浮动导航栏上的折射玻璃效果。仅限 Android 12+；会占用更多 GPU。"
+            "value": "为 BitChord 控件和菜单使用玻璃效果。"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "為浮動導覽列加入折射光線的透明玻璃效果。"
+            "value": "為 BitChord 控制項和選單使用玻璃效果。"
+          }
+        }
+      }
+    },
+    "glass_performance_detail": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mattglas statt Lichtbrechung verwenden."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Use frosted glass instead of refraction."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Usa cristal esmerilado en lugar de refracción."
+          }
+        },
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "به‌جای شکست نور از شیشهٔ مات استفاده شود."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Utiliser du verre dépoli sans réfraction."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "זכוכית חלבית במקום שבירת אור."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "अपवर्तन के बजाय फ़्रॉस्टेड ग्लास इस्तेमाल करें।"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gunakan kaca buram tanpa pembiasan."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Usa il vetro satinato al posto della rifrazione."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "屈折の代わりにすりガラス効果を使用します。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "굴절 대신 불투명 유리 효과를 사용합니다."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Użyj matowego szkła zamiast załamania światła."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Use vidro fosco em vez de refração."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Матовое стекло вместо преломления света."
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Använd frostat glas i stället för ljusbrytning."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ใช้กระจกฝ้าแทนการหักเหแสง"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Işık kırılması yerine buzlu cam kullan."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dùng kính mờ thay cho hiệu ứng khúc xạ."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "用磨砂玻璃代替折射效果。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "以霧面玻璃取代折射效果。"
+          }
+        }
+      }
+    },
+    "progressive_blur_detail": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Inhalte beim Scrollen unter der oberen Leiste weichzeichnen."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gradually blur content as it scrolls under the top bar."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Difumina el contenido al pasar bajo la barra superior."
+          }
+        },
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "محتوا هنگام پیمایش زیر نوار بالا به‌تدریج محو شود."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Flouter progressivement le contenu qui défile sous la barre supérieure."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "טשטוש הדרגתי של תוכן שנגלל מתחת לסרגל העליון."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ऊपरी बार के नीचे स्क्रॉल होते कंटेंट को धीरे-धीरे धुंधला करें।"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Buramkan konten secara bertahap saat digulir di bawah bilah atas."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sfoca gradualmente i contenuti che scorrono sotto la barra superiore."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "上部バーの下をスクロールするコンテンツを徐々にぼかします。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "상단 바 아래로 스크롤되는 콘텐츠를 점차 흐리게 합니다."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stopniowo rozmywaj treści przewijane pod górnym paskiem."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Desfoque gradualmente o conteúdo que passa sob a barra superior."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Плавно размывать содержимое при прокрутке под верхней панелью."
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gör innehållet gradvis suddigt när det rullar under det övre fältet."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ค่อย ๆ เบลอเนื้อหาเมื่อเลื่อนผ่านใต้แถบด้านบน"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Üst çubuğun altından kayan içeriği kademeli olarak bulanıklaştır."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Làm mờ dần nội dung khi cuộn dưới thanh trên cùng."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "内容滚动到顶部栏下方时逐渐模糊。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "內容捲動到頂端列下方時逐漸模糊。"
+          }
+        }
+      }
+    },
+    "glass_performance": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bessere Leistung für Glas"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Better Performance for Glass"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mejor rendimiento del cristal"
+          }
+        },
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "عملکرد بهتر برای شیشه"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Meilleures performances du verre"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ביצועים טובים יותר לזכוכית"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ग्लास के लिए बेहतर परफ़ॉर्मेंस"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Performa kaca lebih baik"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prestazioni migliori per il vetro"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ガラスのパフォーマンス向上"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "유리 효과 성능 향상"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lepsza wydajność szkła"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Melhor desempenho do vidro"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Производительность стекла"
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bättre prestanda för glas"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ประสิทธิภาพกระจกที่ดีขึ้น"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cam için daha iyi performans"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hiệu năng kính tốt hơn"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "提升玻璃性能"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "提升玻璃效能"
+          }
+        }
+      }
+    },
+    "progressive_blur": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Progressive Unschärfe"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Progressive Blur"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Desenfoque progresivo"
+          }
+        },
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تارشدگی تدریجی"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Flou progressif"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "טשטוש הדרגתי"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "क्रमिक ब्लर"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Blur progresif"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sfocatura progressiva"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "段階的なぼかし"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "점진적 흐림"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stopniowe rozmycie"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Desfoque progressivo"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Плавное размытие"
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Progressiv oskärpa"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "เบลอแบบไล่ระดับ"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kademeli bulanıklık"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Làm mờ dần"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "渐进模糊"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "漸進模糊"
           }
         }
       }
@@ -92405,6 +93780,256 @@
         }
       }
     },
+    "playlist_sync_background": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Neue Titel aus ausgewählten Playlists im Hintergrund laden, wenn iOS es zulässt."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Download new songs from selected playlists in the background when iOS allows."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Descarga canciones nuevas de las listas seleccionadas en segundo plano cuando iOS lo permita."
+          }
+        },
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "وقتی iOS اجازه دهد، آهنگ‌های جدید فهرست‌های انتخابی در پس‌زمینه دانلود می‌شوند."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Télécharger les nouveaux titres des playlists sélectionnées en arrière-plan quand iOS le permet."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "הורדת שירים חדשים מהפלייליסטים שנבחרו ברקע כאשר iOS מאפשר זאת."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "iOS की अनुमति मिलने पर चुनी हुई प्लेलिस्ट के नए गाने बैकग्राउंड में डाउनलोड करें।"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unduh lagu baru dari playlist terpilih di latar belakang saat diizinkan oleh iOS."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Scarica in background i nuovi brani delle playlist selezionate quando iOS lo consente."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "iOS が許可したときに、選択したプレイリストの新しい曲をバックグラウンドでダウンロードします。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "iOS에서 허용할 때 선택한 플레이리스트의 새 곡을 백그라운드에서 다운로드합니다."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pobieraj w tle nowe utwory z wybranych playlist, gdy iOS na to pozwala."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Baixe em segundo plano as novas músicas das playlists selecionadas quando o iOS permitir."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Загружать новые треки из выбранных плейлистов в фоне, когда это разрешает iOS."
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hämta nya låtar från valda spellistor i bakgrunden när iOS tillåter det."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ดาวน์โหลดเพลงใหม่จากเพลย์ลิสต์ที่เลือกในเบื้องหลังเมื่อ iOS อนุญาต"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "iOS izin verdiğinde seçili çalma listelerindeki yeni şarkıları arka planda indir."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tải bài hát mới từ danh sách phát đã chọn trong nền khi iOS cho phép."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在 iOS 允许时，在后台下载所选歌单中新增的歌曲。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在 iOS 允許時，於背景下載所選播放列表中新增的歌曲。"
+          }
+        }
+      }
+    },
+    "playlist_sync_confirm": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%d Titel für die Offline-Wiedergabe laden?"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Download %d songs for offline listening?"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "¿Descargar %d canciones para escucharlas sin conexión?"
+          }
+        },
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%d آهنگ برای پخش آفلاین دانلود شود؟"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Télécharger %d titres pour les écouter hors ligne ?"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "להוריד %d שירים להאזנה במצב לא מקוון?"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ऑफ़लाइन सुनने के लिए %d गाने डाउनलोड करें?"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unduh %d lagu untuk didengarkan secara offline?"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Scaricare %d brani per l’ascolto offline?"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "オフライン再生用に%d曲をダウンロードしますか？"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "오프라인으로 듣기 위해 %d곡을 다운로드할까요?"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pobrać utwory do słuchania offline (%d)?"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Baixar %d músicas para ouvir offline?"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Загрузить треки для прослушивания офлайн (%d)?"
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hämta %d låtar för att lyssna offline?"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ดาวน์โหลด %d เพลงเพื่อฟังแบบออฟไลน์หรือไม่"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Çevrimdışı dinlemek için %d şarkı indirilsin mi?"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tải %d bài hát để nghe ngoại tuyến?"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "下载 %d 首歌曲以离线收听？"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "要下載 %d 首歌曲以供離線聆聽嗎？"
+          }
+        }
+      }
+    },
     "playlists": {
       "extractionState": "manual",
       "localizations": {
@@ -94311,6 +95936,256 @@
           "stringUnit": {
             "state": "translated",
             "value": "個人資料"
+          }
+        }
+      }
+    },
+    "network_proxy": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Netzwerkproxy"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Network Proxy"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Proxy de red"
+          }
+        },
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "پروکسی شبکه"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Proxy réseau"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "שרת פרוקסי לרשת"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "नेटवर्क प्रॉक्सी"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Proksi jaringan"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Proxy di rete"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ネットワークプロキシ"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "네트워크 프록시"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Serwer proxy"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Proxy de rede"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Сетевой прокси"
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nätverksproxy"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "พร็อกซีเครือข่าย"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ağ proxy’si"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Proxy mạng"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "网络代理"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "網路代理伺服器"
+          }
+        }
+      }
+    },
+    "network_proxy_scope": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gilt für Musiksuche, Streams, Downloads und Cover. Unter „Quellen“ können Add-ons eigene Einstellungen verwenden. Lass BitChord bei Proxy-Downloads geöffnet."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Routes new music searches, streams, downloads and artwork requests. Add-ons can override this in Sources. Keep BitChord open for proxied downloads."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se aplica a búsquedas de música, reproducción, descargas y carátulas. Los complementos pueden usar ajustes propios en Fuentes. Mantén BitChord abierto al descargar con proxy."
+          }
+        },
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "برای جستجوی موسیقی، پخش، دانلود و تصویر جلد استفاده می‌شود. در بخش منابع می‌توانید برای افزونه‌ها تنظیم جداگانه انتخاب کنید. هنگام دانلود با پروکسی BitChord را باز نگه دارید."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couvre les recherches musicales, la lecture, les téléchargements et les pochettes. Les extensions peuvent définir leur propre proxy dans Sources. Gardez BitChord ouvert pour télécharger via le proxy."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "חל על חיפושי מוזיקה, הזרמה, הורדות ועטיפות. ניתן לשנות את ההגדרה לכל תוסף דרך מקורות. בזמן הורדה דרך פרוקסי יש להשאיר את BitChord פתוח."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "संगीत की खोज, स्ट्रीमिंग, डाउनलोड और कवर के लिए। स्रोतों में ऐड-ऑन की अलग सेटिंग चुन सकते हैं। प्रॉक्सी से डाउनलोड करते समय BitChord खुला रखें।"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Berlaku untuk pencarian musik, pemutaran, unduhan dan sampul. Pengaya dapat diatur terpisah di Sumber. Biarkan BitChord terbuka saat mengunduh lewat proksi."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Si applica a ricerche musicali, streaming, download e copertine. Puoi configurare i componenti aggiuntivi in Sorgenti. Tieni aperto BitChord per i download tramite proxy."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "音楽検索、ストリーミング、ダウンロード、アートワークに適用されます。アドオンごとに「ソース」で変更できます。プロキシ経由でのダウンロード中は BitChord を開いたままにしてください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "음악 검색, 스트리밍, 다운로드 및 앨범 표지에 적용됩니다. 소스에서 추가 기능별로 변경할 수 있습니다. 프록시로 다운로드할 때는 BitChord를 열어 두세요."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Obejmuje wyszukiwanie muzyki, odtwarzanie, pobieranie i okładki. Dodatki można skonfigurować osobno w źródłach. Podczas pobierania przez proxy pozostaw BitChord otwarty."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aplica-se a pesquisas de música, streaming, downloads e capas. Os complementos podem ter ajustes próprios em Fontes. Mantenha o BitChord aberto nos downloads via proxy."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Для поиска музыки, воспроизведения, скачивания и обложек. В разделе «Источники» можно настроить дополнения отдельно. Оставьте BitChord открытым при скачивании через прокси."
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gäller musiksökningar, strömning, hämtningar och omslag. Tillägg kan ha egna inställningar under Källor. Håll BitChord öppet när du hämtar via proxy."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ใช้กับการค้นหาเพลง สตรีม ดาวน์โหลด และภาพปก ตั้งค่าแยกสำหรับส่วนเสริมได้ในแหล่งที่มา เปิด BitChord ไว้ระหว่างดาวน์โหลดผ่านพร็อกซี"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Müzik aramaları, akış, indirmeler ve kapaklar için kullanılır. Kaynaklar bölümünde eklentilere özel ayar seçebilirsiniz. Proxy ile indirirken BitChord açık kalsın."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Áp dụng cho tìm kiếm nhạc, phát trực tuyến, tải xuống và ảnh bìa. Có thể đặt riêng từng tiện ích trong Nguồn. Hãy mở BitChord trong khi tải qua proxy."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "用于音乐搜索、流媒体播放、下载和封面。可在“来源”中单独设置插件。通过代理下载时请保持 BitChord 打开。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "用於音樂搜尋、串流播放、下載和封面。可在「來源」中為外掛個別設定。透過代理伺服器下載時請保持 BitChord 開啟。"
           }
         }
       }
@@ -153879,6 +155754,131 @@
           "stringUnit": {
             "state": "translated",
             "value": "優先使用重新封裝為分段 MP4 的 WebM Opus"
+          }
+        }
+      }
+    },
+    "youtube_audio_codec_streaming_only": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Streaming-Format. Neue YouTube-Downloads verwenden AAC."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Streaming format. New YouTube downloads use AAC."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Formato de reproducción en línea. Las nuevas descargas de YouTube usan AAC."
+          }
+        },
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "قالب پخش آنلاین. دانلودهای جدید یوتیوب با AAC ذخیره می‌شوند."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Format de streaming. Les nouveaux téléchargements YouTube utilisent AAC."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "פורמט ההזרמה. הורדות חדשות מ־YouTube יישמרו בפורמט AAC."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "स्ट्रीमिंग का फ़ॉर्मैट। YouTube के नए डाउनलोड AAC में सेव होंगे।"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Format streaming. Unduhan YouTube baru menggunakan AAC."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Formato di streaming. I nuovi download da YouTube usano AAC."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ストリーミング用の形式です。YouTube からの新規ダウンロードには AAC を使用します。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "스트리밍 형식입니다. 새 YouTube 다운로드에는 AAC를 사용합니다."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Format strumieniowania. Nowe pliki z YouTube będą pobierane w formacie AAC."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Formato de streaming. Novos downloads do YouTube usam AAC."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Формат потокового воспроизведения. Новые загрузки с YouTube сохраняются в AAC."
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Format för strömning. Nya hämtningar från YouTube använder AAC."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "รูปแบบการสตรีม การดาวน์โหลดใหม่จาก YouTube จะใช้ AAC"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Akış biçimi. Yeni YouTube indirmeleri AAC kullanır."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Định dạng phát trực tuyến. Bản tải xuống mới từ YouTube dùng AAC."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "流媒体播放格式。新下载的 YouTube 歌曲使用 AAC。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "串流播放格式。新下載的 YouTube 歌曲使用 AAC。"
           }
         }
       }

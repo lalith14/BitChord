@@ -207,7 +207,7 @@ final class ArtworkImageCache: @unchecked Sendable {
             touch(file)
             return data
         }
-        guard let (data, response) = try? await session.data(from: url),
+        guard let (data, response) = try? await session.musicSession().data(from: url),
               (response as? HTTPURLResponse).map({ (200..<300).contains($0.statusCode) }) ?? true,
               // An error page served with a 200 must not be cached as the cover.
               CGImageSourceCreateWithData(data as CFData, nil).flatMap(CGImageSourceGetType) != nil

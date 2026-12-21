@@ -611,6 +611,7 @@ enum L10n {
     static var explore: String { tr("explore") }
     /// Export compatible downloads
     static var exportCompatibleDownloads: String { tr("export_compatible_downloads") }
+    static var exportCompatibleDownloadsSubtitle: String { tr("export_compatible_downloads_subtitle") }
     /// Export data
     static var exportData: String { tr("export_data") }
     /// Settings and listening history, as one JSON file
@@ -822,7 +823,7 @@ enum L10n {
     static var likedMusic: String { tr("liked_music") }
     /// Liquid Glass
     static var liquidGlass: String { tr("liquid_glass") }
-    /// Real refracting glass on the floating nav bar. Android 12+ only; uses more GPU.
+    /// Use glass for BitChord controls and menus.
     static var liquidGlassSubtitle: String { tr("liquid_glass_subtitle") }
     /// Requires Android 12 or newer
     static var liquidGlassUnavailable: String { tr("liquid_glass_unavailable") }
@@ -1421,6 +1422,10 @@ enum L10n {
     static var playlistName: String { tr("playlist_name") }
     /// Playlist order saved
     static var playlistReordered: String { tr("playlist_reordered") }
+    static var playlistSyncBackground: String { tr("playlist_sync_background") }
+    static func playlistSyncConfirm(_ count: Int) -> String {
+        String(format: tr("playlist_sync_confirm"), locale: LanguageBundle.locale, count)
+    }
     /// Playlists
     static var playlists: String { tr("playlists") }
     /// Polish
@@ -2311,6 +2316,7 @@ enum L10n {
     static var youtubeAudioCodecOpus: String { tr("youtube_audio_codec_opus") }
     /// Prefer WebM Opus remuxed to fragmented MP4
     static var youtubeAudioCodecOpusSubtitle: String { tr("youtube_audio_codec_opus_subtitle") }
+    static var youtubeAudioCodecStreamingOnly: String { tr("youtube_audio_codec_streaming_only") }
     /// AAC
     static var youtubeAudioCodecAac: String { tr("youtube_audio_codec_aac") }
     /// Use MP4 AAC directly without remuxing

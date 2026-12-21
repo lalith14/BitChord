@@ -106,7 +106,7 @@ final class TapContext: @unchecked Sendable {
         // speed other than 1× the frames are output frames and span `frames × rate` of the item.
         let sampleRate = format?.sampleRate ?? 44_100
         let span: Double
-        if reported, range.duration.isValid, range.duration.isNumeric, range.duration.seconds > 0 {
+        if reported, range.duration.isNumeric, range.duration.seconds.isFinite, range.duration.seconds > 0 {
             span = range.duration.seconds
         } else {
             span = Double(frames) / sampleRate
@@ -123,7 +123,8 @@ final class TapContext: @unchecked Sendable {
                 processor.beginItem(item, loudnessDb: loudnessDb)
             }
             let timing = AudioTapTiming(
-                sourceFramePosition: reported ? Int64((start * format.sampleRate).rounded()) : nil,
+                sourceFramePosition: reported ? Int64(exactly: (start * sampleRate).rounded()) : nil,
+                sourceFrameEnd: reported ? Int64(exactly: ((start + span) * sampleRate).rounded()) : nil,
                 isEndOfStream: endOfStream
             )
             processor.process(buffers, frameCount: frames, format: format, timing: timing)

@@ -77,7 +77,8 @@ extension AudioPlayerEngine: CrossfadeHost {
     }
 
     func setRate(_ rate: Float, on deck: TransitionDeck) {
-        (deck as? PlaybackDeck)?.rate = rate
+        guard let deck = deck as? PlaybackDeck, deck.rate != rate else { return }
+        deck.rate = rate
     }
 
     func finishSleepFade(on deck: TransitionDeck) {
@@ -94,10 +95,11 @@ extension AudioPlayerEngine: CrossfadeHost {
 
     func transitionStateChanged(isTransitioning: Bool) {
         self.isTransitioning = isTransitioning
-        // A speed change that arrived mid-transition lands now.
+        // finish() already restores a handed-off deck. Only apply deferred speed changes
+        // here so AVPlayer doesn't receive a second rate change while rendering that track.
         if !isTransitioning {
-            active.rate = rate
-            standby.rate = rate
+            setRate(rate, on: active)
+            setRate(rate, on: standby)
         }
         syncBackgroundLoops()
     }

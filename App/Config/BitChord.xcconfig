@@ -4,5 +4,9 @@ BETTER_LYRICS_HOST = lyrics.api.dacubeking.com
 SPOTIFY_ACCOUNTS_HOST = accounts.spotify.com
 SPOTIFY_API_HOST = api.spotify.com
 SPOTIFY_CALLBACK_SCHEME = com.music.bitchord.spotify
+// In Local.xcconfig set GOOGLE_DRIVE_CLIENT_ID and GOOGLE_DRIVE_CALLBACK_SCHEME
+// from Google's iOS CLIENT_ID and REVERSED_CLIENT_ID. Keep a valid scheme for local builds.
+GOOGLE_DRIVE_CALLBACK_SCHEME = $(PRODUCT_BUNDLE_IDENTIFIER).drive
 // Supply BITCHORD_ANALYTICS_HOST in Local.xcconfig for builds that offer usage sharing.
+// Set LASTFM_RELAY_HOST in Local.xcconfig for BitChord-managed Last.fm browser login.
 #include? "../../Local.xcconfig"

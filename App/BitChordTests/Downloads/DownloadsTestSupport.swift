@@ -15,6 +15,7 @@ import XCTest
 final class FakeDownloadsService: DownloadsService {
     let library: DownloadLibrary
     let session = DownloadSession()
+    var importFolders: [String: String] = [:]
     var remote: [NetworkLibraryKind: LoadState<[Song]>] = [:]
     var webDAVConfigured = true
     var conflictOnUpload = false

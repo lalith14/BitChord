@@ -95,6 +95,7 @@ final class AudioSessionController {
         do {
             try session.setActive(true)
             isActive = true
+            AudioOutputStatus.shared.refreshFromAudioSession(session)
             // A USB rate asked for while inactive only lands now.
             let outputs = currentOutputs()
             if let rate = PreferredSampleRatePolicy.preferredSampleRate(outputs: outputs, trackSampleRate: trackSampleRate) {
@@ -145,6 +146,7 @@ final class AudioSessionController {
             if originalPreferredSampleRate == nil { originalPreferredSampleRate = session.preferredSampleRate }
             do {
                 try session.setPreferredSampleRate(rate)
+                if isActive { AudioOutputStatus.shared.refreshFromAudioSession(session) }
                 logSampleRateReadBack(requested: rate, on: outputs)
             } catch {
                 PlaybackLog.warning("USB route: \(Int(rate)) Hz refused: \(error)")

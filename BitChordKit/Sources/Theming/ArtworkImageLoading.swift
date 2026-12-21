@@ -29,7 +29,7 @@ public struct URLSessionArtworkLoader: ArtworkImageLoading {
     }
 
     public func loadArtwork(from url: URL, fittingLongestSide side: Int) async throws -> ArtworkPixels {
-        let (data, response) = try await session.data(from: url)
+        let (data, response) = try await session.musicSession().data(from: url)
         if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
             throw ArtworkLoadingError.badStatus(http.statusCode)
         }

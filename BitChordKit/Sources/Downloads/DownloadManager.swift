@@ -507,10 +507,12 @@ public final class DownloadManager {
         }
         let quality = original.progress?.quality ?? settings.downloadQuality
         var request = StreamRequest.download(quality)
+        // A resumed transfer must keep the codec of the bytes already on disk.
         if let stream = original.progress?.transfer.stream, stream.origin == .youtube {
             request.youtubeDownloadCodec = stream.isYouTubeOpus ? .opus : .aac
         } else {
-            request.youtubeDownloadCodec = remuxOpus == nil ? .aac : settings.youtubeAudioCodec
+            request.youtubeDownloadCodec = settings.exportCompatibleDownloads || remuxOpus == nil
+                ? .aac : settings.youtubeAudioCodec
         }
         var job = original
         var canRetryTransport = true

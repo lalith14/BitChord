@@ -350,9 +350,11 @@ final class LiveActivityController {
         let staleDate = staleDeadline(for: state)
         let content = ActivityContent(state: state, staleDate: staleDate)
         if let activity = currentActivity {
+            let newSong = lastPushedState?.videoId != state.videoId
             logUpdate(state, over: lastPushedState, starting: false)
             await activity.update(content)
             lastPushedState = state
+            if newSong { verifySongChange(on: activity, to: state, content: content) }
             return
         }
 
@@ -369,6 +371,37 @@ final class LiveActivityController {
         TrackLog.i("LiveActivity", "Live Activity started with iOS's player layout (build 29): 62-point cover, "
             + "17-point song and artist, wave mark, 6-point bar, big buttons; Lock Screen card on grey glass",
                    about: state.videoId)
+    }
+
+    /// After a new song is sent: whether iOS now holds it. On 21 Dec the app sent 'Poongatre
+    /// Poongatre' (log: "update: ...") with the phone locked, yet the Lock Screen card kept the song
+    /// before it for minutes, and nothing in the log could say whether iOS had taken the update. Read
+    /// back 3 s later: if iOS still holds an older song, send the update once more and log both, with
+    /// the app's foreground/background state, so the next log shows exactly where it went missing.
+    @available(iOS 17.0, *)
+    private func verifySongChange(on activity: Activity<PlaybackLiveActivityAttributes>,
+                                  to state: PlaybackLiveActivityAttributes.ContentState,
+                                  content: ActivityContent<PlaybackLiveActivityAttributes.ContentState>) {
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(3))
+            guard let self, self.lastPushedState?.videoId == state.videoId, self.currentActivity?.id == activity.id else { return }
+            let held = activity.content.state
+            let where_: String = UIApplication.shared.applicationState == .active ? "app open" : "app in background"
+            let phase = "\(activity.activityState)"
+            if held.videoId == state.videoId {
+                TrackLog.d("LiveActivity", "iOS holds the new song '\(state.title)' (\(where_), activity \(phase))", about: state.videoId)
+                return
+            }
+            TrackLog.w("LiveActivity", "iOS still holds '\(held.title)' 3 s after '\(state.title)' was sent (\(where_), activity \(phase)); sending it again",
+                       about: state.videoId)
+            await activity.update(content)
+            try? await Task.sleep(for: .seconds(3))
+            let again = activity.content.state
+            TrackLog.i("LiveActivity", again.videoId == state.videoId
+                ? "second send worked: iOS now holds '\(state.title)'"
+                : "second send didn't take either: iOS still holds '\(again.title)' (\(where_), activity \(activity.activityState))",
+                about: state.videoId)
+        }
     }
 
     /// One line per change a listener would notice (a new song, play or pause, loading, a seek, the

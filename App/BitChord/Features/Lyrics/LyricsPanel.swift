@@ -1225,12 +1225,8 @@ struct LyricsTranslationDisc: View {
         let tint: Double = (!enabled || state == .sameLanguage) ? 0.42 : (active ? 1 : 0.82)
         Button(action: action) {
             ZStack {
-                if #available(iOS 26.0, *) {
-                    shape.fill(.white.opacity(active ? 0.16 : 0.04))
-                        .glassEffect(.clear.tint(Color.black.opacity(0.32)).interactive(), in: shape)
-                } else {
-                    shape.fill(.white.opacity(active ? 0.34 : 0.18))
-                }
+                PlayerGlassFill(shape: shape, fill: .white.opacity(active ? 0.16 : 0.04),
+                                    tint: Color.black.opacity(0.32), fallback: .white.opacity(active ? 0.34 : 0.18))
                 shape.strokeBorder(Color.white.opacity(active ? 0.32 : 0.14), lineWidth: 0.5)
                 if loading {
                     ProgressView()

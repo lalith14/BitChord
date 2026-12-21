@@ -1,3 +1,4 @@
+import BitChordCore
 import Foundation
 
 /// Shared plumbing for the lyric providers (Android: `LyricsHttp.kt`).
@@ -85,7 +86,7 @@ struct LyricsHTTP: Sendable {
         let session = session
         let sent = request
         let (data, response) = try await withLyricsDeadline(deadline) {
-            try await session.data(for: sent)
+            try await session.musicSession().data(for: sent)
         }
         guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode) else {
             throw LyricsHTTPError.status((response as? HTTPURLResponse)?.statusCode ?? -1)

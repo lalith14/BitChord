@@ -57,7 +57,7 @@ struct ArtworkFootOverlay: View {
                     PlayerNerdStatsOverlay(
                         statsLine: statsLine,
                         automixLine: PlayerNerdStatsText.automixLine(
-                            smartFadeEnabled: settings.smartFadeEnabled,
+                            smartFadeEnabled: settings.effectiveAutomix,
                             inParty: model.party.inParty,
                             song: song
                         ),
@@ -245,6 +245,7 @@ private struct BestPartPositionProbe: View {
 
 /// Applies optical Liquid Glass on iOS 26+ or a balanced translucent frost fallback.
 private struct BestPartGlassModifier: ViewModifier {
+    var glass = GlassAppearance()
     let reduceBlur: Bool
 
     func body(content: Content) -> some View {
@@ -258,9 +259,9 @@ private struct BestPartGlassModifier: ViewModifier {
 
         content
             .background {
-                if reduceBlur {
+                if reduceBlur || glass.solid {
                     Capsule().fill(Color.black.opacity(0.76))
-                } else if #available(iOS 26.0, *) {
+                } else if #available(iOS 26.0, *), glass.refracting {
                     Capsule()
                         .fill(
                             LinearGradient(

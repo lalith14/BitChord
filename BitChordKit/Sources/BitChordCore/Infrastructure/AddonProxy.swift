@@ -1,4 +1,4 @@
-// Stores addon-only proxy routes and supplies isolated HTTP CONNECT and SOCKS5 sessions.
+// Stores network and add-on proxy routes and supplies isolated HTTP CONNECT and SOCKS5 sessions.
 import Foundation
 import Network
 
@@ -92,7 +92,9 @@ public struct AddonProxy: Equatable, Sendable {
 /// A nil ID denotes the default for addons. Each override is keyed by the stable source ID,
 /// never a URL, since independent sources can return links to the very same CDN.
 public final class AddonProxyStore: @unchecked Sendable {
-    public static let shared = AddonProxyStore()
+    public static let shared = AddonProxyStore(isNetwork: false)
+    public static let network = AddonProxyStore(isNetwork: true)
+    private let isNetwork: Bool
     private let lock = NSLock()
     private let keychain = KeychainStore()
     private let defaults = UserDefaults.standard
@@ -111,10 +113,16 @@ public final class AddonProxyStore: @unchecked Sendable {
         let password: String
     }
 
-    private init() {}
+    private init(isNetwork: Bool) { self.isNetwork = isNetwork }
+
+    /// An unreadable saved route must still prevent AVFoundation from going direct.
+    public static var requiresRoutedMedia: Bool {
+        network.defaults.object(forKey: network.key(nil)) != nil
+    }
 
     private func key(_ id: String?) -> String {
-        id.map { "addonProxy.source." + $0 } ?? "addonProxy.default"
+        if isNetwork { return "networkProxy.default" }
+        return id.map { "addonProxy.source." + $0 } ?? "addonProxy.default"
     }
 
     private func record(_ id: String?) throws -> Record? {
@@ -124,7 +132,7 @@ public final class AddonProxyStore: @unchecked Sendable {
     }
 
     private func read(_ id: String?, includeCredentials: Bool = true) throws -> AddonProxy {
-        guard let record = try record(id) else { return AddonProxy(mode: id == nil ? .direct : .inherit) }
+        guard let record = try record(id) else { return AddonProxy(mode: isNetwork ? .direct : .inherit) }
         var result = AddonProxy(mode: record.mode)
         result.transport = record.transport
         result.host = record.host
@@ -145,13 +153,14 @@ public final class AddonProxyStore: @unchecked Sendable {
     }
 
     public func save(_ draft: AddonProxy, for id: String?) throws {
+        guard !isNetwork || (id == nil && draft.mode != .inherit) else { throw AddonProxy.Failure.unavailable }
         try draft.validate()
         let stale: URLSession? = try lock.withLock {
             // Only an explicit save can replace a damaged record. Requests must still fail closed.
             let old = try? record(id)?.credentialID
             let name = key(id)
             let credentialID = draft.mode == .custom && !draft.username.isEmpty ? UUID() : nil
-            if draft.mode == (id == nil ? .direct : .inherit) {
+            if draft.mode == (isNetwork ? .direct : .inherit) {
                 defaults.removeObject(forKey: name)
             } else {
                 let route = Record(mode: draft.mode, transport: draft.transport,
@@ -185,6 +194,10 @@ public final class AddonProxyStore: @unchecked Sendable {
             let name = key(owner)
             if let session = sessions[name] { return session }
             let route = try read(owner)
+            if route.mode == .inherit {
+                guard !isNetwork else { throw AddonProxy.Failure.unavailable }
+                return try Self.network.session(for: nil)
+            }
             guard route.mode == .custom else { return nil }
             let session = try route.makeSession()
             sessions[name] = session
@@ -193,9 +206,25 @@ public final class AddonProxyStore: @unchecked Sendable {
     }
 }
 
+extension URLSession {
+    /// Resolve at request time so long-lived clients pick up edits. Keep injected transports intact.
+    public func musicSession() throws -> URLSession {
+        guard self === BitChordHTTP.session else { return self }
+        return try AddonProxyStore.network.session(for: nil) ?? self
+    }
+}
+
 extension ResolvedStream {
+    public func routedProxySession() throws -> URLSession? {
+        switch origin {
+        case .local, .networkShare: return nil
+        case .addon: return try AddonProxyStore.shared.session(for: sourceConfigId)
+        case .youtube, .jioSaavn, .module: return try AddonProxyStore.network.session(for: nil)
+        }
+    }
+
     public func addonProxySession() throws -> URLSession? {
         guard origin == .addon else { return nil }
-        return try AddonProxyStore.shared.session(for: sourceConfigId)
+        return try routedProxySession()
     }
 }

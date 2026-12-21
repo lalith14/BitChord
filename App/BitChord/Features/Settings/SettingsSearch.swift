@@ -36,8 +36,7 @@ struct SettingsSearch {
 /// Every row on the Settings screen, in Android's order.
 ///
 /// Rows Android draws that iOS can't honour are left out, per PORTING.md §3: Output precision and
-/// Prefer USB DAC (Android output rules), Liquid Glass (Haze/glass shaders; SwiftUI materials are
-/// always on), Export compatible downloads (no shared Music folder), Stop music on close (iOS has
+/// Prefer USB DAC (Android output rules), Stop music on close (iOS has
 /// no task-removed callback for a playing audio app), the whole Performance group (ProMotion is the
 /// system's) and the whole Local music group (MediaStore scanning; Files imports live on the
 /// Downloads screen).
@@ -45,16 +44,17 @@ enum SettingsRowID: String, CaseIterable, Hashable {
     // No header: the account and the party.
     case account, listenTogether
     // Audio quality
-    case source, onWifi, onMobileData, adaptiveQuality, dolbyAtmos, youtubeAudioCodec, directSourceStream
+    case source, networkProxy, onWifi, onMobileData, adaptiveQuality, dolbyAtmos, youtubeAudioCodec, directSourceStream
     // Downloads
-    case downloadQuality, downloadWifiOnly, downloadCanvas, keepLikedDownloaded, autoSyncPlaylists, syncedPlaylists, syncNow
+    case downloadQuality, downloadWifiOnly, exportCompatibleDownloads, downloadCanvas,
+         keepLikedDownloaded, autoSyncPlaylists, syncedPlaylists, syncNow
     // Playback
-    case preferMusicOnly, loudnessNormalization, loudnessOffOnSpeaker, crossfade, automix,
+    case pureAudio, preferMusicOnly, loudnessNormalization, loudnessOffOnSpeaker, crossfade, automix,
          automixPerformance, skipSilence, hapticFeedback, sleepTimerFadeOut, bluetoothAutoPlay, spatialAudio, equalizer
     // Appearance
     case driftingBackdrop, bassPulse, backdropLowPower
     case hideLibraryArtists, hideLibrarySubscriptions, hideLibraryPodcasts
-    case theme, pureBlack, appFont, reduceAnimation, reduceDynamicBlur, disableBlendEffects, showListenTogetherButton,
+    case theme, pureBlack, appFont, reduceAnimation, liquidGlass, glassPerformance, progressiveBlur, reduceDynamicBlur, disableBlendEffects, showListenTogetherButton,
          fullScreenCoverArt, fullScreenDetailCover, showTotalDuration, playerTheme,
          animatedCoverArt, animatedCoverCellular, spotifyCanvas, lyricsCanvasBlur, disableArtistVideo,
          artistSignatures, signatureAPIURL, syncedLyrics, hideLyricsPreview, lyricsBlur, lyricsCharacterSync, lyricsSources, translationLanguage
@@ -62,7 +62,7 @@ enum SettingsRowID: String, CaseIterable, Hashable {
     case pureYouTube, recommendationsCountry, recommendationsLanguage
     case customizeHome, homeSpeedDial, hideHomeChips, hideRecents, hideHomeVideos, hideTopPicks, hideHomeMoods, squareVideoThumbnails
     // Storage
-    case cachedSongs, showCacheFolder, localMusicFolder, appleMusicLibrary, songCacheLimit, clearSongCache, clearImageCache
+    case cachedSongs, showCacheFolder, localMusicFolder, filterNonMusicAudio, appleMusicLibrary, songCacheLimit, clearSongCache, clearImageCache
     // Your data
     case googleDriveBackup, replay, workOutGenres, exportData, importData
     // Miscellaneous
@@ -209,6 +209,7 @@ enum SettingsCatalog {
             SettingsRowSpec(id: id, keywords: [title] + extra, isSubRow: sub)
         }
         var playback = [
+            row(.pureAudio, "Pure Audio Mode", "output", "usb", "dac", "bit-perfect", "sample rate", "bypass", "DSP"),
             row(.preferMusicOnly, L10n.preferMusicOnly, "video", "audio", "music video"),
             row(.loudnessNormalization, L10n.loudnessNormalization, L10n.loudnessOffOnSpeaker,
                 "loudness", "volume", "normalize", "replaygain", "lufs", "speaker"),
@@ -241,10 +242,15 @@ enum SettingsCatalog {
             row(.bassPulse, SettingsWords.bassPulseTitle, SettingsWords.bassPulseSubtitle, "bass", "beat", "pulse", "swell", sub: true),
             row(.backdropLowPower, SettingsWords.backdropLowPowerTitle, SettingsWords.backdropLowPowerSubtitle, "low power", "battery", sub: true),
             row(.reduceAnimation, L10n.reduceAnimation, "motion"),
+            row(.liquidGlass, L10n.liquidGlass, L10n.liquidGlassSubtitle, "glass", "frosted", "blur", "performance"),
+            row(.progressiveBlur, L10n.tr("progressive_blur"), "glass", "blur", "status bar", "scroll"),
             row(.reduceDynamicBlur, L10n.reduceDynamicBlur, "blur", "performance"),
             row(.disableBlendEffects, L10n.disableBlendEffects, L10n.disableBlendEffectsSubtitle, "blend", "tint", "menu", "player"),
             row(.showListenTogetherButton, L10n.showListenTogetherButton, L10n.listenTogether, "player", "party", "jam"),
         ]
+        if #available(iOS 26.0, *), let index = appearance.firstIndex(where: { $0.id == .liquidGlass }) {
+            appearance.insert(row(.glassPerformance, L10n.tr("glass_performance"), "glass", "performance", "frosted"), at: index + 1)
+        }
         if v.fullScreenCoverArt {
             appearance.append(row(.fullScreenCoverArt, L10n.fullScreenCoverArt, "artwork", "player"))
         }
@@ -290,11 +296,11 @@ enum SettingsCatalog {
         }
 
         // Rows built above whose visibility depends on switches, split across the new pages.
-        let soundRows = playback.filter { [.preferMusicOnly, .loudnessNormalization, .loudnessOffOnSpeaker, .spatialAudio, .equalizer].contains($0.id) }
+        let soundRows = playback.filter { [.pureAudio, .preferMusicOnly, .loudnessNormalization, .loudnessOffOnSpeaker, .spatialAudio, .equalizer].contains($0.id) }
         let betweenSongs = pick(playback, [.crossfade, .automix, .automixPerformance, .skipSilence])
         let playbackMore = pick(playback, [.sleepTimerFadeOut, .bluetoothAutoPlay, .hapticFeedback])
         let lookRows = pick(appearance, [.theme, .pureBlack, .appFont, .fullScreenDetailCover])
-        let motionRows = pick(appearance, [.reduceAnimation, .reduceDynamicBlur, .disableBlendEffects])
+        let motionRows = pick(appearance, [.liquidGlass, .glassPerformance, .progressiveBlur, .reduceAnimation, .reduceDynamicBlur, .disableBlendEffects])
         let playerRows = pick(appearance, [.playerTheme, .driftingBackdrop, .bassPulse, .backdropLowPower, .fullScreenCoverArt, .showTotalDuration, .showListenTogetherButton])
         let coverRows = pick(appearance, [.animatedCoverArt, .animatedCoverCellular, .spotifyCanvas, .lyricsCanvasBlur,
                                           .disableArtistVideo, .artistSignatures, .signatureAPIURL])
@@ -312,6 +318,7 @@ enum SettingsCatalog {
             group("soundSources", .sound, "Where music comes from", [
                 row(.source, L10n.source, L10n.sourcesSubtitle, L10n.tr("addon_proxy"), "lossless sources", "addon", "add-on",
                     "lossless", "proxy", "http", "socks5", "muzo"),
+                row(.networkProxy, L10n.tr("network_proxy"), "http", "socks5", "routing", "youtube"),
                 row(.directSourceStream, L10n.directSourceStream, L10n.directSourceStreamSubtitle, "addon", "lossless", "atmos", "youtube", "fallback"),
                 row(.youtubeAudioCodec, L10n.youtubeAudioCodec, L10n.youtubeAudioCodecSubtitle, "opus", "aac", "webm", "m4a", "format", "codec", "youtube"),
             ]),
@@ -384,6 +391,8 @@ enum SettingsCatalog {
             group("saving", .downloads, "Saving songs", [
                 row(.downloadQuality, L10n.downloadQuality, "offline", "lossless"),
                 row(.downloadWifiOnly, L10n.downloadWifiOnly, "wi-fi", "cellular", sub: true),
+                row(.exportCompatibleDownloads, L10n.exportCompatibleDownloads, L10n.exportCompatibleDownloadsSubtitle,
+                    "aac", "m4a", "opus", "youtube", "format", "codec", "export"),
                 row(.downloadCanvas, L10n.downloadCanvas, "canvas", "offline", "animated", "video"),
             ]),
             group("offlineSync", .downloads, "Keep in sync", [
@@ -401,6 +410,7 @@ enum SettingsCatalog {
             ]),
             group("ownMusic", .storage, "Your own music", [
                 row(.localMusicFolder, L10n.localMusicFolder, DownloadsText.localFolderSubtitle, "local music", "folder", "sync", "files"),
+                row(.filterNonMusicAudio, L10n.filterNonMusicAudio, L10n.filterNonMusicAudioSubtitle, "local music", "folder", "podcast", "recording", "wav"),
                 row(.appleMusicLibrary, DownloadsText.appleMusicLibrary, DownloadsText.appleMusicLibrarySubtitle, "local music", "apple music", "media library", "sync"),
                 row(.showCacheFolder, DownloadsText.showCacheFolder, DownloadsText.showCacheFolderSubtitle, "library", "folder", "cache"),
             ]),

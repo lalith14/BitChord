@@ -233,7 +233,10 @@ struct PlayerCanvasView: View {
             if poster == nil { await showPoster() }
             guard !Task.isCancelled else { return }
             let fetched: URL
-            if blurRadius > 0, let local = await PlayerCanvasClips.cache.fetchLocalClip(for: canvas, session: BitChordHTTP.session) {
+            if AddonProxyStore.requiresRoutedMedia {
+                guard let local = await PlayerCanvasClips.cache.fetchLocalClip(for: canvas) else { return }
+                fetched = local
+            } else if blurRadius > 0, let local = await PlayerCanvasClips.cache.fetchLocalClip(for: canvas, session: BitChordHTTP.session) {
                 fetched = local
             } else {
                 fetched = await PlayerCanvasClips.cache.fetchClip(for: canvas, session: BitChordHTTP.session)
@@ -428,6 +431,7 @@ final class PlayerCanvasUIView: UIView {
     }
 
     private func start(_ url: URL) {
+        guard url.isFileURL || !AddonProxyStore.requiresRoutedMedia else { return }
         let asset = AVURLAsset(url: url)
         let needsBlurComposition = blurRadiusBox.value > 0 && url.pathExtension.lowercased() != "m3u8"
         if needsBlurComposition {

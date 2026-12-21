@@ -104,7 +104,7 @@ public enum DashToHLS {
             request.timeoutInterval = AddonClient.callTimeout
             request.setValue("application/dash+xml, */*", forHTTPHeaderField: "Accept")
             for (name, value) in stream.headers { request.setValue(value, forHTTPHeaderField: name) }
-            let session = try stream.addonProxySession() ?? environment.session
+            let session = try stream.routedProxySession() ?? environment.session
             let (data, response) = try await session.data(for: request)
             let status = (response as? HTTPURLResponse)?.statusCode ?? 200
             guard (200..<300).contains(status) else { throw AddonError.unavailable("HTTP \(status)") }

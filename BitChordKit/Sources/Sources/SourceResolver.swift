@@ -53,6 +53,76 @@ public final class SourceResolver: StreamResolving, @unchecked Sendable {
         environment = registry.environment
     }
 
+    /// Resolve the queue row only. The normal pinned-source path still opens and validates audio.
+    public func musicOnlyAudio(for video: Song, request: StreamRequest,
+                               youtube: @escaping @Sendable () async -> Song?) async -> Song? {
+        guard video.isVideo, !video.isPodcast, !Task.isCancelled else { return nil }
+        let target = TrackMatcher.targetOf(video)
+        let queries = TrackMatcher.queries(target)
+        guard !queries.isEmpty else { return nil }
+        let addons = registry.activeForPlayback(request).compactMap { $0 as? AddonSource }
+        guard !addons.isEmpty else { return await youtube() }
+
+        enum Answer: Sendable {
+            case youtube(Song?), addon(Song?), deadline
+        }
+        // A slow transport may ignore cancellation. Stop waiting at the deadline even then.
+        let (answers, sink) = AsyncStream<Answer>.makeStream()
+        var workers = addons.map { addon in
+            Task {
+                var match: Song?
+                defer { sink.yield(.addon(match)) }
+                for query in queries {
+                    guard !Task.isCancelled else { return }
+                    do {
+                        let rows = try await addon.searchOutcome(query, limit: Self.matchCandidates,
+                            waitForAll: false, tier: request.tier, target: target).get()
+                        let audio = rows.filter { !$0.isVideo && !$0.isPodcast && $0.videoId != video.videoId }
+                        match = TrackMatcher.best(audio, target) ?? TrackMatcher.bestOfficialAudioForVideo(audio, target)
+                        if match != nil { return }
+                    } catch {
+                        if !Task.isCancelled { SourcesLog.w("\(addon.displayName) music-only search: \(error.localizedDescription)") }
+                        return
+                    }
+                }
+            }
+        }
+        workers.append(Task { sink.yield(.youtube(await youtube())) })
+        func deadline(_ delay: Duration) -> Task<Void, Never> {
+            Task {
+                do {
+                    try await Task.sleep(for: delay)
+                    sink.yield(.deadline)
+                } catch { /* The search finished before this timer. */ }
+            }
+        }
+        workers.append(deadline(.seconds(15)))
+        defer {
+            sink.finish()
+            workers.forEach { $0.cancel() }
+        }
+        var remaining = addons.count
+        var youtubeFinished = false
+        var fallback: Song?
+        for await answer in answers {
+            guard !Task.isCancelled else { return nil }
+            switch answer {
+            case .addon(let row):
+                if let row { return row }
+                remaining -= 1
+            case .youtube(let row):
+                youtubeFinished = true
+                fallback = row
+                // Android allows a close add-on match 400 ms after YouTube answers.
+                if row != nil && remaining > 0 { workers.append(deadline(.milliseconds(400))) }
+            case .deadline:
+                return fallback
+            }
+            if youtubeFinished && remaining == 0 { return fallback }
+        }
+        return nil
+    }
+
     // MARK: StreamResolving
 
     /// The app-facing entry point.
@@ -910,7 +980,7 @@ public final class SourceResolver: StreamResolving, @unchecked Sendable {
         let host = stream.url.host() ?? "unknown"
         let judged = stream
         do {
-            let session = try stream.addonProxySession() ?? environment.session
+            let session = try stream.routedProxySession() ?? environment.session
             return try await withDeadline(timeout) { @Sendable () async throws -> Bool in
                 let (bytes, response) = try await session.bytes(for: probeRequest)
                 defer { bytes.task.cancel() }

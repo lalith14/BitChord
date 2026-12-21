@@ -502,7 +502,7 @@ final class SegmentedSources: @unchecked Sendable {
     private static func httpRequests(stream: ResolvedStream, fallback: URLSession,
                                      localPlaylist: @escaping @Sendable (URL) -> String?) -> Requests {
         // Look up the route on each segment so a cached layout cannot keep the old session alive.
-        @Sendable func session() throws -> URLSession { try stream.addonProxySession() ?? fallback }
+        @Sendable func session() throws -> URLSession { try stream.routedProxySession() ?? fallback }
         @Sendable func request(_ url: URL, _ headers: [String: String], _ range: Range<Int64>?) -> URLRequest {
             var request = URLRequest(url: url)
             for (name, value) in headers { request.setValue(value, forHTTPHeaderField: name) }

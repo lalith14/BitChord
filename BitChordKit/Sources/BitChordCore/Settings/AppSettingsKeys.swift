@@ -17,6 +17,7 @@ extension AppSettings {
         case youtubePremiumAudio = "youtube_premium_audio"
         case youtubeAudioCodec = "youtube_audio_codec"
         case wifiOnlyDownloads = "wifi_only_downloads"
+        case exportCompatibleDownloads = "export_downloads"
         case downloadCanvas = "download_canvas"
         case keepLikedDownloaded = "keep_liked_downloaded"
         case autoSyncPlaylists = "auto_sync_playlists"
@@ -24,6 +25,7 @@ extension AppSettings {
 
         // Playback
         case crossfadeSeconds = "crossfade_seconds"
+        case pureAudio = "pure_audio"
         case smartFadeEnabled = "smart_fade_enabled"
         case automixPerformanceMode = "automix_performance_mode"
         case skipSilence = "skip_silence"
@@ -49,6 +51,7 @@ extension AppSettings {
         case smartVersionAlignment = "smart_version_alignment"
         case showBestPart = "show_best_part"
         case audioCacheLimitBytes = "audio_cache_limit_bytes"
+        case filterNonMusicAudio = "filter_non_music_audio"
         case showCacheFolder = "show_cache_folder"
 
         // Equalizer
@@ -68,6 +71,9 @@ extension AppSettings {
         case showListenTogetherButton = "show_listen_together_button"
         case showNerdStats = "show_nerd_stats"
         case reduceAnimation = "reduce_animation"
+        case liquidGlass = "liquid_glass"
+        case glassPerformance = "glass_performance"
+        case progressiveBlur = "progressive_blur"
         case reduceDynamicBlur = "reduce_dynamic_blur"
         case hideVolumeBar = "hide_volume_bar"
         case hidePlayerHandle = "hide_player_handle"

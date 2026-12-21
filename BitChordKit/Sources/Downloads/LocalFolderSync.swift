@@ -63,7 +63,10 @@ public final class LocalFolderSync {
     }
 
     /// Resolves `bookmarkData`, scans eligible audio files, and imports any new or modified tracks.
-    public func sync(bookmarkData: Data, replacingFolder: Bool = false) async -> LocalFolderSyncResult {
+    public func sync(
+        bookmarkData: Data, replacingFolder: Bool = false,
+        filterNonMusicAudio: @escaping @MainActor () -> Bool = { true }
+    ) async -> LocalFolderSyncResult {
         var stale = false
         let folderURL: URL
         do {
@@ -116,7 +119,7 @@ public final class LocalFolderSync {
 
         var index = replacingFolder ? [:] : loadIndex()
         var indexDirty = replacingFolder
-        let importer = LocalMusicImporter(library: library)
+        let importer = LocalMusicImporter(library: library, filterNonMusicAudio: filterNonMusicAudio)
         var importOutcome = LocalImportResult()
         var linkedFolders: [String: String] = [:]
 

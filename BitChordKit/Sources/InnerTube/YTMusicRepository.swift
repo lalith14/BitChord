@@ -403,8 +403,9 @@ public final class YTMusicRepository: Sendable {
         guard song.isVideo else { return song }
         if let cached = await caches.audioVersion(song.videoId) { return cached }
         for query in matcher.searchQueries(for: song) {
+            guard !Task.isCancelled else { return song }
             let candidates = ((try? await search(query: query, filter: .songs)) ?? []).compactMap { result -> Song? in
-                if case .track(let found) = result { return found }
+                if case .track(let found) = result, !found.isVideo, !found.isPodcast, found.videoId != song.videoId { return found }
                 return nil
             }
             if let match = matcher.bestMatch(among: candidates, for: song) {
@@ -420,6 +421,7 @@ public final class YTMusicRepository: Sendable {
                 return match
             }
         }
+        guard !Task.isCancelled else { return song }
         DebugLog.w(Self.log, "audio switch: no official song match for '\(song.title)' by '\(song.artist)'")
         await caches.storeAudioVersion(song, for: song.videoId)
         return song

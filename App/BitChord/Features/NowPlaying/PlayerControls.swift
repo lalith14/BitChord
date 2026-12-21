@@ -731,12 +731,8 @@ struct PlayerCircleGlyph: View {
             .artworkInk()
             .frame(width: 34, height: 34)
             .background {
-                if #available(iOS 26.0, *) {
-                    shape.fill(Color.white.opacity(active ? 0.14 : 0.04))
-                        .glassEffect(.clear.tint(Color.black.opacity(0.18)).interactive(), in: shape)
-                } else {
-                    shape.fill(Color.white.opacity(active ? 0.34 : 0.18))
-                }
+                PlayerGlassFill(shape: shape, fill: Color.white.opacity(active ? 0.14 : 0.04),
+                                    tint: Color.black.opacity(0.18), fallback: Color.white.opacity(active ? 0.34 : 0.18))
             }
             .overlay {
                 shape.strokeBorder(Color.white.opacity(active ? 0.30 : 0.14), lineWidth: 0.5)
@@ -921,13 +917,8 @@ private struct BottomGlyph: View {
                 .frame(width: 44, height: 44)
                 .background {
                     if highlighted {
-                        if #available(iOS 26.0, *) {
-                            Circle()
-                                .fill(Color.white.opacity(0.14))
-                                .glassEffect(.clear.tint(Color.white.opacity(0.08)).interactive(), in: Circle())
-                        } else {
-                            Circle().fill(Color.white.opacity(0.22))
-                        }
+                        PlayerGlassFill(shape: Circle(), fill: Color.white.opacity(0.14),
+                                            tint: Color.white.opacity(0.08), fallback: Color.white.opacity(0.22))
                     }
                 }
                 .overlay {
@@ -962,12 +953,8 @@ private struct Pill<Content: View>: View {
         HStack(spacing: 0) { content }
             .frame(height: 44)
             .background {
-                if #available(iOS 26.0, *) {
-                    shape.fill(Color.white.opacity(0.06))
-                        .glassEffect(.clear.tint(Color.black.opacity(0.22)).interactive(), in: shape)
-                } else {
-                    shape.fill(Color.white.opacity(0.14))
-                }
+                PlayerGlassFill(shape: shape, fill: Color.white.opacity(0.06),
+                                    tint: Color.black.opacity(0.22), fallback: Color.white.opacity(0.14))
             }
             .overlay {
                 shape.strokeBorder(Color.white.opacity(0.16), lineWidth: 0.5)
