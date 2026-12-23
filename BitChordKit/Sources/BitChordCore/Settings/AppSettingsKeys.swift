@@ -190,6 +190,7 @@ extension AppSettings {
         case appAnalyticsReported = "app_analytics_reported"
         case lastVersionCode = "last_version_code"
         case keepDiagnosticLog = "keep_diagnostic_log"
+        case smoothnessLog = "smoothness_log"
         case localMusicFolderBookmark = "local_music_folder_bookmark"
         case localMusicFolderName = "local_music_folder_name"
         case localMusicMediaLibraryEnabled = "local_music_media_library_enabled"
@@ -238,7 +239,7 @@ extension AppSettings {
         var isDeviceLocal: Bool {
             switch self {
             case .appAnalyticsChoice, .appAnalyticsID, .appAnalyticsReported,
-                 .lastVersionCode, .keepDiagnosticLog, .signatureAPIEnabled, .signatureAPIURL,
+                 .lastVersionCode, .keepDiagnosticLog, .smoothnessLog, .signatureAPIEnabled, .signatureAPIURL,
                  .localMusicFolderBookmark, .localMusicFolderName, .localMusicMediaLibraryEnabled:
                 return true
             default:

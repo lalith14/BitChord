@@ -121,6 +121,12 @@ public final class SourceRegistry {
         }
     }
 
+    /// Gives add-ons that were resting for not answering another go: the phone's connection changed,
+    /// and what looked like a dead server may have been the old connection.
+    public nonisolated func connectionChanged() {
+        for source in snapshot.value.instances.values { source.forgetTrouble() }
+    }
+
     // MARK: Editing
 
     public func add(_ config: SourceConfig) {

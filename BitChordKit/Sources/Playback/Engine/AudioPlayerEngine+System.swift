@@ -22,6 +22,7 @@ extension AudioPlayerEngine {
         guard let item = currentItem else {
             artwork.cancel()
             publisher.publish(nil)
+            published = nil
             publisher.publishPlaybackState(isPlaying: false, hasItem: false)
             return
         }
@@ -53,6 +54,20 @@ extension AudioPlayerEngine {
         #endif
         publisher.publish(info)
         publisher.publishPlaybackState(isPlaying: playWhenReady, hasItem: true)
+        published = (item.id, position, duration, isPlaying ? Double(rate) : 0, clock.now)
+    }
+
+    /// The sampler's republish: only when the lock screen, counting on by itself from what it was
+    /// last told, is more than half a second out (or it was told a different length or speed), and
+    /// once a minute regardless. Everything else that shows publishes as it changes.
+    func refreshNowPlaying() {
+        if let published, published.itemID == currentItem?.id, published.duration == duration,
+           published.rate == (isPlaying ? Double(rate) : 0) {
+            let since = clock.now - published.at
+            let expected = published.position + since * published.rate
+            if since < 60, abs(expected - position) < 0.5 { return }
+        }
+        publishNowPlaying()
     }
 
     // MARK: - Remote commands

@@ -251,6 +251,9 @@ final class PlayerDock {
     private(set) var coversMiniArt = false
     /// A trip is under way: canvas clips pause. Flips twice a trip.
     private(set) var isMoving = false
+    /// Open and at rest over the app's pages, so what moves on them can stop. False again as soon as
+    /// it starts to close.
+    var coversScreen: Bool { isPresented && !isMoving }
     /// The banner is drawn over the rest of the player. Only once that has faded out, so the change
     /// of order can't be seen. Flips twice a trip.
     private(set) var bannerOverPlayer = false

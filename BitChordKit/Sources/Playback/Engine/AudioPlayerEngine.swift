@@ -284,6 +284,8 @@ public final class AudioPlayerEngine {
     /// Where the current item was last reopened for bytes it ran out of, and how many of them were
     /// on disk then (see ``itemEnded(_:genuine:)``).
     @ObservationIgnored var shortEnd: (itemID: String, at: TimeInterval, bytes: Int64)?
+    /// What the lock screen was last told, for ``refreshNowPlaying()``.
+    @ObservationIgnored var published: (itemID: String, position: TimeInterval, duration: TimeInterval, rate: Double, at: TimeInterval)?
     @ObservationIgnored var silenceMaps: [String: SilenceMap] = [:]
     @ObservationIgnored var silenceScans: [String: Task<Void, Never>] = [:]
     @ObservationIgnored var silenceScanFailures: Set<String> = []
@@ -352,8 +354,12 @@ public final class AudioPlayerEngine {
         }
     }
 
+    /// Only while there is a transition to time: with crossfade and Automix both off the ticker was
+    /// waking the phone four times a second, all song long, to find nothing to do. (The fade before
+    /// an end-of-track sleep timer is the crossfade's, so it needs crossfade on too.)
     private var shouldRunTicker: Bool {
-        playWhenReady || isPlaying || crossfade.isTransitioning
+        crossfade.isTransitioning
+            || ((playWhenReady || isPlaying) && (crossfadeDuration > 0 || automixEnabled))
     }
 
     /// Starts or cancels background polling tasks to match active playback / transition work so
@@ -379,7 +385,11 @@ public final class AudioPlayerEngine {
             while !Task.isCancelled {
                 let step: TimeInterval
                 do {
-                    guard let engine = self, engine.shouldRunTicker else { return }
+                    guard let engine = self else { return }
+                    guard engine.shouldRunTicker else {
+                        engine.tickerTask = nil
+                        return
+                    }
                     step = engine.crossfade.tick()
                 }
                 try? await Task.sleep(for: .seconds(step))
@@ -387,8 +397,8 @@ public final class AudioPlayerEngine {
         }
     }
 
-    /// The five-second sampler: checkpoints, stats, and a Now Playing refresh so the lock screen's
-    /// extrapolated clock can't drift.
+    /// The five-second sampler: checkpoints, stats, and a Now Playing refresh when the lock screen's
+    /// extrapolated clock has drifted.
     private func startSampler() {
         let interval = configuration.sampleInterval
         samplerTask = Task { [weak self] in
@@ -398,7 +408,7 @@ public final class AudioPlayerEngine {
                 guard engine.isPlaying else { continue }
                 engine.checkpoint()
                 engine.sampleStats()
-                engine.publishNowPlaying()
+                engine.refreshNowPlaying()
             }
         }
     }

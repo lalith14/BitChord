@@ -44,6 +44,10 @@ final class AddonClient: @unchecked Sendable {
     /// behind it too, and the addon gets the quiet it asked for.
     private let quietLock = NSLock()
     private var quietUntil: Date = .distantPast
+    /// Until when an addon that keeps not answering is left alone (see ``noteTrouble(_:)``), and how
+    /// many calls in a row have failed that way.
+    private var downUntil: Date = .distantPast
+    private var troubles = 0
     /// Learned when an endpoint rejects requests with `401` + `WWW-Authenticate: BitChord`.
     private var authRejectionReason: String?
     /// The derived request parameters, per tier, with when they were derived. See `settings(for:)`.
@@ -309,10 +313,51 @@ final class AddonClient: @unchecked Sendable {
         return full.hasPrefix(baseUrl) ? String(full.dropFirst(baseUrl.count)) : ""
     }
 
-    /// Until when this addon asked to be left alone (its last 429), or nil once that has passed.
+    /// Until when this addon is left alone, or nil once that has passed: it said so itself (its last
+    /// 429), or it stopped answering (``noteTrouble(_:)``).
     var restingUntil: Date? {
-        let until = quietLock.withLock { quietUntil }
+        let until = quietLock.withLock { max(quietUntil, downUntil) }
         return until > Date() ? until : nil
+    }
+
+    /// Whether `error` means the server isn't working: it can't be reached, never answers, or
+    /// answers with a server error. Not a refusal, a miss, a cancelled call, or the phone itself
+    /// being without a connection, which says nothing about the addon.
+    static func meansServerDown(_ error: Error) -> Bool {
+        if case AddonError.unavailable = error { return true }
+        guard let code = (error as? URLError)?.code else { return false }
+        return [.timedOut, .cannotFindHost, .cannotConnectToHost, .dnsLookupFailed, .badServerResponse, .secureConnectionFailed].contains(code)
+    }
+
+    /// Counts a call that failed because the server isn't working. ``troublesBeforeRest`` in a row
+    /// and the addon rests for ``restWhenDown``: every song was asking a dead server two or three
+    /// times over, each until it timed out.
+    private func noteTrouble(_ error: Error) {
+        guard Self.meansServerDown(error) else { return }
+        let until: Date? = quietLock.withLock {
+            troubles += 1
+            guard troubles >= Self.troublesBeforeRest else { return nil }
+            troubles = 0
+            downUntil = Date().addingTimeInterval(Self.restWhenDown)
+            return downUntil
+        }
+        if let until {
+            SourcesLog.w("addon \(Self.redact(baseUrl)) failed \(Self.troublesBeforeRest) calls in a row "
+                + "(\(error.localizedDescription)); resting it until \(Self.clock(until)), so songs don't wait on it")
+        }
+    }
+
+    /// Asks an addon that was resting for not answering again: the phone changed connection, or the
+    /// listener is testing it. A rest the addon asked for itself (a 429) stands.
+    func forgetTrouble() {
+        let wasDown: Bool = quietLock.withLock {
+            defer {
+                troubles = 0
+                downUntil = .distantPast
+            }
+            return downUntil > Date()
+        }
+        if wasDown { SourcesLog.d("addon \(Self.redact(baseUrl)) will be asked again: its rest for not answering is over") }
     }
 
     /// One GET, with the addon's own back-pressure honoured. A 429 is not waited out and asked
@@ -321,49 +366,58 @@ final class AddonClient: @unchecked Sendable {
     /// ``restAfterRateLimitCap``); every call in that time fails at once, without a request, so the
     /// resolver moves on to the next source (a backup copy has its own client and its own rest).
     private func body(_ url: URL) async throws -> Data {
-        while true {
-            if let until = restingUntil {
-                throw AddonError.unavailable("resting after a rate limit until \(Self.clock(until))")
-            }
+        if let until = restingUntil {
+            throw AddonError.unavailable("resting until \(Self.clock(until)) (too many requests, or not responding)")
+        }
 
-            var request = URLRequest(url: url)
-            request.setValue("application/json", forHTTPHeaderField: "Accept")
-            request.setValue(BitChordHTTP.UserAgent.addon, forHTTPHeaderField: "User-Agent")
-            request.timeoutInterval = Self.callTimeout
-            // During initial discovery SourceFormats already received the editor's routed session.
-            let session = try sourceID.flatMap { try AddonProxyStore.shared.session(for: $0) } ?? self.session
-            let (data, response) = try await withDeadline(Self.callTimeout) { [session, request] in
+        var request = URLRequest(url: url)
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        request.setValue(BitChordHTTP.UserAgent.addon, forHTTPHeaderField: "User-Agent")
+        request.timeoutInterval = Self.callTimeout
+        // During initial discovery SourceFormats already received the editor's routed session.
+        let session = try sourceID.flatMap { try AddonProxyStore.shared.session(for: $0) } ?? self.session
+        let data: Data
+        let response: URLResponse
+        do {
+            (data, response) = try await withDeadline(Self.callTimeout) { [session, request] in
                 try await AddonAddress.data(for: request, using: session)
             }
-            let status = (response as? HTTPURLResponse)?.statusCode ?? 200
-            switch status {
-            case 200..<300:
-                guard let text = String(data: data, encoding: .utf8), text.nonBlank != nil else {
-                    throw AddonError.rejected("Empty response")
-                }
-                return data
-            case 404:
-                throw AddonError.notFound
-            // A 5xx is a bad minute and will be tried again next track; a 4xx is the app asking for
-            // something it will never be given. The Sources screen renders the two differently.
-            case 500...:
-                throw AddonError.unavailable("HTTP \(status)")
-            case 429:
-                let header = (response as? HTTPURLResponse)?.value(forHTTPHeaderField: "Retry-After")
-                let stated = header.flatMap { Double($0.trimmingCharacters(in: .whitespaces)) }
-                let rest = min(max(stated ?? 0, Self.restAfterRateLimit), Self.restAfterRateLimitCap)
-                let until = Date().addingTimeInterval(rest)
-                quietLock.withLock { quietUntil = until }
-                SourcesLog.w("addon \(endpoint(of: url)) said too many requests (Retry-After: \(header ?? "none")); "
-                    + "resting it until \(Self.clock(until)), so songs don't wait on it")
-                throw AddonError.unavailable("This addon is rate limiting BitChord")
-            default:
-                let failure = Self.httpError(status: status, response: response as? HTTPURLResponse)
-                if case .rejected(let reason) = failure, reason == Self.bitChordAuthUnsupportedReason {
-                    quietLock.withLock { authRejectionReason = reason }
-                }
-                throw failure
+        } catch {
+            noteTrouble(error)
+            throw error
+        }
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 200
+        // Any answer but a server error is a working server.
+        if status < 500 { quietLock.withLock { troubles = 0 } }
+        switch status {
+        case 200..<300:
+            guard let text = String(data: data, encoding: .utf8), text.nonBlank != nil else {
+                throw AddonError.rejected("Empty response")
             }
+            return data
+        case 404:
+            throw AddonError.notFound
+        // A 5xx is a bad minute and will be tried again next track; a 4xx is the app asking for
+        // something it will never be given. The Sources screen renders the two differently.
+        case 500...:
+            let failure = AddonError.unavailable("HTTP \(status)")
+            noteTrouble(failure)
+            throw failure
+        case 429:
+            let header = (response as? HTTPURLResponse)?.value(forHTTPHeaderField: "Retry-After")
+            let stated = header.flatMap { Double($0.trimmingCharacters(in: .whitespaces)) }
+            let rest = min(max(stated ?? 0, Self.restAfterRateLimit), Self.restAfterRateLimitCap)
+            let until = Date().addingTimeInterval(rest)
+            quietLock.withLock { quietUntil = until }
+            SourcesLog.w("addon \(endpoint(of: url)) said too many requests (Retry-After: \(header ?? "none")); "
+                + "resting it until \(Self.clock(until)), so songs don't wait on it")
+            throw AddonError.unavailable("This addon is rate limiting BitChord")
+        default:
+            let failure = Self.httpError(status: status, response: response as? HTTPURLResponse)
+            if case .rejected(let reason) = failure, reason == Self.bitChordAuthUnsupportedReason {
+                quietLock.withLock { authRejectionReason = reason }
+            }
+            throw failure
         }
     }
 
@@ -383,6 +437,8 @@ final class AddonClient: @unchecked Sendable {
         await streams.clear()
         quietLock.withLock {
             quietUntil = .distantPast
+            downUntil = .distantPast
+            troubles = 0
             authRejectionReason = nil
             settingsMemo = [:]
         }
@@ -447,6 +503,10 @@ final class AddonClient: @unchecked Sendable {
     /// How long an addon that answered 429 is left alone, unless its Retry-After asks for longer.
     static let restAfterRateLimit: TimeInterval = 3 * 60
     static let restAfterRateLimitCap: TimeInterval = 15 * 60
+    /// How many calls in a row have to fail on a server that isn't working before it is left alone,
+    /// and for how long.
+    static let troublesBeforeRest = 3
+    static let restWhenDown: TimeInterval = 3 * 60
     private static let backoffBase: TimeInterval = 0.5
     private static let backoffCap: TimeInterval = 8
     /// A ceiling on the whole call: a server dribbling a byte at a time never trips an idle timeout.

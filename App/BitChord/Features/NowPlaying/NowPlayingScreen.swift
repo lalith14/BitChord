@@ -620,7 +620,7 @@ private struct PortraitPlayer: View {
             if drifts {
                 ArtworkDriftBackdrop(
                     image: artworkImage,
-                    playing: player.isPlaying && portraitScenePhase == .active,
+                    playing: player.isPlaying && portraitScenePhase == .active && !DeviceStrain.shared.isHot,
                     bass: settings.bassPulse
                         ? BassBeatFeed(listen: { player.setBassListening($0) }, latest: { player.latestBassEvent })
                         : nil
@@ -629,7 +629,7 @@ private struct PortraitPlayer: View {
         }
         .onChange(of: drifts, initial: true) { _, on in
             let look: String = on ? (settings.bassPulse ? "drifting colours + bass pulse" : "drifting colours") : "still"
-            let lowPower: String = ProcessInfo.processInfo.isLowPowerModeEnabled
+            let lowPower: String = DeviceStrain.shared.lowPowerMode
                 ? (settings.driftingBackdropOffInLowPower ? " (Low Power Mode on, paused by setting)" : " (Low Power Mode on, kept on)")
                 : ""
             TrackLog.d("Player", "Player backdrop: \(look)\(lowPower)", about: nil)
@@ -644,7 +644,7 @@ private struct PortraitPlayer: View {
             reduceAnimation: reduceAnimation,
             reduceDynamicBlur: settings.reduceDynamicBlur,
             legacyMesh: settings.playerTheme == .legacy,
-            lowPowerMode: ProcessInfo.processInfo.isLowPowerModeEnabled,
+            lowPowerMode: DeviceStrain.shared.lowPowerMode,
             offInLowPower: settings.driftingBackdropOffInLowPower
         )
     }

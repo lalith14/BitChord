@@ -140,8 +140,11 @@ public protocol MusicSource: AnyObject, Sendable {
     /// opposed to answering that it doesn't have something. Nil when it hasn't, or doesn't track it.
     var lastFailure: Date? { get }
 
-    /// Until when this source asked to be left alone (a rate limit), or nil.
+    /// Until when this source is left alone (a rate limit, or it stopped answering), or nil.
     var restingUntil: Date? { get }
+
+    /// Ends a rest for not answering, so the next song asks again: the phone changed connection.
+    func forgetTrouble()
 }
 
 extension MusicSource {
@@ -151,6 +154,7 @@ extension MusicSource {
     public func clearCompletedTrackCalls() async {}
     public var lastFailure: Date? { nil }
     public var restingUntil: Date? { nil }
+    public func forgetTrouble() {}
 
     public func search(
         _ query: String,

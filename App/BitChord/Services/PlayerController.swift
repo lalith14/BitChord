@@ -6,6 +6,7 @@ import Observation
 import Playback
 import PlaybackPolicy
 import PlaybackQueue
+import UIKit
 
 // Ports playback/PlayerConnection.kt (the UI's view of the player) and the controller glue
 // PlaybackService.kt and MainActivity.kt spread between them: the queue model (PlaybackQueue)
@@ -192,6 +193,8 @@ final class PlayerController {
     /// its position onto the new item, so on a preloaded advance it carries the track before's end.
     @ObservationIgnored private var awaitingFirstCheckpoint: String?
     @ObservationIgnored private var lastReportedPlaying = false
+    @ObservationIgnored private var startTask: UIBackgroundTaskIdentifier = .invalid
+    @ObservationIgnored private var startTimeout: Task<Void, Never>?
     @ObservationIgnored private var reopenCount = 0
     @ObservationIgnored private var transportGeneration = 0
     @ObservationIgnored private var holdingTransitionsForSwap = false
@@ -364,6 +367,42 @@ final class PlayerController {
             return localPlaylistStore()?.likedDeviceIDs.contains(song.videoId) == true ? .like : .indifferent
         }
         return likeState.status(for: song.videoId) ?? .indifferent
+    }
+
+    // MARK: - Staying awake until the first sound
+
+    /// How long a song that was asked for may keep the app awake before it makes a sound.
+    private static let startAllowance: Duration = .seconds(25)
+
+    /// Keeps the app running while a song that was just asked for is still being found: locking the
+    /// phone right after tapping one let iOS suspend the app before there was any sound to keep it
+    /// running. Over at the first sound, a pause, or after ``startAllowance``. The idea is
+    /// Learn000/BitChord's.
+    private func stayAwakeUntilFirstSound() {
+        guard !engine.isPlaying else { return }
+        finishStart()
+        startTask = UIApplication.shared.beginBackgroundTask(withName: "start-playback") { [weak self] in
+            MainActor.assumeIsolated { self?.finishStart(because: "iOS ended the time it gives") }
+        }
+        guard startTask != .invalid else { return }
+        startTimeout = Task { [weak self] in
+            guard (try? await Task.sleep(for: Self.startAllowance)) != nil else { return }
+            self?.finishStart(because: "no sound after 25 s")
+        }
+    }
+
+    private func finishStart(because reason: String? = nil) {
+        startTimeout?.cancel()
+        startTimeout = nil
+        guard startTask != .invalid else { return }
+        let task = startTask
+        startTask = .invalid
+        // Said only when the phone was locked or the app left meanwhile: that is what this is for.
+        if UIApplication.shared.applicationState == .background {
+            TrackLog.i("Player", "kept awake in the background while the song started: \(reason ?? "it is playing now")",
+                       about: currentSong?.videoId)
+        }
+        UIApplication.shared.endBackgroundTask(task)
     }
 
     // MARK: - Starting playback
@@ -541,6 +580,7 @@ final class PlayerController {
         if engine.currentItem == nil, let song = currentSong {
             // Restored or failed before it ever opened: load it now.
             engine.load(sources.item(for: song), startingAt: 0, playWhenReady: true)
+            stayAwakeUntilFirstSound()
             return
         }
         if engine.hasEnded {
@@ -552,9 +592,11 @@ final class PlayerController {
             engine.seek(to: 0)
         }
         engine.play()
+        stayAwakeUntilFirstSound()
     }
 
     func pause() {
+        finishStart(because: "it was paused")
         musicOnlyHold = nil
         transportGeneration &+= 1
         if let partyTransport, isInParty {
@@ -1072,6 +1114,7 @@ final class PlayerController {
 
     /// Stops active playback, deactivates the audio session, and clears current engine state while preserving the saved queue.
     func stopPlaybackForIdle() {
+        finishStart(because: "playback was stopped")
         musicOnlyHold = nil
         transportGeneration &+= 1
         flushPersistence()
@@ -1119,6 +1162,7 @@ final class PlayerController {
         if pendingQueueUndo != nil { dismissQueueUndo() }
         transportGeneration &+= 1
         guard let song = change.song else {
+            finishStart(because: "the queue is empty")
             engine.stop()
             currentStream = nil
             heldStreams.removeAll()
@@ -1160,6 +1204,7 @@ final class PlayerController {
             engine.restore(item, startingAt: start)
         } else {
             engine.load(item, startingAt: start, playWhenReady: playWhenReady)
+            if engine.playWhenReady { stayAwakeUntilFirstSound() }
         }
     }
 
@@ -1413,6 +1458,7 @@ final class PlayerController {
     private func reportPlayingIfChanged() {
         guard let song = currentSong else { return }
         let playing = engine.isPlaying
+        if playing { finishStart() }
         guard playing != lastReportedPlaying else { return }
         lastReportedPlaying = playing
         let positionMs = Int64(engine.position * 1_000)

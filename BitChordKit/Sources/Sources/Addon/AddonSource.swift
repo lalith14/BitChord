@@ -28,6 +28,7 @@ public final class AddonSource: MusicSource, @unchecked Sendable {
 
     public var lastFailure: Date? { rowsLock.withLock { failedAt } }
     public var restingUntil: Date? { client.restingUntil }
+    public func forgetTrouble() { client.forgetTrouble() }
 
     private func noteFailure() { rowsLock.withLock { failedAt = Date() } }
     private var rows: [String: AddonTrack] = [:]
@@ -58,6 +59,8 @@ public final class AddonSource: MusicSource, @unchecked Sendable {
     public func health() async -> SourceHealth {
         if sourceConfig.baseUrl.nonBlank == nil { return .rejected("An addon URL is required") }
         client.clearAuthRejection()
+        // The listener is looking at it: ask now, whatever it did for the last songs.
+        client.forgetTrouble()
         rowsLock.withLock { loggedAuthSkip = false }
         switch await client.manifest() {
         case .success(let manifest):

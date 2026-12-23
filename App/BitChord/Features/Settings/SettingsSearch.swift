@@ -78,7 +78,7 @@ enum SettingsRowID: String, CaseIterable, Hashable {
     // About
     case about
     // Advanced
-    case smartVersionAlignment, showBestPart, showNerdStats, appAnalytics, appIcon, keepDiagnosticLog, shareDiagnosticLog
+    case smartVersionAlignment, showBestPart, showNerdStats, appAnalytics, appIcon, keepDiagnosticLog, smoothnessLog, shareDiagnosticLog
 }
 
 /// The pages opened from the Settings hub, grouped by what they're for (the "clean iOS list"
@@ -438,7 +438,9 @@ enum SettingsCatalog {
             // Advanced and logs
             group("advanced", .advanced, nil, [
                 row(.keepDiagnosticLog, L10n.keepDiagnosticLog, "debug", "logs", "bug report", "support"),
-            ] + (v.diagnosticLog ? [row(.shareDiagnosticLog, L10n.shareDiagnosticLog, "debug", "logs", "bug report", "support", "export")] : [])
+            ] + (v.diagnosticLog ? [row(.smoothnessLog, SettingsWords.smoothnessLogTitle, SettingsWords.smoothnessLogSubtitle,
+                                        "stutter", "frames", "fps", "lag", sub: true),
+                                    row(.shareDiagnosticLog, L10n.shareDiagnosticLog, "debug", "logs", "bug report", "support", "export")] : [])
               + [row(.smartVersionAlignment, L10n.smartVersionAlignment, "alignment", "sync", "waveform", "video", "audio", "skit", "intro")]
               + (AppUsageReporter.isConfigured ? [row(.appAnalytics, L10n.appAnalytics, "analytics", "privacy", "usage", "statistics")] : [])),
 

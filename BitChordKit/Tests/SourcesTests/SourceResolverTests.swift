@@ -261,6 +261,19 @@ final class SourceResolverTests: XCTestCase {
         XCTAssertEqual(found?.0.displayName, "JioSaavn")
     }
 
+    /// "Nobody has it" is known as soon as the last source says so, not when its patience timer ends.
+    @MainActor
+    func testKnowsAtOnceThatNoSourceHoldsTheTrack() async throws {
+        let (resolver, _) = resolver()
+        let started = Date()
+        let found = try await resolver.bestAcross(
+            [FakeSource("A", after: 5, format: nil, kind: .addon), FakeSource("B", after: 5, format: nil, kind: .addon)],
+            raceTarget(), .lossless
+        )
+        XCTAssertNil(found)
+        XCTAssertLessThan(Date().timeIntervalSince(started), 1, "it waited out a patience timer")
+    }
+
     @MainActor
     func testHasNothingWhenNoSourceHoldsTheTrack() async throws {
         let (resolver, _) = resolver()

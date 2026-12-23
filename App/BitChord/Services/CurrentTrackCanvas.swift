@@ -17,8 +17,6 @@ import Playback
 /// mirror. iOS 26+ takes it (`NowPlayingInfoBuilder` gates the publish); below that the still
 /// cover stays as it always was and nothing here is even asked for.
 ///
-/// This diagnostic describes Canvas only. The engine can also prepare a portrait
-/// from the standard cover when no supported Canvas clip is available.
 /// Diagnostic only: one test on a device shows which link in the chain broke.
 @MainActor
 @Observable
@@ -38,6 +36,16 @@ final class CurrentTrackCanvas {
     /// Whether a track with no animated cover gets its still cover full screen on the Lock Screen
     /// (the "Big cover in player" setting). (Lxxnnc's BitChord-iOS fork.)
     private var stillCover = true
+    /// The cover a track with no clip is drawn from: the player's own download of it when the app
+    /// wires that up, else fetched here.
+    private let coverData: (@Sendable (URL) async -> Data?)?
+    /// The still cover being made, one at a time, so a skip onto the next song joins the one already
+    /// under way for it.
+    private var making: (cover: URL, task: Task<URL?, Never>)?
+    private var warming: Task<Void, Never>?
+    /// What a cover, moving or still, is already out for: a second look for the same song (the
+    /// network changing) doesn't put the still cover up over a clip.
+    private var shown: Key?
     /// Downloads go through the app's HTTP session; tests stub it.
     private let session: URLSession
     /// Reads the clip's real pixel size off the asset (never from the URL), injectable so tests
@@ -84,6 +92,7 @@ final class CurrentTrackCanvas {
         session: URLSession = BitChordHTTP.session,
         videoSize: @escaping @Sendable (URL) async -> CGSize? = CurrentTrackCanvas.assetSize,
         tallSkip: @escaping @MainActor () -> String? = CurrentTrackCanvas.systemTallSkip,
+        coverData: (@Sendable (URL) async -> Data?)? = nil,
         publish: @escaping @MainActor ([NowPlayingAnimatedArtwork]) -> Void
     ) {
         self.lookup = lookup
@@ -91,13 +100,15 @@ final class CurrentTrackCanvas {
         self.session = session
         self.videoSize = videoSize
         self.tallSkip = tallSkip
+        self.coverData = coverData
         self.publish = publish
     }
 
     convenience init(app: AppModel) {
         self.init(
             lookup: app.canvas,
-            cache: PlayerCanvasClips.cache
+            cache: PlayerCanvasClips.cache,
+            coverData: { await ArtworkImageCache.shared.data(for: $0) }
         ) { [weak app] in app?.player.engine.nowPlayingAnimatedArtworks = $0 }
     }
 
@@ -144,6 +155,12 @@ final class CurrentTrackCanvas {
         networkTask = nil
     }
 
+    /// "Big cover in player" was switched: what is playing is worked out again.
+    func stillCoverChanged(app: AppModel) {
+        wanted = nil
+        Task { [weak self] in await self?.apply(from: app) }
+    }
+
     // MARK: - Resolving
 
     /// Re-resolves for what is playing now. Called when the tracked key changes or the network
@@ -163,6 +180,7 @@ final class CurrentTrackCanvas {
         wanted = key
         loader?.cancel()
         loader = nil
+        shown = nil
         // First act, before anything is looked up again: the last track's clip must not stand
         // in for this one's while the lookup runs.
         publish([])
@@ -174,19 +192,27 @@ final class CurrentTrackCanvas {
         let key = Self.key(itemID: itemID, song: song, allowed: allowed,
                            spotifyFirst: spotifyFirst, spotifyDisabled: spotifyDisabled, offline: offline)
         rekey(key)
-        // A saved clip requires neither the catalogue nor a network connection.
         guard let song else { diagnostic.decision = "no song"; return }
-        guard offline != nil || allowed else { diagnostic.decision = "skipped: canvas off or network unavailable"; return }
-        guard offline != nil || song.localUri == nil else { diagnostic.decision = "skipped: a local file"; return }
         // Nor below iOS 26, where the system takes no animated artwork at all: resolving here
         // would only spend downloads the dictionary has nowhere to put.
         guard #available(iOS 26.0, *) else { diagnostic.decision = "skipped: iOS below 26"; return }
-        diagnostic.decision = "looking up a clip"
+        // A saved clip requires neither the catalogue nor a network connection. Without a clip to
+        // look for, the still cover has nothing to wait for: on mobile data, with animated covers
+        // off, offline and for a file on this phone it is all the Lock Screen gets.
+        let skipped: String? = offline != nil ? nil
+            : !allowed ? "skipped: canvas off or network unavailable"
+            : song.localUri != nil ? "skipped: a local file" : nil
+        diagnostic.decision = skipped ?? "looking up a clip"
+        guard skipped == nil || stillCover else { return }
         loader?.cancel()
         let tag = key
         let loader = Task { [weak self] in
             guard let self else { return }
-            await self.resolve(song, spotifyFirst: spotifyFirst, for: tag)
+            if skipped != nil {
+                await self.resolveStill(song, for: tag)
+            } else {
+                await self.resolve(song, spotifyFirst: spotifyFirst, for: tag)
+            }
         }
         self.loader = loader
         await loader.value
@@ -194,7 +220,19 @@ final class CurrentTrackCanvas {
 
     private func resolve(_ song: Song, spotifyFirst: Bool, for tag: Key) async {
         var canvas = tag.offline
-        if canvas == nil { canvas = await lookup.lookUpCanvas(for: song, spotifyFirst: spotifyFirst) }
+        if canvas == nil {
+            // The still cover stands in while the catalogues are asked: at once when it is already
+            // made, and started on when they take their time.
+            let standIn: Task<Void, Never>? = !stillCover ? nil : Task { [weak self] in
+                guard let self else { return }
+                if !self.hasStill(song) {
+                    guard (try? await Task.sleep(for: Self.standInDelay)) != nil else { return }
+                }
+                await self.resolveStill(song, for: tag)
+            }
+            canvas = await lookup.lookUpCanvas(for: song, spotifyFirst: spotifyFirst)
+            standIn?.cancel()
+        }
         guard stillWanted(tag) else { return }
         guard let canvas else {
             diagnostic.decision = "no clip for this track"
@@ -223,7 +261,7 @@ final class CurrentTrackCanvas {
 
         // The main clip goes out at once, not behind the tall one's download or crop.
         var published = main != nil
-        if let main { publish([main]) }
+        if let main { show([main], for: tag) }
         // Ready before the player is next opened, so the sheet rises with the clip's own frame.
         await PlayerCanvasPosters.load(for: canvas)
         guard stillWanted(tag) else { return }
@@ -242,14 +280,14 @@ final class CurrentTrackCanvas {
             guard stillWanted(tag) else { return }
             if let tall {
                 tallNote = note
-                publish([main, tall].compactMap { $0 })
+                show([main, tall].compactMap { $0 }, for: tag)
                 published = true
             } else if let fallbackTallUrl = canvas.companionArtwork?.tallUrl {
                 let (fallbackTall, fallbackNote) = await localClip(CanvasArtwork(url: fallbackTallUrl), song: song, for: tag)
                 guard stillWanted(tag) else { return }
                 tallNote = fallbackNote
                 if let fallbackTall {
-                    publish([main, fallbackTall].compactMap { $0 })
+                    show([main, fallbackTall].compactMap { $0 }, for: tag)
                     published = true
                 }
             } else {
@@ -260,7 +298,7 @@ final class CurrentTrackCanvas {
             guard stillWanted(tag) else { return }
             tallNote = note
             if let tall {
-                publish([main, tall].compactMap { $0 })
+                show([main, tall].compactMap { $0 }, for: tag)
                 published = true
             }
         } else if uncroppedPortraitCandidate {
@@ -268,7 +306,7 @@ final class CurrentTrackCanvas {
             guard stillWanted(tag) else { return }
             tallNote = note
             if let tall {
-                publish([main, tall].compactMap { $0 })
+                show([main, tall].compactMap { $0 }, for: tag)
                 published = true
             }
         } else if let companionSpotify = canvas.companionArtwork, companionSpotify.source == .spotify {
@@ -276,12 +314,14 @@ final class CurrentTrackCanvas {
             guard stillWanted(tag) else { return }
             tallNote = note
             if let tall {
-                publish([main, tall].compactMap { $0 })
+                show([main, tall].compactMap { $0 }, for: tag)
                 published = true
             }
         }
         diagnostic.decision = "clip \(mainNote) · 3x4: \(tallNote)"
             + (published ? " · handed to the engine" : ": skipped")
+        // A clip that couldn't be fetched or has the wrong shape leaves the cover to stand.
+        if !published, stillCover { await resolveStill(song, for: tag) }
     }
 
     private func croppedTallClip(
@@ -311,18 +351,13 @@ final class CurrentTrackCanvas {
             diagnostic.decision += " · still cover: \(text)"
             TrackLog.d("Canvas", "Lock Screen full cover for '\(song.title)': \(text)", about: song.videoId)
         }
+        guard stillWanted(tag), shown != tag else { return }
         if let skip = tallSkip() { note(skip); return }
         guard let raw = song.artworkAt(ArtworkSize.player), let cover = URL(string: raw) else { note("no cover"); return }
-        let key = StillCoverClip.cacheKey(for: cover)
-        var file = cache.localFile(for: key)
-        if file == nil {
-            let scratch = FileManager.default.temporaryDirectory
-                .appendingPathComponent("still-cover-\(UUID().uuidString).mp4")
-            defer { try? FileManager.default.removeItem(at: scratch) }
-            let made = await Self.renderStill(session: session)(cover, scratch)
-            guard stillWanted(tag) else { return }
-            if made, let data = try? Data(contentsOf: scratch) { file = cache.store(data, for: key) }
-        }
+        let ready = hasStill(song)
+        let started = ContinuousClock.now
+        let file = await stillFile(for: cover, priority: .userInitiated)
+        guard stillWanted(tag) else { return }
         guard let file else { note("could not be made"); return }
         guard let size = await videoSize(file), size.width > 0, size.height > 0 else {
             note("has no readable video size")
@@ -334,17 +369,79 @@ final class CurrentTrackCanvas {
             pixels: size,
             artworkID: "still/\(file.deletingPathExtension().lastPathComponent)",
             itemID: tag.itemID)
-        publish([clip])
-        note("\(Int(size.width))x\(Int(size.height)) slow-zoom clip handed to the Lock Screen")
+        show([clip], for: tag)
+        note("\(Int(size.width))x\(Int(size.height)) slow-zoom clip handed to the Lock Screen, "
+            + (ready ? "made ahead" : "made in \(TrackLog.ms(since: started)) ms"))
+    }
+
+    private func show(_ clips: [NowPlayingAnimatedArtwork], for tag: Key) {
+        shown = tag
+        publish(clips)
+    }
+
+    /// How long the catalogues get to answer before the still cover is started on.
+    private static let standInDelay: Duration = .seconds(1)
+
+    /// Whether `song`'s still cover is already made.
+    private func hasStill(_ song: Song) -> Bool {
+        guard let cover = song.artworkURL(at: ArtworkSize.player) else { return false }
+        return cache.contains(StillCoverClip.cacheKey(for: cover))
+    }
+
+    /// The clip made from `cover`: from the cache, from the one being made, or made now (dropping
+    /// one being made for another cover).
+    private func stillFile(for cover: URL, priority: TaskPriority) async -> URL? {
+        let key = StillCoverClip.cacheKey(for: cover)
+        if let file = cache.localFile(for: key) { return file }
+        if let making, making.cover == cover, !making.task.isCancelled { return await making.task.value }
+        making?.task.cancel()
+        let render = Self.renderStill(session: session, coverData: coverData)
+        let task = Task(priority: priority) { [cache] () -> URL? in
+            let scratch = FileManager.default.temporaryDirectory
+                .appendingPathComponent("still-cover-\(UUID().uuidString).mp4")
+            defer { try? FileManager.default.removeItem(at: scratch) }
+            guard await render(cover, scratch), !Task.isCancelled, let data = try? Data(contentsOf: scratch) else { return nil }
+            return cache.store(data, for: key)
+        }
+        making = (cover, task)
+        let file = await task.value
+        if making?.task == task { making = nil }
+        return file
+    }
+
+    /// Makes the next song's still cover while this one plays, so a skip finds it ready. Not in Low
+    /// Power Mode, nor for a song already known to have a clip.
+    func warmStill(for next: Song?) {
+        warming?.cancel()
+        guard stillCover, let next, tallSkip() == nil, !ProcessInfo.processInfo.isLowPowerModeEnabled,
+              let cover = next.artworkURL(at: ArtworkSize.player) else { return }
+        warming = Task(priority: .utility) { [weak self, lookup] in
+            // Skipping through songs makes only the one it comes to rest before.
+            guard (try? await Task.sleep(for: .seconds(4))) != nil else { return }
+            guard await lookup.cachedCanvas(for: next, spotifyFirst: false) == nil else { return }
+            // The song playing goes first.
+            _ = await self?.making?.task.value
+            guard !Task.isCancelled else { return }
+            _ = await self?.stillFile(for: cover, priority: .utility)
+        }
     }
 
     /// Fetches the cover and writes it as a clip: false on any failure, so the track keeps the
     /// plain square cover it had.
-    nonisolated static func renderStill(session: URLSession) -> @Sendable (URL, URL) async -> Bool {
+    nonisolated static func renderStill(
+        session: URLSession, coverData: (@Sendable (URL) async -> Data?)? = nil
+    ) -> @Sendable (URL, URL) async -> Bool {
         { cover, destination in
             do {
-                let (data, response) = try await session.data(from: cover)
-                if let http = response as? HTTPURLResponse, http.statusCode / 100 != 2 { return false }
+                let data: Data
+                if let coverData {
+                    guard let shared = await coverData(cover) else { return false }
+                    data = shared
+                } else {
+                    let (fetched, response) = try await session.data(from: cover)
+                    if let http = response as? HTTPURLResponse, http.statusCode / 100 != 2 { return false }
+                    data = fetched
+                }
                 guard let image = StillCoverClip.decode(data) else { return false }
                 try await StillCoverClip.write(image, to: destination)
                 return true

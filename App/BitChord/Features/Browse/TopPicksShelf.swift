@@ -36,8 +36,13 @@ struct TopPicksShelf: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var canvases: [String: CanvasArtwork] = [:]
 
+    @Environment(\.scenePhase) private var scenePhase
+
+    /// Stands still under the full player, which covers it, and moves again as the player starts to
+    /// close.
     private var animateMotion: Bool {
         !settings.reduceAnimation && !reduceMotion && !pausedForScroll
+            && scenePhase == .active && !model.router.nowPlaying.coversScreen
     }
 
     var body: some View {

@@ -12,6 +12,8 @@ struct ReplayYearButton: View {
 
     @Environment(AppSettings.self) private var settings
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
+    @Environment(AppRouter.self) private var router: AppRouter?
     @State private var tintModel = ArtworkTintModel(cache: .shared)
     @State private var pressScale: CGFloat = 1
     @State private var cycleStart = Date.timeIntervalSinceReferenceDate
@@ -29,8 +31,14 @@ struct ReplayYearButton: View {
         return ("REPLAY'\(suffix)").map(String.init)
     }
 
-    private var paused: Bool {
+    /// Drawn at rest: nothing to animate.
+    private var still: Bool {
         settings.reduceAnimation || reduceMotion
+    }
+
+    /// Covered by the full player or out of the app: nobody is looking.
+    private var hidden: Bool {
+        scenePhase != .active || router?.nowPlaying.coversScreen == true
     }
 
     private var fill: Color {
@@ -47,9 +55,9 @@ struct ReplayYearButton: View {
         let outTotal = Double(count) * Self.outStagger + Self.outDuration
         let cyclePeriod = inTotal + Self.loopPause + outTotal
 
-        TimelineView(.animation(minimumInterval: paused ? nil : (1.0 / 60.0), paused: paused)) { context in
+        TimelineView(.animation(minimumInterval: still ? nil : (1.0 / 60.0), paused: still || hidden)) { context in
             let elapsed = context.date.timeIntervalSinceReferenceDate - cycleStart
-            let cyclePos = paused ? inTotal : max(0, elapsed).truncatingRemainder(dividingBy: cyclePeriod)
+            let cyclePos = still ? inTotal : max(0, elapsed).truncatingRemainder(dividingBy: cyclePeriod)
             let inTime = min(cyclePos, inTotal)
             let outTime = cyclePos > (inTotal + Self.loopPause)
                 ? (cyclePos - inTotal - Self.loopPause)

@@ -123,29 +123,42 @@ struct InnerTubeRadioSource: AutoplayRadioSource {
         }
         guard SourceRegistry.parseTrackKey(song.videoId) != nil else { return song.videoId }
         // The station is YouTube's radio for this match, so a wrong match is a wrong station.
-        return await Self.youtubeMatch(for: song, repository: repository, purpose: "AutoPlay seed")
+        return await Self.youtubeMatch(for: song, repository: repository, purpose: "AutoPlay seed", closeOnly: false)
     }
 
     /// The YouTube song an add-on song (`src:<config>::<track>`) stands for, found by searching
     /// YouTube Music for its title and artist; nil for anything else or when nothing turns up.
     /// Logs the match, so a wrong one can be seen.
-    static func youtubeMatch(for song: Song, repository: YTMusicRepository, purpose: String) async -> String? {
+    ///
+    /// - Parameter closeOnly: only a song that really is this one. A like or a play sent under
+    ///   YouTube's top search result taught the account about somebody else's song; a radio only
+    ///   needs somewhere to start.
+    static func youtubeMatch(for song: Song, repository: YTMusicRepository, purpose: String, closeOnly: Bool) async -> String? {
         guard SourceRegistry.parseTrackKey(song.videoId) != nil else { return nil }
+        // The history, a like and AutoPlay each searched for the same song.
+        if let known = closeMatches.value[song.videoId] {
+            TrackLog.d("Recommendations", "\(purpose): using the YouTube match already found (\(known))", about: song.videoId)
+            return known
+        }
         let query = "\(song.title) \(song.primaryArtist)"
         let candidates = (try? await repository.search(query: query, filter: .songs).compactMap(\.song)) ?? []
         let target = TrackMatcher.targetOf(song)
         let best = TrackMatcher.best(candidates, target)
-        let picked = best ?? candidates.first
+        if let best { closeMatches.value[song.videoId] = best.videoId }
+        let picked = best ?? (closeOnly ? nil : candidates.first)
         if let picked {
             TrackLog.i("Recommendations", "\(purpose): add-on song '\(song.title)' by \(song.primaryArtist) "
                 + "matched to YouTube's '\(picked.title)' by \(picked.primaryArtist) (\(picked.videoId))"
                 + (best == nil ? ": no close match, YouTube's top search result used" : ""), about: song.videoId)
         } else {
-            TrackLog.w("Recommendations", "\(purpose): no YouTube match for add-on song '\(song.title)' by "
+            TrackLog.w("Recommendations", "\(purpose): no \(closeOnly ? "close " : "")YouTube match for add-on song '\(song.title)' by "
                 + "\(song.primaryArtist)", about: song.videoId)
         }
         return picked?.videoId
     }
+
+    /// Add-on songs whose close YouTube match is known, until the app is closed.
+    private static let closeMatches = LockedValue<[String: String]>([:])
 
     func radio(seedVideoId: String) async throws -> [Song] {
         try await repository.radio(videoId: seedVideoId)

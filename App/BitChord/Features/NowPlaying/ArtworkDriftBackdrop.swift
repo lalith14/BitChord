@@ -13,6 +13,7 @@ import UIKit
 //
 // The layers are drawn at a quarter of the screen's size and scaled up: a blur that wide is the
 // expensive part, and at a quarter of the size it costs a sixteenth as much for the same look.
+// (A beat's swell, blurred up to four times over, is drawn at an eighth.)
 //
 // On each beat of the bass (see ArtworkBassRegion and DSP's BassOnsetDetector) one part of the cover
 // swells: the colours already on the backdrop there are drawn again, enlarged about that part and a
@@ -100,9 +101,16 @@ private struct ArtworkDrift: View {
 
     @State private var elapsed: TimeInterval = 0
     @State private var started: Date?
+    @State private var swelling = ArtworkBassSwell()
+    /// A beat is rising or falling.
+    @State private var pulsing = false
 
     /// How much smaller than the screen the layers are drawn.
     private static let reduction: CGFloat = 4
+    /// The same for a beat's swell, which is blurred again through its mask.
+    private static let pulseReduction: CGFloat = 8
+    /// 15 frames a second: the layers move about two points a frame, under a blur of 75.
+    private static let driftInterval = 1.0 / 15
     private static let blurRadius: CGFloat = 75
     private static let opacity = 0.34
 
@@ -112,9 +120,9 @@ private struct ArtworkDrift: View {
         GeometryReader { proxy in
             let small = CGSize(width: max(proxy.size.width / Self.reduction, 1),
                                height: max(proxy.size.height / Self.reduction, 1))
-            TimelineView(.animation(minimumInterval: 1 / 30, paused: !playing)) { timeline in
-                let time = elapsed + (started.map { max(0, timeline.date.timeIntervalSince($0)) } ?? 0)
-                ZStack {
+            ZStack {
+                TimelineView(.animation(minimumInterval: Self.driftInterval, paused: !playing)) { timeline in
+                    let time = drifted(at: timeline.date)
                     Canvas { context, size in
                         let resolved = context.resolve(Image(uiImage: tile))
                         for layer in ArtworkDriftLayers.at(size: size, time: time) {
@@ -129,10 +137,9 @@ private struct ArtworkDrift: View {
                     .frame(width: proxy.size.width, height: proxy.size.height, alignment: .topLeading)
                     .clipped()
                     .opacity(Self.opacity)
-
-                    if let region {
-                        pulse(region, small: small, full: proxy.size, time: time)
-                    }
+                }
+                if let region {
+                    pulse(region, full: proxy.size)
                 }
             }
         }
@@ -145,17 +152,38 @@ private struct ArtworkDrift: View {
                 self.started = nil
             }
         }
+        .onChange(of: beat) { _, beat in
+            guard beat != 0 else { return }
+            let now = Date()
+            // From wherever the last beat still stands, so one on its heels doesn't jump.
+            swelling = ArtworkBassSwell(began: now, from: pulsing ? swelling.intensity(at: now) : 0,
+                                        peak: ArtworkBassPulse.peak(strength: ArtworkBassPulse.strength(of: beat)))
+            pulsing = swelling.peak > 0 || swelling.from > 0
+        }
+        .task(id: beat) {
+            guard (try? await Task.sleep(for: .seconds(ArtworkBassSwell.seconds))) != nil else { return }
+            pulsing = false
+        }
+    }
+
+    /// How far into its drift the backdrop is at `date`: it stands still while paused.
+    private func drifted(at date: Date) -> TimeInterval {
+        elapsed + (started.map { max(0, date.timeIntervalSince($0)) } ?? 0)
     }
 
     /// The cover's own colours at the region, enlarged on each `beat` and settling back. Drawn like
-    /// the layers, through the same filters and the same four turns and orbits at the layers' reduced
-    /// size, so what grows is what is already there, on its part of the cover; only the region's
-    /// soft mask lets it through.
-    @ViewBuilder
-    private func pulse(_ region: ArtworkBassRegion, small: CGSize, full: CGSize, time: TimeInterval) -> some View {
-        KeyframeAnimator(initialValue: CGFloat.zero, trigger: beat) { amount in
-            let intensity = min(1, max(0, amount))
+    /// the layers, through the same filters and the same four turns and orbits, so what grows is what
+    /// is already there, on its part of the cover; only the region's soft mask lets it through.
+    ///
+    /// Its own clock, running only while a beat rises and falls: up to four blurs are drawn a frame,
+    /// so it goes at 30 frames a second rather than the screen's own rate, at an eighth of the
+    /// screen's size.
+    private func pulse(_ region: ArtworkBassRegion, full: CGSize) -> some View {
+        let small = CGSize(width: max(full.width / Self.pulseReduction, 1), height: max(full.height / Self.pulseReduction, 1))
+        return TimelineView(.animation(minimumInterval: 1 / 30, paused: !pulsing)) { timeline in
+            let intensity = pulsing ? swelling.intensity(at: timeline.date) : 0
             if intensity > 0.002 {
+                let time = drifted(at: timeline.date)
                 ZStack {
                     swell(masks: region.masks, centroid: region.centroid, intensity: intensity, small: small, full: full, time: time,
                           growth: ArtworkBassPulse.growth, brightness: ArtworkBassPulse.brightness(gain: region.gain),
@@ -170,15 +198,8 @@ private struct ArtworkDrift: View {
                     }
                 }
             }
-        } keyframes: { _ in
-            let peak = ArtworkBassPulse.peak(strength: ArtworkBassPulse.strength(of: beat))
-            LinearKeyframe(peak, duration: ArtworkBassPulse.riseSeconds,
-                           timingCurve: .bezier(startControlPoint: .init(x: 0.18, y: 0.72),
-                                                endControlPoint: .init(x: 0.32, y: 1)))
-            LinearKeyframe(0, duration: ArtworkBassPulse.fallSeconds,
-                           timingCurve: .bezier(startControlPoint: .init(x: 0.24, y: 0.08),
-                                                endControlPoint: .init(x: 0.36, y: 1)))
         }
+        .frame(width: full.width, height: full.height)
         .clipped()
     }
 
@@ -194,10 +215,10 @@ private struct ArtworkDrift: View {
             }
         }
         .frame(width: small.width, height: small.height)
-        .blur(radius: Self.blurRadius / Self.reduction)
+        .blur(radius: Self.blurRadius / Self.pulseReduction)
         .saturation(1.25)
         .brightness(brightness)
-        .scaleEffect(Self.reduction, anchor: .topLeading)
+        .scaleEffect(Self.pulseReduction, anchor: .topLeading)
         .frame(width: full.width, height: full.height, alignment: .topLeading)
         .clipped()
         .opacity(opacity * Double(intensity))
@@ -217,9 +238,9 @@ private struct ArtworkDrift: View {
                 }
             }
             .frame(width: small.width, height: small.height)
-            .blur(radius: 110 / Self.reduction)
+            .blur(radius: 110 / Self.pulseReduction)
             .luminanceToAlpha()
-            .scaleEffect(Self.reduction, anchor: .topLeading)
+            .scaleEffect(Self.pulseReduction, anchor: .topLeading)
             .frame(width: full.width, height: full.height, alignment: .topLeading)
         }
     }
@@ -241,6 +262,29 @@ private struct ArtworkDrift: View {
             drawing.translateBy(x: -pivot.x, y: -pivot.y)
         }
         drawing.draw(image, in: CGRect(x: -width / 2, y: -height / 2, width: width, height: height))
+    }
+}
+
+/// One beat's rise and fall.
+struct ArtworkBassSwell {
+    var began = Date.distantPast
+    /// Where it starts from: what was left of the beat before.
+    var from: CGFloat = 0
+    var peak: CGFloat = 0
+
+    static let seconds = ArtworkBassPulse.riseSeconds + ArtworkBassPulse.fallSeconds
+    private static let rise = UnitCurve.bezier(startControlPoint: .init(x: 0.18, y: 0.72), endControlPoint: .init(x: 0.32, y: 1))
+    private static let fall = UnitCurve.bezier(startControlPoint: .init(x: 0.24, y: 0.08), endControlPoint: .init(x: 0.36, y: 1))
+
+    func intensity(at date: Date) -> CGFloat {
+        let time = max(0, date.timeIntervalSince(began))
+        let value: Double
+        if time < ArtworkBassPulse.riseSeconds {
+            value = Double(from) + Double(peak - from) * Self.rise.value(at: time / ArtworkBassPulse.riseSeconds)
+        } else {
+            value = Double(peak) * (1 - Self.fall.value(at: min(1, (time - ArtworkBassPulse.riseSeconds) / ArtworkBassPulse.fallSeconds)))
+        }
+        return CGFloat(min(1, max(0, value)))
     }
 }
 

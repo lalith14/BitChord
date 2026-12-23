@@ -245,6 +245,8 @@ enum SettingsWords {
     static let bassPulseSubtitle = "Part of the background swells on each bass beat"
     static let backdropLowPowerTitle = "Pause in Low Power Mode"
     static let backdropLowPowerSubtitle = "Stops the moving colours to save battery while Low Power Mode is on"
+    static let smoothnessLogTitle = "Log screen stutters"
+    static let smoothnessLogSubtitle = "Also notes when the screen stutters or freezes. Uses more battery, so turn it on only while you're chasing a stutter."
     static let hideLibraryArtists = "Hide Artists in Library"
     static let hideLibrarySubscriptions = "Hide Subscriptions in Library"
     static let hideLibraryPodcasts = "Hide Podcasts in Library"

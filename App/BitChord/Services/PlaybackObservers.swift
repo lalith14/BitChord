@@ -526,7 +526,7 @@ final class YouTubeHistoryObserver: PlaybackEventObserver {
         let tracker = self.tracker
         Task { @MainActor [weak self] in
             guard let videoId = await match(song) else {
-                TrackLog.i("History", "not added to your YouTube history: no YouTube match for '\(song.title)'",
+                TrackLog.i("History", "not added to your YouTube history: no close YouTube match for '\(song.title)'",
                            about: song.videoId)
                 return
             }
@@ -878,6 +878,10 @@ final class WidgetSnapshotObserver: PlaybackEventObserver {
             let expectedMs = min(prev.durationMs, max(0, prev.positionMs + Int64(elapsed * 1_000)))
             return abs(expectedMs - positionMs) > 1_500 || prev.isPlaying != snapshot.isPlaying
         }()
+        // The widget counts on by itself from the last one saved: the same song playing on needs
+        // no writing to the shared file every five seconds.
+        if !jumped, let prev = lastWritten, prev.sameFace(as: snapshot),
+           prev.durationMs == snapshot.durationMs, prev.qualityLabel == snapshot.qualityLabel { return }
         snapshot.save(to: defaults)
         lastWritten = snapshot
         if jumped {

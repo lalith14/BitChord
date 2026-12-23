@@ -124,6 +124,25 @@ final class CurrentTrackCanvasTests: XCTestCase {
         XCTAssertEqual(sink.seen, [[]], "only the drop, never a clip")
     }
 
+    /// The still cover needs no clip and no Wi-Fi: with animated covers held back, and for a file on
+    /// this phone, it is still what the Lock Screen gets.
+    func testTheStillCoverStandsWhereNoClipMayBeLookedFor() async throws {
+        try XCTSkipUnless(carriesAnAnimatedCover, "this runtime takes no animated artwork")
+        let lookup = CountingLookup(clip: nil)
+        let (service, sink, cache) = makeService(lookup: lookup, videoSize: StillCoverClip.pixels, tallSkip: nil)
+        var covered = song
+        covered.thumbnailUrl = "https://covers.test/a.jpg"
+        let cover = try XCTUnwrap(covered.artworkURL(at: ArtworkSize.player))
+        let made = try XCTUnwrap(cache.store(Data([1]), for: StillCoverClip.cacheKey(for: cover)))
+        await service.update(song: covered, allowed: false, spotifyFirst: false)
+        XCTAssertEqual(sink.seen.last?.map(\.fileURL), [made])
+        covered.localUri = "file:///music/a.m4a"
+        covered.videoId = "canvas-local"
+        await service.update(song: covered, allowed: true, spotifyFirst: false)
+        XCTAssertEqual(sink.seen.last?.map(\.fileURL), [made])
+        XCTAssertEqual(lookup.lookups, 0)
+    }
+
     /// A square clip already on disk goes straight out: the published file is the cache's local
     /// file, so the system's video handler will answer with it without a download.
     func testASquareClipIsPublishedFromItsLocalFile() async throws {

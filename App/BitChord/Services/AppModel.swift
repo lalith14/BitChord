@@ -374,6 +374,7 @@ final class AppModel {
     @ObservationIgnored private var liveActivityController: LiveActivityController?
     @ObservationIgnored private var trackers: [ChangeTracker] = []
     @ObservationIgnored private var outputRouteTask: Task<Void, Never>?
+    @ObservationIgnored private var addonRestTask: Task<Void, Never>?
     @ObservationIgnored private let artworkWarmer = PlayerArtworkWarmer()
     @ObservationIgnored private var hasActiveWidgetSession = false
     @ObservationIgnored private var sceneDisconnectObserver: NSObjectProtocol?
@@ -537,9 +538,15 @@ final class AppModel {
             // learns from it too.
             if SourceRegistry.parseTrackKey(videoId) != nil {
                 guard let matched = await InnerTubeRadioSource.youtubeMatch(for: song, repository: self.repository,
-                                                                             purpose: "Like") else {
-                    TrackLog.i("History", "\(status) not sent to YouTube: no YouTube match for '\(song.title)'",
+                                                                             purpose: "Like", closeOnly: true) else {
+                    TrackLog.i("History", "\(status) not sent to YouTube: no close YouTube match for '\(song.title)'",
                                about: song.videoId)
+                    if status == .like {
+                        await MainActor.run {
+                            self.player.notice = QueueNotice(message: "Liked in BitChord only. YouTube has no close match for this song.",
+                                                             symbol: "heart")
+                        }
+                    }
                     return
                 }
                 videoId = matched
@@ -702,9 +709,8 @@ final class AppModel {
         }
         if let audioCache { _ = audioCache.followLimit(of: settings) }
         // The settings switch: off deletes the log file, on starts a fresh one.
-        trackers.append(ChangeTracker.track({ [settings] in settings.keepDiagnosticLog }, initial: false) { [smoothness] on in
+        trackers.append(ChangeTracker.track({ [settings] in settings.keepDiagnosticLog }, initial: false) { on in
             DiagnosticLog.shared.setEnabled(on, header: DiagnosticLog.launchHeader())
-            smoothness.setEnabled(on)
         })
         smoothness.context = { [weak player, weak router, settings] in
             guard let player, let router else { return "" }
@@ -729,7 +735,9 @@ final class AppModel {
             return "\(playback) and \(screen)"
         }
         smoothness.currentTrack = { [weak player] in player?.currentSong?.videoId }
-        smoothness.setEnabled(settings.keepDiagnosticLog)
+        trackers.append(ChangeTracker.track({ [settings] in [settings.keepDiagnosticLog, settings.smoothnessLog] }) { [smoothness] on in
+            smoothness.setEnabled(on[0], frames: on[1])
+        })
 
         // Automix measures nothing while it is off or a party is on (every device then moves
         // through the plain transition together), and at the CPU budget the listener chose.
@@ -753,6 +761,14 @@ final class AppModel {
             automixBudget.value = AutomixAnalysisBudget(mode)
         })
         listenTogether.start()
+        // An add-on that seemed dead on the old connection may be fine on this one.
+        addonRestTask = Task { [network, sourceRegistry] in
+            var last = network.status.interface
+            for await status in network.statusUpdates() {
+                defer { last = status.interface }
+                if status.interface != nil, status.interface != last { sourceRegistry.connectionChanged() }
+            }
+        }
         // Keep the audio output route snapshot fresh even while Now Playing is closed (e.g. Discord status).
         outputRouteTask?.cancel()
         outputRouteTask = AudioOutputStatus.shared.followAudioSession()
@@ -765,20 +781,18 @@ final class AppModel {
         // And the lock screen's animated cover is resolved on the same trigger, for the
         // `MPMediaItemAnimatedArtwork` the engine publishes.
         currentCanvas.follow(app: self)
-        // A change of style also refreshes the portrait queued for the next skip.
-        let warmCovers = { [player, artworkWarmer] in
+        let warmCovers = { [player, artworkWarmer, currentCanvas] in
             let queue = player.queueState
             let next = queue.nextIndex.flatMap { queue.songs.indices.contains($0) ? queue.songs[$0] : nil }
             artworkWarmer.schedule(PlayerArtworkWarmer.neighbours(in: queue), next: next, engine: player.engine)
+            currentCanvas.warmStill(for: next)
         }
-        trackers.append(ChangeTracker.track({ [settings] in
-            guard settings.fullBleedArtwork, CurrentTrackCanvas.systemTallSkip() == nil else {
-                return AudioPlayerEngine.PortraitStyle.disabled
-            }
-            return settings.reduceAnimation ? .still : .ambient
-        }) { [player] style in
-            player.engine.portraitStyle = style
-            warmCovers()
+        // One full-screen Lock Screen cover, not two: `CurrentTrackCanvas` makes it (edge to edge,
+        // slowly zooming), and the engine's own portrait stays off.
+        player.engine.portraitStyle = .disabled
+        trackers.append(ChangeTracker.track({ [settings] in settings.fullBleedArtwork }, initial: false) { [weak self] _ in
+            guard let self else { return }
+            self.currentCanvas.stillCoverChanged(app: self)
         })
         // The covers a skip lands on are warmed while this track plays.
         trackers.append(ChangeTracker.track({ [player] in
@@ -786,7 +800,7 @@ final class AppModel {
             return [queue.previousIndex, queue.nextIndex].map { index in
                 index.flatMap { queue.songs.indices.contains($0) ? queue.songs[$0].thumbnailUrl : nil }
             }
-        }, initial: false) { _ in warmCovers() })
+        }) { _ in warmCovers() })
 
         let liveActivity = LiveActivityController(settings: settings)
         self.liveActivityController = liveActivity
@@ -824,7 +838,8 @@ final class AppModel {
             ),
             ReplayObserver(recorder: replayRecorder, enrichment: replayEnrichment),
             YouTubeHistoryObserver(tracker: historyTracker, match: { [repository] song in
-                await InnerTubeRadioSource.youtubeMatch(for: song, repository: repository, purpose: "YouTube history")
+                await InnerTubeRadioSource.youtubeMatch(for: song, repository: repository, purpose: "YouTube history",
+                                                        closeOnly: true)
             }),
             widgetSnapshotObserver,
             OfflineBackupObserver(backup: offlineBackup, upcoming: { [weak self] in

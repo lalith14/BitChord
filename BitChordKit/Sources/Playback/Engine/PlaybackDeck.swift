@@ -382,6 +382,7 @@ final class PlaybackDeck: TransitionDeck {
         guard stalledSince == nil, wantsToPlay else { return }
         let at = position
         stalledSince = (ContinuousClock.now, at)
+        ConnectionSpeed.shared.noteStall()
         PlaybackLog.info("\(entry.item.id): stalled at \(String(format: "%.1f", at))s of \(String(format: "%.1f", entry.duration ?? 0))s, "
             + "\(String(format: "%.1f", loadedAhead(of: entry)))s ready ahead, loaded [\(entry.loadedDescription)]", about: entry.item.trackID)
     }

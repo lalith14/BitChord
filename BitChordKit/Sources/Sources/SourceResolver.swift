@@ -733,7 +733,7 @@ public final class SourceResolver: StreamResolving, @unchecked Sendable {
 
     /// How long one source has, asked in turn, before the next is asked alongside it. A source that
     /// answers slowly still counts if it finishes first; it just can't hold up the rest.
-    static let turnPatience: TimeInterval = 4
+    static let turnPatience: TimeInterval = 2
 
     private enum TurnEvent: Sendable {
         case answer(index: Int, stream: ResolvedStream?, failed: Bool)
@@ -761,6 +761,10 @@ public final class SourceResolver: StreamResolving, @unchecked Sendable {
         accept: @escaping @Sendable (MusicSource, ResolvedStream) -> Bool
     ) async throws -> (MusicSource, ResolvedStream)? {
         try await withThrowingTaskGroup(of: TurnEvent.self) { group in
+            // Every way out ends the patience timers too: a group waits for its children, so an
+            // early "nobody has it" was held back until the last timer ran out.
+            defer { group.cancelAll() }
+            let started = ContinuousClock.now
             var next = 0
             var running = Set<Int>()
             var hadNothing = Set<String>()
@@ -777,7 +781,7 @@ public final class SourceResolver: StreamResolving, @unchecked Sendable {
                         continue
                     }
                     if let until = source.restingUntil {
-                        SourcesLog.d("\(source.displayName) is resting after too many requests until "
+                        SourcesLog.d("\(source.displayName) is resting (too many requests, or not responding) until "
                             + "\(AddonClient.clock(until)); skipped for '\(target.title)'")
                         continue
                     }
@@ -792,7 +796,7 @@ public final class SourceResolver: StreamResolving, @unchecked Sendable {
                                 waitForAll: false, strictLength: strictLength,
                                 requireSharedArtist: requireSharedArtist, atmosWanted: atmos
                             )
-                            let failed = stream == nil && (source.lastFailure.map { $0 >= askedAt } ?? false)
+                            var failed = stream == nil && (source.lastFailure.map { $0 >= askedAt } ?? false)
                             if failed {
                                 let resting = source.restingUntil.map { "; resting it until \(AddonClient.clock($0))" } ?? ""
                                 SourcesLog.w("\(source.displayName) couldn't answer for '\(target.title)' "
@@ -808,7 +812,12 @@ public final class SourceResolver: StreamResolving, @unchecked Sendable {
                                 SourcesLog.d("\(source.displayName)'s copy of '\(target.title)' "
                                     + (sounded ? "sent its first bytes" : "sent no audio; passing over it")
                                     + " at \(TrackLog.ms(since: asked))ms")
-                                if !sounded { stream = nil }
+                                if !sounded {
+                                    // It has the song but not the sound: a backup copy of the same
+                                    // add-on may well send it, so this isn't "doesn't have it".
+                                    stream = nil
+                                    failed = true
+                                }
                             }
                             return .answer(index: index, stream: stream, failed: failed)
                         } catch is CancellationError {
@@ -851,7 +860,7 @@ public final class SourceResolver: StreamResolving, @unchecked Sendable {
                     }
                     if !failed { hadNothing.insert(Self.sameAddOnKey(source)) }
                     if !askNext(&group), running.isEmpty {
-                        SourcesLog.d("no source left to ask for '\(target.title)'")
+                        SourcesLog.d("no source left to ask for '\(target.title)', known after \(TrackLog.ms(since: started))ms")
                         return nil
                     }
                 }
@@ -978,27 +987,15 @@ public final class SourceResolver: StreamResolving, @unchecked Sendable {
         request.setValue("bytes=0-\(Self.firstBytesRange - 1)", forHTTPHeaderField: "Range")
         let probeRequest = request
         let host = stream.url.host() ?? "unknown"
-        let judged = stream
         do {
             let session = try stream.routedProxySession() ?? environment.session
             return try await withDeadline(timeout) { @Sendable () async throws -> Bool in
                 let (bytes, response) = try await session.bytes(for: probeRequest)
                 defer { bytes.task.cancel() }
-                guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
+                guard let status = (response as? HTTPURLResponse)?.statusCode, (200..<300).contains(status) else {
                     let code = (response as? HTTPURLResponse)?.statusCode ?? 0
                     SourcesLog.w("reachability probe for \(host) returned HTTP \(code)")
                     return false
-                }
-                if let total = Self.totalLength(http), Self.tooSmallToBeWhole(judged, bytes: total) {
-                    let seconds = judged.durationSeconds ?? 0
-                    let clock = "\(seconds / 60):" + (seconds % 60 < 10 ? "0" : "") + "\(seconds % 60)"
-                    SourcesLog.w("Fake-lossless check: skipped a \(judged.format.summary) copy from \(host), "
-                        + "\(total / 1_048_576) MB for \(clock) (\(total * 8 / Int64(max(seconds, 1)) / 1_000) kbps) is too small "
-                        + "to be the whole song; most likely a 30 s preview padded with silence")
-                    return false
-                }
-                if judged.format.isLossless == true, let total = Self.totalLength(http), let seconds = judged.durationSeconds, seconds > 0 {
-                    SourcesLog.d("Fake-lossless check: \(host) copy passes, \(total * 8 / Int64(seconds) / 1_000) kbps on average")
                 }
                 for try await _ in bytes { return true }
                 return false
@@ -1009,29 +1006,6 @@ public final class SourceResolver: StreamResolving, @unchecked Sendable {
             SourcesLog.w("reachability probe failed for \(host): \(error.localizedDescription)")
             return false
         }
-    }
-
-    /// The whole file's length, from a ranged answer's `Content-Range` (`bytes 0-16383/6212098`)
-    /// or a whole answer's `Content-Length`.
-    static func totalLength(_ response: HTTPURLResponse) -> Int64? {
-        if let range = response.value(forHTTPHeaderField: "Content-Range"),
-           let slash = range.lastIndex(of: "/"), let total = Int64(range[range.index(after: slash)...]), total > 0 {
-            return total
-        }
-        if response.statusCode == 200, response.expectedContentLength > 0 { return response.expectedContentLength }
-        return nil
-    }
-
-    /// The lowest average bitrate a whole song's lossless copy is believed at. CD-quality FLAC of
-    /// music runs 600-1,100 kbps and very quiet recordings about 400; a 30 s preview padded with
-    /// silence to the song's length comes out far lower. (Idea and figures from tcvrf1266-cell's
-    /// BitChord-iOS fork.)
-    static let losslessFloorKbps: Int64 = 300
-
-    /// Whether `bytes` is too few for `stream` to hold its whole recording losslessly.
-    static func tooSmallToBeWhole(_ stream: ResolvedStream, bytes: Int64) -> Bool {
-        guard stream.format.isLossless == true, let seconds = stream.durationSeconds, seconds >= 60 else { return false }
-        return bytes * 8 / Int64(seconds) / 1_000 < losslessFloorKbps
     }
 
     /// Runs `block`, turning a failure into nil and a log line: a source that throws costs the

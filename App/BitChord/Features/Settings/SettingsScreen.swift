@@ -886,6 +886,9 @@ struct SettingsScreen: View {
         case .keepDiagnosticLog:
             SettingsToggleRow(symbol: "doc.text", title: L10n.keepDiagnosticLog,
                               subtitle: L10n.keepDiagnosticLogSubtitle, isOn: $settings.keepDiagnosticLog)
+        case .smoothnessLog:
+            SettingsSubToggleRow(title: SettingsWords.smoothnessLogTitle, subtitle: SettingsWords.smoothnessLogSubtitle,
+                                 isOn: $settings.smoothnessLog)
         case .shareDiagnosticLog:
             // Both files once the log has rotated. Turning the log on writes its first line at
             // once, so the current file is there to share even when this row was drawn before it.
