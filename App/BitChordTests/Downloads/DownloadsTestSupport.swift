@@ -30,10 +30,6 @@ final class FakeDownloadsService: DownloadsService {
         self.library = library
     }
 
-    /// No linked import folders: the live service's list of them, which the protocol gained
-    /// after this stand-in was written (the Tests build stopped on it).
-    var importFolders: [String: String] { [:] }
-
     var libraryVersion: Int {
         var hasher = Hasher()
         hasher.combine(library.saved)
