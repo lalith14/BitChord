@@ -12,6 +12,10 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      mac:
+        description: Which kind of Mac to ask GitHub for
+        default: xcode-27
 
 permissions:
   contents: read
@@ -30,7 +34,7 @@ env:
 jobs:
   test:
     name: Build and test
-    runs-on: macos-26
+    runs-on: ${{ inputs.mac || 'macos-26' }}
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -102,6 +106,7 @@ jobs:
 
       # Each test may take 60 s (180 s at most); a failed test is retried once.
       - name: Test
+        timeout-minutes: 60
         run: |
           set -o pipefail
           XCTESTRUN=$(find .derived-ci/Build/Products -maxdepth 1 -name 'BitChord_BitChord_*.xctestrun' | head -1)
