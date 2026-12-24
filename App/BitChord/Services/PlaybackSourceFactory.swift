@@ -938,7 +938,7 @@ final class PlaybackSourceFactory {
         let cache = self.cache
         let segmented = self.segmented
         let soundingWait = self.soundingWait
-        let mayLoadWhole = mayLoadWhole()
+        let mayLoadWhole = self.mayLoadWhole()
         // Queue only and Always: an add-on's stream for a track ahead is the point, so the race waits for the
         // ranked sources, longer than Always does at play time; the track then starts on what it found.
         let waiting = { var asked = request; asked.waitsForSources = true; asked.looksAhead = true; return asked }()
