@@ -52,6 +52,7 @@ public actor StreamVisitorDataStore {
     private let session: URLSession
     private let defaults: UserDefaults?
     private let maxAge: TimeInterval
+    private let renewAfter: TimeInterval
     private let now: @Sendable () -> Date
 
     private var visitorData: String?
@@ -62,6 +63,7 @@ public actor StreamVisitorDataStore {
     private var isSessionBound = false
     private var shell: MusicShellFacts?
     private var inFlight: Task<String?, Never>?
+    private var renewalTriedAt: Date?
 
     static let defaultsValueKey = "streamresolution.visitorData"
     static let defaultsDateKey = "streamresolution.visitorDataFetchedAt"
@@ -72,13 +74,18 @@ public actor StreamVisitorDataStore {
     ///   - defaults: where to persist the anonymous id across launches; nil keeps it in memory.
     ///   - maxAge: how long a persisted id is trusted. Ids live far longer than this; the bound
     ///     is there so a burned one cannot survive forever across relaunches.
+    ///   - renewAfter: the age at which an id is replaced behind the scenes, while the song that
+    ///     asked still gets the one in hand. Three hours: on 2026-12-16 one id had googlevideo refuse
+    ///     every client for an evening and the next afternoon while new ids were served whole
+    ///     (measured by tcvrf1266-cell/BitChord, 7ea7b26e). Behind the scenes, so no song waits.
     public init(
         session: URLSession = BitChordHTTP.session, defaults: UserDefaults? = nil, maxAge: TimeInterval = 24 * 3600,
-        now: @escaping @Sendable () -> Date = { Date() }
+        renewAfter: TimeInterval = 3 * 3600, now: @escaping @Sendable () -> Date = { Date() }
     ) {
         self.session = session
         self.defaults = defaults
         self.maxAge = maxAge
+        self.renewAfter = renewAfter
         self.now = now
         if let stored = defaults?.string(forKey: Self.defaultsValueKey),
            let at = defaults?.object(forKey: Self.defaultsDateKey) as? Date,
@@ -93,7 +100,14 @@ public actor StreamVisitorDataStore {
     /// - Parameter refresh: discard the current id and take a fresh one — worth doing exactly
     ///   once when a request comes back accusing us of being a bot.
     public func visitorData(refresh: Bool = false) async -> String? {
-        if !refresh, let visitorData, !isExpired { return visitorData }
+        if !refresh, let visitorData, !isExpired {
+            renewBehindIfDue()
+            return visitorData
+        }
+        return await fetchAndKeep(replacingSessionBound: refresh)
+    }
+
+    private func fetchAndKeep(replacingSessionBound: Bool) async -> String? {
         let task: Task<String?, Never>
         if let inFlight {
             task = inFlight
@@ -103,7 +117,7 @@ public actor StreamVisitorDataStore {
         }
         let fresh = await task.value
         if inFlight == task { inFlight = nil }
-        if let fresh, refresh || !isSessionBound {
+        if let fresh, replacingSessionBound || !isSessionBound {
             visitorData = fresh
             fetchedAt = now()
             isSessionBound = false
@@ -111,6 +125,25 @@ public actor StreamVisitorDataStore {
             defaults?.set(fetchedAt, forKey: Self.defaultsDateKey)
         }
         return visitorData
+    }
+
+    /// Replaces an id past ``renewAfter`` without making the caller wait. A failed try is not
+    /// repeated for five minutes.
+    private func renewBehindIfDue() {
+        guard let fetchedAt, !isSessionBound, inFlight == nil,
+              now().timeIntervalSince(fetchedAt) >= renewAfter,
+              renewalTriedAt.map({ now().timeIntervalSince($0) >= 5 * 60 }) ?? true else { return }
+        renewalTriedAt = now()
+        TrackLog.d(StreamResolver.logCategory, "YouTube: visitor id is \(summary); getting a new one behind the scenes", about: nil)
+        Task { _ = await self.fetchAndKeep(replacingSessionBound: false) }
+    }
+
+    /// The id in hand described for the log, never the id itself: whose it is and how old.
+    var summary: String {
+        guard visitorData != nil, let fetchedAt else { return "none" }
+        let minutes = Int(now().timeIntervalSince(fetchedAt) / 60)
+        let age = minutes < 60 ? "\(minutes) min old" : String(format: "%.1f h old", Double(minutes) / 60)
+        return (isSessionBound ? "the account's, " : "anonymous, ") + age
     }
 
     /// The id already in hand, without fetching.
@@ -153,13 +186,17 @@ public actor StreamVisitorDataStore {
     private func fetchFresh() async -> String? {
         do {
             if let fromShell = try await fetchShell()?.visitorData, Self.looksLikeVisitorData(fromShell) {
+                TrackLog.d(StreamResolver.logCategory, "YouTube: got a new visitor id from the music page", about: nil)
                 return fromShell
             }
         } catch {
             streamLog.warning("music.youtube.com shell fetch failed: \(error.localizedDescription, privacy: .public)")
         }
         do {
-            if let fromWorker = try await fetchServiceWorkerData() { return fromWorker }
+            if let fromWorker = try await fetchServiceWorkerData() {
+                TrackLog.d(StreamResolver.logCategory, "YouTube: got a new visitor id from sw.js_data (the music page had none)", about: nil)
+                return fromWorker
+            }
         } catch {
             streamLog.warning("could not mint a visitor id: \(error.localizedDescription, privacy: .public)")
         }

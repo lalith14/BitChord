@@ -325,8 +325,7 @@ final class ClientCatalogWalkTests: XCTestCase {
         XCTAssertNil(forgotten)
     }
 
-    /// Three refused URLs in a row on different tracks bench a client for ten minutes; one good
-    /// URL clears the count.
+    /// Three refused URLs in a row on different tracks bench a client; one good URL clears the count.
     func testRepeatedProbeFailuresBenchAClient() async throws {
         let youtube = FakeYouTube()
         let clock = StreamTestClock()
@@ -344,6 +343,46 @@ final class ClientCatalogWalkTests: XCTestCase {
         clock.advance(10 * 60 + 1)
         benched = await extractor.isBenched("visionos")
         XCTAssertFalse(benched)
+    }
+
+    /// Ten minutes when another client still serves; one minute when nobody does.
+    func testTheBenchIsShortWhenEveryClientIsRefused() async {
+        let clock = StreamTestClock()
+        let extractor = FakeYouTube().extractor(clock: clock)
+        await extractor.noteProbe(profileId: "visionos", ok: false)
+        clock.advance(1)
+        await extractor.noteProbe(profileId: "android_vr", ok: true)
+        for _ in 0..<2 { await extractor.noteProbe(profileId: "visionos", ok: false) }
+        clock.advance(61)
+        var benched = await extractor.isBenched("visionos")
+        XCTAssertTrue(benched, "android_vr still served, so visionos is the broken one")
+        // Now android_vr is refused too: nobody serves, and visionos's long rest is cut short.
+        for _ in 0..<3 { await extractor.noteProbe(profileId: "android_vr", ok: false) }
+        benched = await extractor.isBenched("android_vr")
+        XCTAssertTrue(benched)
+        clock.advance(61)
+        for id in ["visionos", "android_vr"] {
+            benched = await extractor.isBenched(id)
+            XCTAssertFalse(benched, id)
+        }
+    }
+
+    func testAConnectionChangeEndsEveryRest() async {
+        let extractor = FakeYouTube().extractor()
+        for _ in 0..<3 { await extractor.noteProbe(profileId: "visionos", ok: false) }
+        await extractor.exclude(videoId: video, profileId: "android_vr")
+        let cleared = await extractor.connectionChanged()
+        XCTAssertEqual(cleared, 2)
+        let benched = await extractor.isBenched("visionos")
+        XCTAssertFalse(benched)
+    }
+
+    /// YouTube answers HTTP 400 when a request names another host as its origin.
+    func testWebClientsNameTheHostTheyAsk() {
+        for profile in StreamClientProfile.defaultCatalog {
+            guard let origin = profile.origin else { continue }
+            XCTAssertEqual(origin, "https://\(profile.endpointHost)", profile.id)
+        }
     }
 
     /// Better to ask a benched client than nobody.

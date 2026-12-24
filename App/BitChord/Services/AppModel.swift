@@ -796,12 +796,16 @@ final class AppModel {
             automixBudget.value = AutomixAnalysisBudget(mode)
         })
         listenTogether.start()
-        // An add-on that seemed dead on the old connection may be fine on this one.
-        addonRestTask = Task { [network, sourceRegistry] in
+        // An add-on that seemed dead on the old connection may be fine on this one, and so may a way
+        // of asking YouTube that was being refused.
+        addonRestTask = Task { [network, sourceRegistry, streamResolver] in
             var last = network.status.interface
             for await status in network.statusUpdates() {
                 defer { last = status.interface }
-                if status.interface != nil, status.interface != last { sourceRegistry.connectionChanged() }
+                if status.interface != nil, status.interface != last {
+                    sourceRegistry.connectionChanged()
+                    await streamResolver.connectionChanged()
+                }
             }
         }
         // Keep the audio output route snapshot fresh even while Now Playing is closed (e.g. Discord status).

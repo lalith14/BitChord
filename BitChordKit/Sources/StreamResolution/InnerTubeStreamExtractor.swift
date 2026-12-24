@@ -19,6 +19,8 @@ struct ExtractedStream: Sendable, Equatable {
     /// Reuse the probe performed during format selection or a race.
     var probeCheck: StreamURLProbe.Check?
     var usedAccount = false
+    /// When the URL was made, to tell a refusal of an old visitor id's URL from a new one's.
+    var mintedAt: Date?
 
     var resolved: ResolvedYouTubeStream {
         ResolvedYouTubeStream(
@@ -61,12 +63,26 @@ actor InnerTubeStreamExtractor {
     /// Clients whose URLs keep failing the probe across tracks, and until when. See `noteProbe`.
     private var benchedUntil: [String: Date] = [:]
     private var consecutiveProbeFailures: [String: Int] = [:]
+    /// When each client's current run of refusals began, and when any client last served: a
+    /// client refused while another plays is broken, all of them at once is YouTube's bad moment.
+    private var refusedSince: [String: Date] = [:]
+    private var lastServed: Date?
+    /// See `takeFreshIdentity`.
+    private var identityTriedAt: Date?
+    private var identityChangedAt: Date?
+    private var identityRefresh: Task<Bool, Never>?
     /// Pause only the priority boost. The account remains available for tracks that need it.
     private var musicPriorityPausedUntil: Date = .distantPast
     private var musicMisses = 0
 
     static let excludeDuration: TimeInterval = 10 * 60
     static let benchDuration: TimeInterval = 10 * 60
+    /// The bench when no client is being served at all. Ten minutes of it left only the clients
+    /// that never have the song, so every song failed long after YouTube had come round.
+    static let everyoneRefusedBenchDuration: TimeInterval = 60
+    /// How seldom a refused URL may cost a new visitor id: a network googlevideo refuses whatever
+    /// the id costs one per this long, not one per song.
+    static let identityRefreshInterval: TimeInterval = 10 * 60
     /// Refusals in a row, across different tracks, before a client sits the walk out.
     static let benchAfterFailures = 3
     static let maxRemembered = 64
@@ -103,6 +119,9 @@ actor InnerTubeStreamExtractor {
 
     func extract(videoId: String, selection: StreamSelection, skip: Set<String>, preferAuthenticated: Bool,
                  probe: StreamURLProbe?, signedInDenied: Bool, pending: inout Pending) async -> ExtractionOutcome {
+        // A new visitor id is on its way because a link was just refused: the old one would only be
+        // refused again.
+        if let identityRefresh { _ = await identityRefresh.value }
         let authSession = await auth?.streamAuthSession()
         let ruledOut = excludedClients(for: videoId).union(skip)
         var permanent: [PermanentReason] = []
@@ -358,6 +377,12 @@ actor InnerTubeStreamExtractor {
     func onRefused(_ url: URL) async -> String? {
         guard let refused = minted.removeValue(forKey: url) else { return nil }
         exclude(videoId: refused.videoId, profileId: refused.profileId)
+        TrackLog.w(StreamResolver.logCategory, "YouTube: \(refused.profileId)'s link was refused while playing (made for "
+            + "\(StreamURLProbe.addressType(madeFor: refused.url)))", about: refused.videoId)
+        // The refusal may be the visitor id's. With a new one the client gets this track back.
+        if await takeFreshIdentity(after: refused) {
+            excluded[refused.videoId]?[refused.profileId] = nil
+        }
         // A refused deciphered URL is the signal the cipher config may be stale; it has its own cooldown.
         if let profile = catalog.first(where: { $0.id == refused.profileId }), profile.usesPlayerScript {
             await cipher?.refreshAfterStreamRejection()
@@ -379,12 +404,74 @@ actor InnerTubeStreamExtractor {
         excluded[videoId, default: [:]][profileId] = now().addingTimeInterval(Self.excludeDuration)
     }
 
+    /// googlevideo refused a URL this extractor made: take a new visitor id, so the same client can
+    /// be asked once more. At most once per ``identityRefreshInterval``.
+    ///
+    /// Idea and measurement from tcvrf1266-cell/BitChord (7ea7b26e), 2026-12-17: with the saved id
+    /// every client was refused, on home Wi-Fi and on mobile; with a new id the same request from
+    /// the same connection was served whole. Learn000/BitChord (4b069881) does the same after a
+    /// whole failed walk. Different here: a URL made with the account's own visitor id or the
+    /// embed page's is not worth a new one, since those clients never wear the saved id.
+    /// - Returns: whether a different id is in hand than the one `refused` was made with.
+    func takeFreshIdentity(after refused: ExtractedStream) async -> Bool {
+        guard !refused.usedAccount,
+              catalog.first(where: { $0.id == refused.profileId })?.embedsPage != true else { return false }
+        if let identityRefresh { return await identityRefresh.value }
+        // Another song already brought a new id after this URL was made.
+        if let changed = identityChangedAt, let minted = refused.mintedAt, changed > minted { return true }
+        let current = now()
+        if let last = identityTriedAt, current.timeIntervalSince(last) < Self.identityRefreshInterval { return false }
+        identityTriedAt = current
+        let videoId = refused.videoId
+        let task = Task { await self.replaceIdentity(videoId: videoId) }
+        identityRefresh = task
+        let replaced = await task.value
+        identityRefresh = nil
+        return replaced
+    }
+
+    private func replaceIdentity(videoId: String) async -> Bool {
+        let started = Date()
+        let before = await visitorData.current
+        let described = await visitorData.summary
+        let after = await visitorData.visitorData(refresh: true)
+        let ms = Int(Date().timeIntervalSince(started) * 1000)
+        guard let after, after != before else {
+            TrackLog.w(StreamResolver.logCategory, "YouTube: link refused, but no new visitor id could be had in \(ms)ms "
+                + "(kept: \(described))", about: videoId)
+            return false
+        }
+        identityChangedAt = now()
+        // Refusals judged the old id.
+        clearBenches()
+        excluded.removeAll()
+        TrackLog.w(StreamResolver.logCategory, "YouTube: link refused; new visitor id in \(ms)ms (old one: \(described))",
+                   about: videoId)
+        return true
+    }
+
+    private func clearBenches() {
+        benchedUntil.removeAll()
+        consecutiveProbeFailures.removeAll()
+        refusedSince.removeAll()
+    }
+
+    /// The phone moved between Wi-Fi and mobile: refusals on the old connection say nothing here.
+    /// - Returns: how many clients were being rested or kept off a track.
+    func connectionChanged() -> Int {
+        let current = now()
+        let rested = benchedUntil.values.filter { $0 > current }.count
+        let kept = excluded.values.reduce(0) { $0 + $1.values.filter { $0 > current }.count }
+        clearBenches()
+        excluded.removeAll()
+        return rested + kept
+    }
+
     /// A new cookie or visitor means a new hearing for every client.
     func onSessionChanged() {
         excluded.removeAll()
         minted.removeAll()
-        benchedUntil.removeAll()
-        consecutiveProbeFailures.removeAll()
+        clearBenches()
         musicMisses = 0
         musicPriorityPausedUntil = .distantPast
     }
@@ -400,7 +487,8 @@ actor InnerTubeStreamExtractor {
     /// Feeds the probe's verdict back. A client whose URLs are refused on three different tracks
     /// in a row sits the walk out for ten minutes, so a whole-catalog regression (ANDROID_VR's
     /// one-minute URLs, today) costs three tracks a wasted request each rather than every track.
-    /// One success clears the count.
+    /// One success clears the count. When no other client has served anything since the refusals
+    /// began, nobody is being served, and everyone rests one minute instead of ten.
     func noteProbe(profileId: String, ok: Bool) {
         if profileId == StreamClientProfile.webRemix.id {
             if ok {
@@ -413,20 +501,30 @@ actor InnerTubeStreamExtractor {
         if ok {
             consecutiveProbeFailures[profileId] = nil
             benchedUntil[profileId] = nil
+            refusedSince[profileId] = nil
+            lastServed = now()
             return
         }
+        let since = refusedSince[profileId] ?? now()
+        refusedSince[profileId] = since
         let failures = (consecutiveProbeFailures[profileId] ?? 0) + 1
         if consecutiveProbeFailures.count >= Self.maxRemembered { consecutiveProbeFailures.removeAll() }
         consecutiveProbeFailures[profileId] = failures
         if failures >= Self.benchAfterFailures {
-            streamLog.warning("\(profileId, privacy: .public) benched after \(failures) refused URLs in a row")
+            let othersServe = lastServed.map { $0 > since } ?? false
+            let rest = othersServe ? Self.benchDuration : Self.everyoneRefusedBenchDuration
+            TrackLog.w(StreamResolver.logCategory, "YouTube: resting \(profileId) for \(Int(rest / 60)) min after \(failures) "
+                + "refusals in a row (\(othersServe ? "others still work" : "every way is being refused"))")
             if benchedUntil.count >= Self.maxRemembered {
                 let current = now()
                 benchedUntil = benchedUntil.filter { $0.value > current }
                 if benchedUntil.count >= Self.maxRemembered { benchedUntil.removeAll() }
             }
-            benchedUntil[profileId] = now().addingTimeInterval(Self.benchDuration)
+            let until = now().addingTimeInterval(rest)
+            if !othersServe { benchedUntil = benchedUntil.mapValues { min($0, until) } }
+            benchedUntil[profileId] = until
             consecutiveProbeFailures[profileId] = 0
+            refusedSince[profileId] = nil
         }
     }
 
@@ -489,7 +587,7 @@ actor InnerTubeStreamExtractor {
         let (data, response) = try await session.musicSession().data(for: request)
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         guard status == 200 else {
-            TrackLog.w("Playability", "/player client=\(profile.id) HTTP=\(status)", about: videoId)
+            TrackLog.w("Playability", "/player client=\(profile.id) HTTP=\(status)\(Self.errorMessage(in: data))", about: videoId)
             throw StreamResolutionError.noPlayableStream(detail: "\(profile.clientName) player HTTP \(status)")
         }
         var decoded = try PlayerResponse.decode(data)
@@ -502,6 +600,14 @@ actor InnerTubeStreamExtractor {
         }
         if let poToken { decoded.attachedPoToken = poToken }
         return decoded
+    }
+
+    /// YouTube's own words for a refused `player` request, short enough for the log.
+    static func errorMessage(in data: Data) -> String {
+        guard let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let message = (object["error"] as? [String: Any])?["message"] as? String, !message.isEmpty else { return "" }
+        let words = message.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        return " (\(words.prefix(120)))"
     }
 
     /// What the embedded player's `player` request borrows from its embed page's ytcfg (yt-dlp's
@@ -733,7 +839,8 @@ actor InnerTubeStreamExtractor {
             clientName: profile.clientName,
             profileId: profile.id,
             headers: profile.mediaHeaders,
-            expiresAt: expires
+            expiresAt: expires,
+            mintedAt: now()
         )
     }
 

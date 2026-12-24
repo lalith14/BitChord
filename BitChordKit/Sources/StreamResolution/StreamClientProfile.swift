@@ -154,6 +154,10 @@ public struct StreamClientProfile: Sendable, Hashable, Identifiable {
     )
 
     /// Mobile web — cipher tier; the last resort.
+    ///
+    /// Its origin names the host the request goes to, like every other www client here. Until
+    /// build 40 it said `https://m.youtube.com`, and YouTube answered every one of these requests
+    /// with HTTP 400 (the same finding is in rc4dave-hub/NewPipe #4, 2026-12-19).
     public static let mweb = StreamClientProfile(
         id: "mweb",
         clientName: "MWEB",
@@ -162,7 +166,7 @@ public struct StreamClientProfile: Sendable, Hashable, Identifiable {
         userAgent: "Mozilla/5.0 (iPad; CPU OS 16_7_10 like Mac OS X) AppleWebKit/605.1.15 "
             + "(KHTML, like Gecko) Version/16.6 Mobile/15E148 Safari/604.1,gzip(gfe)",
         endpointHost: "www.youtube.com",
-        origin: "https://m.youtube.com",
+        origin: StreamPlayerClient.youtubeOrigin,
         usesPlayerScript: true,
         sendsAuth: true,
         usesPoToken: true

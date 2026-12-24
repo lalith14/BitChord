@@ -49,17 +49,17 @@ public enum AutomixAnalysisBudget: String, Sendable, CaseIterable {
     }
 }
 
-/// The two models Automix ships as module resources.
+/// The two models Automix can use. Neither is in the app: nothing here can run them (see
+/// `moduleExcludes` in Package.swift).
 enum AutomixModel: String {
     /// Beat This! (CPJKU, ISMIR 2024), int8. MIT code and weights.
     case beatThis = "beat_this_int8"
     /// open-unmix "vocals" target (Inria/SigSep), int8. MIT weights.
     case vocals = "vocals_umxhq_int8"
 
-    /// The bundled copy, or nil if the resource is missing from the build.
-    var bundledURL: URL? {
-        Bundle.module.url(forResource: rawValue, withExtension: "onnx", subdirectory: "Models")
-    }
+    /// The bundled copy: none in this build. Callers keep the DSP estimate, as they already did
+    /// without ONNX Runtime.
+    var bundledURL: URL? { nil }
 }
 
 /// One lazily opened ONNX Runtime session over a model file.
