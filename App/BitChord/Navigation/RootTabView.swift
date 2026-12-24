@@ -507,8 +507,8 @@ struct RootTabView: View {
     }
 }
 
-/// One tab: its root screen in a NavigationStack over the router's path for it, with an eased
-/// bottom fade scrim under the floating dock (and legacy inset accessory below iOS 26).
+/// One tab: its root screen in a NavigationStack over the router's path for it, running on to the
+/// foot of the screen behind the glass bars (with a bottom fade and the inset accessory below iOS 26).
 struct TabStack: View {
     let tab: AppTab
     var hostsLegacyAccessory: Bool = false
@@ -530,8 +530,11 @@ struct TabStack: View {
                         .appTopBar(TopBarPlacement(tab: tab, route: route, path: path))
                 }
         }
+        .modifier(ClearBottomBar(tab: tab, enabled: !hostsLegacyAccessory))
         .overlay(alignment: .bottom) {
-            if !usesArtworkWash {
+            // Only under the solid tab bar of iOS 17–25. Beneath the glass bars it dimmed the last
+            // rows of every page long before they reached the bar, and the owner wants them clear.
+            if hostsLegacyAccessory, !usesArtworkWash {
                 BottomFadeScrim(withMiniPlayer: player.currentSong != nil)
                     .ignoresSafeArea(edges: .bottom)
             }
@@ -551,6 +554,32 @@ struct TabStack: View {
         case .radio: MixesScreen()
         case .library: LibraryScreen()
         case .search: SearchScreen()
+        }
+    }
+}
+
+/// Nothing of the system's behind the floating tab bar and mini player: no tab bar background, and no
+/// scroll edge effect along the foot of any page in the tab. iOS draws that effect as a solid band
+/// with a hard top edge when Reduce Transparency is on, so covers were cut off in a straight line at
+/// the top of the bars. The bars' own glass is iOS's, and stays as the phone's settings have it.
+private struct ClearBottomBar: ViewModifier {
+    let tab: AppTab
+    let enabled: Bool
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if enabled, #available(iOS 26.0, *) {
+            content
+                .toolbarBackground(.hidden, for: .tabBar)
+                .scrollEdgeEffectHidden(true, for: .bottom)
+                .onChange(of: reduceTransparency, initial: true) { _, solid in
+                    guard tab == .home else { return }
+                    TrackLog.d("App", "bottom bar: no fade and no band behind it; Reduce Transparency is "
+                        + (solid ? "on, so iOS draws the bars solid" : "off, so the bars are glass"), about: nil)
+                }
+        } else {
+            content
         }
     }
 }

@@ -230,6 +230,13 @@ final class QualityUpgradeController {
         // A copy the row was forced onto (an upgrade landing) is not the row resolving afresh.
         guard player?.sources.forcedStream(for: song) == nil else { return }
         guard stream.belowRequest, !song.isVideo, !isPinned(song.videoId) else {
+            // Said plainly, so a song that stayed on YouTube's copy explains itself in the log.
+            if stream.format.isLossless != true, !stream.format.isDolbyAtmos {
+                Self.log("no second look for a better copy of '\(song.title)' (\(stream.format.summary)): " + (song.isVideo
+                    ? "it is a music video, and those are only played from YouTube"
+                    : isPinned(song.videoId) ? "it is kept on YouTube's copy by choice"
+                    : "the add-ons were asked before it started and had nothing better"), song)
+            }
             // A fresh copy that already meets the request settles whatever an earlier visit left
             // open (``setAside(_:)`` keeps it), so no stale second look cuts into a track that
             // needs none.
