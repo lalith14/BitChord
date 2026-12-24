@@ -125,7 +125,7 @@ extension AudioPlayerEngine {
     }
 
     /// Where `entry`'s audio should go as things stand. Atmos never gets a tap; lossless gets one
-    /// for active DSP or a reserved stereo tap; everything else is processed (the tap also feeds
+    /// only while the DSP chain would change it; everything else is processed (the tap also feeds
     /// the live silence detector).
     func desiredSignalPath(for entry: DeckEntry, on deck: PlaybackDeck) -> PlaybackSignalPath {
         // Keep the native Atmos path. For stereo, bypass the tap even for lossy sources.
@@ -135,9 +135,6 @@ extension AudioPlayerEngine {
         case _ where bypassProcessing:
             return .bitTransparent
         case .lossless:
-            if standbyStereoTap, entry.trackFormat.channels == 2, entry.audioTrack != nil {
-                return .processed
-            }
             let alters = deck.binding.processor?.altersSignal(for: entry.item, loudnessDb: entry.loudnessDb) ?? false
             return alters ? .processed : .bitTransparent
         case .lossy:

@@ -82,12 +82,10 @@ final class KaraokePlayback {
                     guard player.engine.currentAssetURL == asset, player.engine.currentItem?.id == itemID,
                           !player.settings.pureAudio, (player.stats?.channels ?? 2) == 2 else { return stop() }
                     if KaraokeSafety.hot { return fail("karaoke_hot") }
-                    let position = player.engine.position
+                    let position = player.position
                     ready = windows.values.contains { $0.start <= position && position < $0.end }
-                    let latency = player.processors.reduce(0.0) { max($0, $1.karaoke.latency) }
-                    delayMs = Int((latency * 1_000).rounded())
-                    let warming = player.isPlaying && ready && delayMs == 0
-                    try await Task.sleep(for: .milliseconds(warming ? 25 : 100))
+                    delayMs = Int(((player.processors.map { $0.karaoke.latency }.max() ?? 0) * 1000).rounded())
+                    try await Task.sleep(for: .milliseconds(100))
                 }
             } catch is CancellationError {
                 return
@@ -104,12 +102,6 @@ final class KaraokePlayback {
                 if let reason = player?.karaokeSafety.startFailure { return fail(reason) }
                 do {
                     try await model.prepare()
-                    try Task.checkCancellation()
-                    // First installation can finish mid-song. Set up pass-through
-                    // before inference, separately from the first audible mix.
-                    guard let player, player.karaoke === self, player.settings.karaokeFeature,
-                          !player.settings.pureAudio, !player.isInParty else { return stop() }
-                    player.engine.standbyStereoTap = true
                 } catch {
                     if !Task.isCancelled {
                         Self.log.error("Karaoke setup failed: \(error.localizedDescription)")
@@ -119,7 +111,7 @@ final class KaraokePlayback {
                 }
                 var waitingSince: ContinuousClock.Instant?
                 while !Task.isCancelled, let player, player.karaoke === self {
-                    let position = player.engine.position
+                    let position = player.position
                     guard position.isFinite, position >= 0 else { stop(); return }
                     let index = max(0, Int((position - 0.25) / Self.step))
                     let retained = windows.filter { (index...index + 2).contains($0.key) }
@@ -148,14 +140,14 @@ final class KaraokePlayback {
                                                  canMeasure: eligible && canBenchmark) else {
                                 return fail(safety.tooSlow ? "karaoke_setting_unsupported" : "karaoke_busy")
                             }
-                            guard player.engine.position.isFinite else { return stop() }
-                            let current = max(0, Int((player.engine.position - 0.25) / Self.step))
+                            guard player.position.isFinite else { return stop() }
+                            let current = max(0, Int((player.position - 0.25) / Self.step))
                             guard (current...current + 2).contains(next) else { continue }
                             let first = !player.processors.contains { $0.karaoke.targets(self.itemID) }
                             windows[next] = window
                             publish()
                             if first {
-                                if player.engine.signalPath != .processed { player.engine.audioProcessingDidChange() }
+                                player.engine.audioProcessingDidChange()
                                 guard player.engine.signalPath == .processed else { return fail("karaoke_not_on_output") }
                             }
                             continue

@@ -680,14 +680,6 @@ final class AppModel {
             DiagnosticLog.shared.setEnabled(on, header: DiagnosticLog.launchHeader())
         })
 
-        // Keep the same tap across mic toggles. This checks for the file only,
-        // without loading weights or running the separator at launch.
-        trackers.append(ChangeTracker.track({ [settings, player] in
-            settings.karaokeFeature && !player.karaokeSafety.tooSlow && !player.isInParty
-        }) { [weak self] eligible in
-            guard let self else { return }
-            self.player.engine.standbyStereoTap = eligible && self.karaokeModel.isInstalled
-        })
         // Automix measures nothing while it is off or a party is on (every device then moves
         // through the plain transition together), and at the CPU budget the listener chose.
         trackers.append(ChangeTracker.track({ [settings, player] in !settings.effectiveAutomix || player.isInParty || player.karaoke != nil }) { [automixStopped] stopped in

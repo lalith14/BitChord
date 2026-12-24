@@ -265,11 +265,9 @@ final class PlayerController {
     /// What the play/pause button shows: true while buffering towards play.
     var playWhenReady: Bool { engine.playWhenReady }
     var isBuffering: Bool { engine.isBuffering }
-    /// Audible track time for the scrubbers and lyrics. Decoding, seeks and mask
-    /// lookup use the original engine timeline, including at non-unit speed.
-    var position: TimeInterval {
-        max(0, engine.position - Double(karaoke?.delayMs ?? 0) / 1_000)
-    }
+    /// Seconds into the current track. Read it only where a scrubber is drawn: it changes four
+    /// times a second.
+    var position: TimeInterval { engine.position }
     /// The decoder's length once known, else the catalogue's; 0 when unknown.
     var duration: TimeInterval {
         if engine.duration > 0 { return engine.duration }

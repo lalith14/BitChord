@@ -168,14 +168,6 @@ public final class AudioPlayerEngine {
 
     @ObservationIgnored private(set) var bypassProcessing = false
 
-    /// Reserve a pass-through tap for an opted-in stereo effect that can start mid-track.
-    /// The signal path still reports a tap, and bypass and spatial passthrough take priority.
-    @ObservationIgnored public var standbyStereoTap = false {
-        didSet {
-            if oldValue != standbyStereoTap { audioProcessingDidChange() }
-        }
-    }
-
     /// No transitions while true: a Listen Together party (every member would start the next song
     /// at a different moment), or a version swap that owns the standby deck. Also true, whatever it
     /// was set to, while ``replaceCurrent(with:)`` holds the standby deck.
