@@ -161,7 +161,8 @@ public enum DirectSourceStream: String, Codable, Hashable, Sendable, CaseIterabl
     /// Read-ahead asks the ranked sources for the tracks ahead, and a track it found a copy for
     /// starts on that copy. Any other track (a search result, an album, a link) starts on YouTube.
     case queueOnly = "QUEUE_ONLY"
-    /// Every track waits for the ranked sources, up to ``StreamRequest/waitsForSources``'s cap.
+    /// The tracks ahead as in ``queueOnly``, and a tapped one waits a moment for the ranked sources
+    /// too (``StreamRequest/waitsForSources``); past it YouTube starts it and the upgrade follows.
     case always = "ALWAYS"
 }
 

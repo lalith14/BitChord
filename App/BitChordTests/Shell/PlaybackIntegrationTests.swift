@@ -1268,7 +1268,7 @@ final class QualityUpgradeWiringTests: XCTestCase {
         let connection = FlippableConnection()
         let directory = makeTemporaryDirectory(self)
         let harness = PlayerHarness(test: self, cache: try makeTestCache(in: directory), request: { counter.bump(); return .playback(.lossless) })
-        harness.factory.isUnmetered = { connection.unmetered }
+        harness.factory.mayLoadWhole = { connection.unmetered }
         let first = try harness.song("replanA00001", seconds: 30)
         let second = try harness.song("replanB00001", seconds: 30)
         harness.player.play([first, second], startAt: 0)
@@ -2623,11 +2623,9 @@ final class ReadAheadWiringTests: XCTestCase {
         }
     }
 
-    /// Read-ahead asks the add-ons (the whole race, waiting for them) only with Direct source
-    /// stream's Queue only; Off warms YouTube's URL alone. Always reads
-    /// nothing ahead: the track's own open asks the add-ons, so a YouTube URL would go unused, and
-    /// Android switches ordinary read-ahead off in Direct mode.
-    func testReadAheadAsksTheAddonsOnlyInQueueOnly() async throws {
+    /// Read-ahead asks the add-ons (the whole race, waiting for them) with Direct source stream's
+    /// Queue only and Always; Off warms YouTube's URL alone.
+    func testReadAheadAsksTheAddonsUnlessOff() async throws {
         for mode in DirectSourceStream.allCases {
             let addons = FakeStreamResolver()
             let youTube = FakeStreamResolver()
@@ -2643,13 +2641,11 @@ final class ReadAheadWiringTests: XCTestCase {
                 try await item.warmUp?()
             }
 
-            if mode == .queueOnly {
-                XCTAssertEqual(addons.requestedIds, [id], "the add-ons are asked")
-                XCTAssertEqual(addons.requests.first?.request.waitsForSources, true, "the race waits for them")
+            if mode != .off {
+                XCTAssertEqual(addons.requestedIds, [id], "the add-ons are asked (\(mode))")
+                XCTAssertEqual(addons.requests.first?.request.waitsForSources, true, "the race waits for them (\(mode))")
+                XCTAssertEqual(addons.requests.first?.request.looksAhead, true, "for as long as a look ahead may (\(mode))")
                 XCTAssertEqual(youTube.requestedIds, [])
-            } else if mode == .always {
-                XCTAssertEqual(addons.requestedIds, [], "no add-on is asked ahead (\(mode))")
-                XCTAssertEqual(youTube.requestedIds, [], "nor YouTube (\(mode))")
             } else {
                 XCTAssertEqual(addons.requestedIds, [], "no add-on is asked (\(mode))")
                 XCTAssertEqual(youTube.requestedIds, [id], "YouTube's URL is warmed (\(mode))")
@@ -2719,8 +2715,8 @@ final class ReadAheadWiringTests: XCTestCase {
     }
 
     /// Queue only: a row opened ahead of time waits for the ranked sources as long as nobody is
-    /// listening. Once the queue reaches it (a skip, an advance) it keeps waiting until
-    /// `lookupJoinWait` after its lookup started, then starts without their copy.
+    /// listening. Once the queue reaches it (a skip, an advance) it keeps waiting for
+    /// `lookupJoinWait` more, then starts without their copy.
     func testQueueOnlyGivesAPlayingRowItsLookUntilTheJoinWaitThenStarts() async throws {
         let resolver = AddonWaitResolver()
         let song = Song(videoId: "aheadThenPlaying", title: "Ahead Then Playing", artist: "Artist", durationText: "3:00")
@@ -2739,10 +2735,9 @@ final class ReadAheadWiringTests: XCTestCase {
         XCTAssertEqual(resolver.requests.count, 1, "a row that isn't playing yet waits for its sources")
         playing = song.videoId
         try await opening.value
-        XCTAssertGreaterThanOrEqual(ContinuousClock.now - started, .seconds(1.4), "a playing row still gets the rest of the join wait")
-        // Counted from the lookup's start (about 1.5 s in), not from when the row began playing
-        // (which would be 2.5 s or later).
-        XCTAssertLessThan(ContinuousClock.now - started, .seconds(2.2), "and no more")
+        // Counted from when the row was reached, about a second in.
+        XCTAssertGreaterThanOrEqual(ContinuousClock.now - started, .seconds(2.4), "a playing row still gets the join wait")
+        XCTAssertLessThan(ContinuousClock.now - started, .seconds(4), "and no more")
         XCTAssertEqual(resolver.requests.last?.waitsForSources, false, "then starts as a tapped row does")
 
         resolver.answerSources()
@@ -2899,7 +2894,7 @@ final class ReadAheadWiringTests: XCTestCase {
     /// whole: by design it gets its opening, like the tracks after it.
     func testQueueOnlyOnAMeteredConnectionPutsOnlyTheNextTracksOpeningOnDisk() async throws {
         let (factory, cache, resolver, _) = try queueOnlyFactoryServingAFile("meteredNext")
-        factory.isUnmetered = { false }
+        factory.mayLoadWhole = { false }
         let next = Song(videoId: "meteredNext", title: "Metered Next", artist: "Artist", durationText: "0:20")
 
         await cache.prefetch(factory.prefetchItems(for: [next]))
@@ -2991,7 +2986,7 @@ final class ReadAheadWiringTests: XCTestCase {
     }
 
     /// The wait for the playing track's start isn't counted against a skip's join: a row reached
-    /// after a slow start still gets `lookupJoinWait` from when its lookup began asking.
+    /// after a slow start still gets `lookupJoinWait`.
     func testTheWaitForThePlayingTracksStartIsNotChargedToASkipsJoin() async throws {
         let resolver = AddonWaitResolver()
         let song = Song(videoId: "slowStartJoin", title: "Slow Start Join", artist: "Artist", durationText: "3:00")
@@ -3319,7 +3314,7 @@ final class ReadAheadWiringTests: XCTestCase {
         let factory = PlaybackSourceFactory(resolver: resolver, youTube: nil, cache: cache, facts: StreamFactsBook(), session: FileRangeProtocol.session(),
                                             request: { Self.queueOnly }, atmosAllowed: { true })
         factory.isPinnedToOriginal = { _ in false }
-        factory.isUnmetered = { true }
+        factory.mayLoadWhole = { true }
         return (factory, cache, resolver, file)
     }
 

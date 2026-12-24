@@ -38,15 +38,19 @@ public final class SourceResolver: StreamResolving, @unchecked Sendable {
     private let directSourceWait: TimeInterval
     private let aheadSourceWait: TimeInterval
     private let substituteTimeout: TimeInterval
+    private let directLookups: DirectLookups
     private let lookupsLock = NSLock()
     /// The ranked sources' lookups a YouTube win left running, by video id; see ``takeStillLooking(_:)``.
     private var stillLooking: [String: Task<ResolvedStream?, Never>] = [:]
 
     /// `directSourceWait`, `aheadSourceWait` and `substituteTimeout` replace the caps of the same
-    /// names; tests use them to avoid sleeping that long.
+    /// names; tests use them to avoid sleeping that long. `directLookups` is what has been learned
+    /// about add-ons that file songs under YouTube ids: the app passes ``DirectLookups/shared``, which
+    /// outlives a launch; the default forgets with the resolver.
     public init(registry: SourceRegistry, directSourceWait: TimeInterval? = nil, aheadSourceWait: TimeInterval? = nil,
-                substituteTimeout: TimeInterval? = nil) {
+                substituteTimeout: TimeInterval? = nil, directLookups: DirectLookups = DirectLookups(defaults: nil)) {
         self.registry = registry
+        self.directLookups = directLookups
         self.directSourceWait = directSourceWait ?? Self.directSourceWait
         self.aheadSourceWait = aheadSourceWait ?? Self.aheadSourceWait
         self.substituteTimeout = substituteTimeout ?? Self.substituteTimeout
@@ -69,7 +73,7 @@ public final class SourceResolver: StreamResolving, @unchecked Sendable {
         // A slow transport may ignore cancellation. Stop waiting at the deadline even then.
         let (answers, sink) = AsyncStream<Answer>.makeStream()
         var workers = addons.map { addon in
-            Task {
+            Task { [self] in
                 var match: Song?
                 defer { sink.yield(.addon(match)) }
                 for query in queries {
@@ -79,7 +83,13 @@ public final class SourceResolver: StreamResolving, @unchecked Sendable {
                             waitForAll: false, tier: request.tier, target: target).get()
                         let audio = rows.filter { !$0.isVideo && !$0.isPodcast && $0.videoId != video.videoId }
                         match = TrackMatcher.best(audio, target) ?? TrackMatcher.bestOfficialAudioForVideo(audio, target)
-                        if match != nil { return }
+                        if let row = match {
+                            // The queue row becomes this copy, so a dead link here was a song that
+                            // never started and was skipped, where the video would have played.
+                            if await sendsAudio(row, from: addon, tier: request.tier) { return }
+                            SourcesLog.d("\(addon.displayName) has a song version of '\(video.title)' but its link sends no usable audio; not used")
+                            match = nil
+                        }
                     } catch {
                         if !Task.isCancelled { SourcesLog.w("\(addon.displayName) music-only search: \(error.localizedDescription)") }
                         return
@@ -123,6 +133,26 @@ public final class SourceResolver: StreamResolving, @unchecked Sendable {
         return nil
     }
 
+    /// Whether `row`, an add-on's own song, can be played from that add-on right now.
+    private func sendsAudio(_ row: Song, from addon: MusicSource, tier: StreamRequest.Tier) async -> Bool {
+        let trackId = SourceRegistry.parseTrackKey(row.videoId)?.trackId ?? row.videoId
+        guard let stream = try? await addon.stream(trackId: trackId, tier: tier),
+              !Self.isUnstatedLossy(stream.format, from: addon, tier: tier) else { return false }
+        guard stream.format.isLossless == true else { return await firstBytesArrive(stream) }
+        // A dead link says so at once; a good lossless one takes about a second to send sound. The
+        // video is held silent meanwhile, so one that hasn't refused by now is taken, and the player
+        // goes back to the video if it fails after all.
+        return await withTaskGroup(of: Bool.self) { group in
+            group.addTask { await self.firstBytesArrive(stream) }
+            group.addTask {
+                try? await Task.sleep(nanoseconds: UInt64(Self.quickRefusal * 1_000_000_000))
+                return true
+            }
+            defer { group.cancelAll() }
+            return await group.next() ?? true
+        }
+    }
+
     // MARK: StreamResolving
 
     /// The app-facing entry point.
@@ -139,7 +169,7 @@ public final class SourceResolver: StreamResolving, @unchecked Sendable {
     ///   not cancelled but handed to that second look (``takeStillLooking(_:)``), which takes its
     ///   answer before searching again.
     ///   With ``StreamRequest/waitsForSources`` YouTube's stream is held instead, for up to
-    ///   ``directSourceWait`` after it is ready: a ranked source that answers in that time starts the
+    ///   ``directSourceWait`` after the track was asked for: a ranked source that answers in that time starts the
     ///   track, ranked sources that find nothing release YouTube's stream at once, and the cap running
     ///   out releases it ``ResolvedStream/belowRequest``.
     /// - A download (`request.purpose == .download`) asks ``forDownload(_:request:)`` first.
@@ -224,13 +254,13 @@ public final class SourceResolver: StreamResolving, @unchecked Sendable {
         func note(_ what: String) {
             SourcesLog.d("race for '\(target.title)': \(what) at \(TrackLog.ms(since: started))ms")
         }
-        // Queue only's look at a track ahead: nobody is waiting to hear it, so the ranked sources
+        // A look at a track coming up: nobody is waiting to hear it, so the ranked sources
         // get as long as a slow catalogue needs (a cold lossless file can take an add-on well past
         // the play-time limits) for the track to start on their copy.
-        let ahead = request.waitsForSources && request.readsAheadFromSources
-        // Ahead, the hold is counted from the race's start, as the sources' limit is, and runs out
-        // before it: a look that gives up still marks YouTube's copy for the upgrade however late
-        // YouTube was ready.
+        let ahead = request.waitsForSources && request.looksAhead
+        // The hold is counted from the race's start, as the sources' limit is, and runs out before
+        // it: a tap waits this long and no longer whenever YouTube was ready, and a look that gives
+        // up still marks YouTube's copy for the upgrade.
         let holdCap = ahead ? self.aheadSourceWait : self.directSourceWait
         let sourcesTimeout = ahead ? self.aheadSourceWait + (self.substituteTimeout - self.directSourceWait) : self.substituteTimeout
         // The sources' lookup runs outside the race, so a YouTube win can hand it, still running, to
@@ -276,7 +306,7 @@ public final class SourceResolver: StreamResolving, @unchecked Sendable {
                         held = stream
                         note("YouTube ready with \(stream.format.summary); holding it for the ranked sources")
                         let spent = started.duration(to: .now)
-                        let hold = ahead ? max(0, holdCap - Double(spent.components.seconds) - Double(spent.components.attoseconds) / 1e18) : holdCap
+                        let hold = max(0, holdCap - Double(spent.components.seconds) - Double(spent.components.attoseconds) / 1e18)
                         group.addTask {
                             try await Task.sleep(nanoseconds: UInt64(hold * 1_000_000_000))
                             return .waitedLongEnough
@@ -427,9 +457,12 @@ public final class SourceResolver: StreamResolving, @unchecked Sendable {
 
         if let pinned, var stream = try await attempt(pinned, { try await pinned.stream(trackId: trackId, tier: tier) }) {
             stream.sourceConfigId = pinned.configId
-            if !isDownload { return stream }
+            // The kind of link that is mostly dead is tried before it is played: the player would
+            // only retry it three times and skip the song. Any other plays without the round trip.
+            let doubtful = Self.isUnstatedLossy(stream.format, from: pinned, tier: tier)
+            if !isDownload, !doubtful { return stream }
             if await firstBytesArrive(stream) { return stream }
-            SourcesLog.w("\(pinned.displayName)'s download URL for '\(target.title)' failed reachability check; falling back")
+            SourcesLog.w("\(pinned.displayName)'s \(isDownload ? "download" : "playback") URL for '\(target.title)' failed reachability check; falling back")
         }
 
         // Last resort: a track whose own source is down is still a track the user asked for.
@@ -673,12 +706,14 @@ public final class SourceResolver: StreamResolving, @unchecked Sendable {
                         // Weighed before it is proved: no request for a copy that wouldn't be taken.
                         if let found = stream, !accept(source, found) { stream = nil }
                         if provesFirstBytes, let found = stream {
-                            let sounded = await self.firstBytesArrive(found, timeout: firstBytesTimeout)
+                            let opening = await self.opening(of: found, timeout: firstBytesTimeout)
+                            let sounded = opening != nil
                             try Task.checkCancellation()
                             SourcesLog.d("\(source.displayName)'s copy of '\(target.title)' "
                                 + (sounded ? "sent its first bytes" : "sent no audio; passing over it")
                                 + " at \(TrackLog.ms(since: asked))ms")
                             if !sounded { stream = nil }
+                            if let opening { stream = self.checked(found, opening: opening, from: source, target) }
                         }
                         return .answer(index, stream)
                     } catch {
@@ -807,7 +842,8 @@ public final class SourceResolver: StreamResolving, @unchecked Sendable {
                             }
                             if let found = stream, !accept(source, found) { stream = nil }
                             if provesFirstBytes, let found = stream {
-                                let sounded = await self.firstBytesArrive(found, timeout: firstBytesTimeout)
+                                let opening = await self.opening(of: found, timeout: firstBytesTimeout)
+                                let sounded = opening != nil
                                 try Task.checkCancellation()
                                 SourcesLog.d("\(source.displayName)'s copy of '\(target.title)' "
                                     + (sounded ? "sent its first bytes" : "sent no audio; passing over it")
@@ -818,6 +854,7 @@ public final class SourceResolver: StreamResolving, @unchecked Sendable {
                                     stream = nil
                                     failed = true
                                 }
+                                if let opening { stream = self.checked(found, opening: opening, from: source, target) }
                             }
                             return .answer(index: index, stream: stream, failed: failed)
                         } catch is CancellationError {
@@ -886,6 +923,18 @@ public final class SourceResolver: StreamResolving, @unchecked Sendable {
     ) async throws -> ResolvedStream? {
         let atmos: Bool
         if let atmosWanted { atmos = atmosWanted } else { atmos = await environment.atmosWanted() }
+        // By the song's own YouTube id first, where the add-on is known to file its songs that way: no
+        // search (0.7 s of the wait, and what an add-on's daily limit counts), and no doubt about
+        // which recording it is.
+        var askedDirectly = false
+        if source.kind == .addon, let youTubeId = target.youTubeId, directLookups.asksDirectly(source.configId) {
+            askedDirectly = true
+            switch try await askDirectly(source, youTubeId, target, tier) {
+            case .found(let stream): return stream
+            case .nothingWorthPlaying: return nil
+            case .notHeld: break
+            }
+        }
         for query in TrackMatcher.queries(target) {
             guard let candidates = try await attempt(source, {
                 try await source.search(query, limit: Self.matchCandidates, waitForAll: waitForAll, tier: tier, target: target)
@@ -913,9 +962,50 @@ public final class SourceResolver: StreamResolving, @unchecked Sendable {
                 matches = matches.filter { Self.mayStartSongRow($0, target, from: source) }
             }
             if matches.isEmpty { continue }
-            return try await streamBest(source, matches, target, tier, atmosWanted: atmos, youtubeDownload: youtubeDownload)
+            return try await streamBest(source, matches, target, tier, atmosWanted: atmos, youtubeDownload: youtubeDownload,
+                                        askedDirectly: askedDirectly)
         }
         return nil
+    }
+
+    private enum DirectAnswer {
+        case found(ResolvedStream)
+        /// Asked and settled: it couldn't be reached, or holds only a copy YouTube's is as good as.
+        /// Searching the same server would cost the song more time for nothing.
+        case nothingWorthPlaying
+        /// It doesn't file this song under that id: a search may still find it.
+        case notHeld
+    }
+
+    /// `source`'s copy of the YouTube video `youTubeId`, asked for by that id with no search.
+    /// Idea from tcvrf1266-cell/BitChord (a81cf92d, 1b52b988).
+    private func askDirectly(_ source: MusicSource, _ youTubeId: String, _ target: TrackMatcher.Target,
+                             _ tier: StreamRequest.Tier) async throws -> DirectAnswer {
+        let asked = ContinuousClock.now
+        let askedAt = Date()
+        guard var stream = try await attempt(source, { try await source.stream(trackId: youTubeId, tier: tier) }) else {
+            if let failure = source.lastFailure, failure >= askedAt {
+                SourcesLog.d("\(source.displayName) couldn't be asked for '\(target.title)' by id; not searched either")
+                return .nothingWorthPlaying
+            }
+            SourcesLog.d("\(source.displayName) has nothing under \(youTubeId); searching for '\(target.title)'")
+            return .notHeld
+        }
+        directLookups.noteServed(source.configId)
+        stream.sourceConfigId = source.configId
+        stream.matchedById = true
+        let served = stream.format
+        if Self.isUnstatedLossy(served, from: source, tier: tier) {
+            SourcesLog.d("\(source.displayName) has '\(target.title)' (\(youTubeId)) only as \(served.summary), not lossless; "
+                + "YouTube's is used, in \(TrackLog.ms(since: asked))ms")
+            return .nothingWorthPlaying
+        }
+        if tier == .lossless, served.isLossless != true, !served.isDolbyAtmos, !Self.statesNothingLossy(served) {
+            stream.belowRequest = true
+        }
+        SourcesLog.d("\(source.displayName) asked by id for '\(target.title)' (\(youTubeId)), no search → \(served.summary) "
+            + "in \(TrackLog.ms(since: asked))ms")
+        return .found(stream)
     }
 
     /// Whether `match` is near enough to a song row's length to start it (``startDriftSec``). The
@@ -940,7 +1030,8 @@ public final class SourceResolver: StreamResolving, @unchecked Sendable {
         _ target: TrackMatcher.Target,
         _ tier: StreamRequest.Tier,
         atmosWanted: Bool,
-        youtubeDownload: StreamRequest? = nil
+        youtubeDownload: StreamRequest? = nil,
+        askedDirectly: Bool = false
     ) async throws -> ResolvedStream? {
         let wantsLossless = tier == .lossless
         var settleFor: ResolvedStream?
@@ -959,7 +1050,17 @@ public final class SourceResolver: StreamResolving, @unchecked Sendable {
             // The row knows how long the recording is; the URL doesn't.
             stream.durationSeconds = TrackMatcher.secondsOf(match.durationText) ?? stream.durationSeconds
             stream.sourceConfigId = source.configId
+            // A row filed under the YouTube id asked about is that recording, and says this add-on
+            // can be asked by id next time; unless it just was, and needs the search first.
+            if source.kind == .addon, let youTubeId = target.youTubeId, trackId == youTubeId {
+                stream.matchedById = true
+                if askedDirectly { directLookups.noteRefused(source.configId) } else { directLookups.noteKeyed(source.configId) }
+            }
             let served = stream.format
+            if Self.isUnstatedLossy(served, from: source, tier: tier) {
+                SourcesLog.d("\(source.displayName) offered \(served.summary) for '\(match.title)', not lossless; not used")
+                continue
+            }
             let row = "'\(match.title)' by '\(match.artist)' id='\(match.videoId)' album='\(match.albumName ?? "?")' "
                 + "duration=\(match.durationText ?? "?") row=\(target.durationSec.map(TrackMatcher.durationText) ?? "?") "
                 + "explicit=\(match.isExplicit.map(String.init) ?? "?")"
@@ -981,7 +1082,33 @@ public final class SourceResolver: StreamResolving, @unchecked Sendable {
     /// hasn't answered by then, is not one to start on or swap to. For a remote playlist it is the
     /// playlist's server that answers. A file this device converted or holds has nothing to prove.
     func firstBytesArrive(_ stream: ResolvedStream, timeout: TimeInterval = SourceResolver.firstBytesTimeout) async -> Bool {
-        guard let scheme = stream.url.scheme?.lowercased(), scheme == "http" || scheme == "https" else { return true }
+        await opening(of: stream, timeout: timeout) != nil
+    }
+
+    /// What a stream's first bytes said.
+    struct Opening: Sendable, Equatable {
+        /// The file's length, when it is a FLAC that states it.
+        var seconds: Int?
+    }
+
+    /// `found` once its opening is known: with the length the file itself states, or nil when that
+    /// says it is another version of the song. A copy filed under the song's own id isn't doubted.
+    private func checked(_ found: ResolvedStream, opening: Opening, from source: MusicSource, _ target: TrackMatcher.Target) -> ResolvedStream? {
+        guard let seconds = opening.seconds else { return found }
+        var stream = found
+        stream.durationSeconds = seconds
+        if !found.matchedById, !target.isVideo, let wanted = target.durationSec, abs(seconds - wanted) > Self.startDriftSec {
+            SourcesLog.d("\(source.displayName)'s copy of '\(target.title)' runs \(TrackMatcher.durationText(seconds)), not "
+                + "\(TrackMatcher.durationText(wanted)): another version, passed over")
+            return nil
+        }
+        return stream
+    }
+
+    /// The opening of `stream` as its server sends it (see ``firstBytesArrive(_:timeout:)``), or nil
+    /// when none came. A FLAC's says how long the file is, in the same first packet.
+    func opening(of stream: ResolvedStream, timeout: TimeInterval = SourceResolver.firstBytesTimeout) async -> Opening? {
+        guard let scheme = stream.url.scheme?.lowercased(), scheme == "http" || scheme == "https" else { return Opening() }
         var request = URLRequest(url: stream.url)
         for (name, value) in stream.headers { request.setValue(value, forHTTPHeaderField: name) }
         request.setValue("bytes=0-\(Self.firstBytesRange - 1)", forHTTPHeaderField: "Range")
@@ -989,22 +1116,27 @@ public final class SourceResolver: StreamResolving, @unchecked Sendable {
         let host = stream.url.host() ?? "unknown"
         do {
             let session = try stream.routedProxySession() ?? environment.session
-            return try await withDeadline(timeout) { @Sendable () async throws -> Bool in
+            return try await withDeadline(timeout) { @Sendable () async throws -> Opening? in
                 let (bytes, response) = try await session.bytes(for: probeRequest)
                 defer { bytes.task.cancel() }
                 guard let status = (response as? HTTPURLResponse)?.statusCode, (200..<300).contains(status) else {
                     let code = (response as? HTTPURLResponse)?.statusCode ?? 0
                     SourcesLog.w("reachability probe for \(host) returned HTTP \(code)")
-                    return false
+                    return nil
                 }
-                for try await _ in bytes { return true }
-                return false
+                var head: [UInt8] = []
+                for try await byte in bytes {
+                    head.append(byte)
+                    if !FlacOpening.couldBe(head) { return Opening() }
+                    if head.count >= FlacOpening.length { return Opening(seconds: FlacOpening.seconds(head)) }
+                }
+                return head.isEmpty ? nil : Opening()
             }
         } catch is CancellationError {
-            return false
+            return nil
         } catch {
             SourcesLog.w("reachability probe failed for \(host): \(error.localizedDescription)")
-            return false
+            return nil
         }
     }
 
@@ -1104,6 +1236,13 @@ public final class SourceResolver: StreamResolving, @unchecked Sendable {
         format.isLossless == nil && format.kbps == nil
     }
 
+    /// An add-on's lossy answer to a lossless request that doesn't say how good it is: no better than
+    /// YouTube's own as far as anyone can tell, and in the owner's log 18 of 21 such links were dead
+    /// (against 1 of 245 lossless ones from the same add-on). A stated bitrate is still weighed.
+    static func isUnstatedLossy(_ format: StreamFormat, from source: MusicSource, tier: StreamRequest.Tier) -> Bool {
+        tier == .lossless && source.kind == .addon && format.isLossless == false && !format.isDolbyAtmos && format.kbps == nil
+    }
+
     /// The sources ranked above `configId`; one not in `active` ranks last.
     static func rankedAbove(_ configId: String, _ active: [MusicSource]) -> [MusicSource] {
         let index = active.firstIndex { $0.configId == configId } ?? active.count
@@ -1145,11 +1284,15 @@ public final class SourceResolver: StreamResolving, @unchecked Sendable {
     /// Upgrades already have playback running safely on YouTube, so give cold lossless mirrors more
     /// time to send their first bytes without stalling initial song start.
     static let upgradeFirstBytesTimeout: TimeInterval = 20
+    /// How long a lossless link has to be refused in before a music video's song version is taken on it.
+    static let quickRefusal: TimeInterval = 0.7
     /// How long a ``StreamRequest/waitsForSources`` track holds YouTube's ready stream for a ranked
-    /// source, counted from when YouTube's stream is ready. Past it YouTube plays and the upgrade
-    /// takes over, so a slow catalogue costs a wait, never a stall.
-    static let directSourceWait: TimeInterval = 12
-    /// How long a look ahead in Queue only waits for the ranked sources (both their search and
+    /// source, counted from when the track was asked for. Past it YouTube plays and the upgrade takes
+    /// over, so a slow catalogue costs a moment, never a stall. Two seconds: over 170 of the owner's
+    /// starts, an add-on asked by the song's own id had sound ready in that time for 77% of them
+    /// (57% at 1.5 s, 95% at 2.5 s). It was twelve, counted from when YouTube was ready.
+    static let directSourceWait: TimeInterval = 2
+    /// How long a look ahead waits for the ranked sources (both their search and
     /// holding YouTube's stream for them): a track ahead isn't playing, so the wait costs nothing
     /// audible, and the track starts on their copy rather than YouTube's.
     static let aheadSourceWait: TimeInterval = 60

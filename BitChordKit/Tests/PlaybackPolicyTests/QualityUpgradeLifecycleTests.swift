@@ -134,6 +134,20 @@ final class QualityUpgradeLifecycleTests: XCTestCase {
         XCTAssertEqual(search.calls.count, 1)
     }
 
+    /// An add-on that doesn't state a length isn't turned down for it: the copy is measured before a swap.
+    func testALateAnswerOfUnknownLengthGoesOnToBeMeasured() async {
+        var late = flac()
+        late.durationSeconds = nil
+        let answer = late
+        let lookup = Task<ResolvedStream?, Never> { answer }
+        upgrade.settledForLess(id, target: target, inFlight: lookup, playing: opus)
+
+        let found = await upgrade.lookAgain(id, playingDurationSec: 143)
+
+        XCTAssertEqual(found, late)
+        XCTAssertTrue(search.calls.isEmpty)
+    }
+
     func testTheSearchSkipsTheSourceAlreadyServingTheTrack() async {
         search.candidates = [aac320(source: "jiosaavn"), flac(source: "addon-1")]
         upgrade.settledForLess(id, target: target, playing: StreamFormat(codec: "aac", kbps: 320), servedBy: "jiosaavn")

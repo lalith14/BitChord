@@ -84,7 +84,7 @@ final class SourceUpgradeSearch: QualityUpgradeSearching, @unchecked Sendable {
         isWorthSwapping: @escaping @Sendable (ResolvedStream) -> Bool
     ) async throws -> ResolvedStream? {
         let matcherTarget = TrackMatcher.Target(target.title, target.artist, durationSec: target.durationSec, album: target.album,
-                                                isExplicit: target.isExplicit, isVideo: target.isVideo)
+                                                isExplicit: target.isExplicit, isVideo: target.isVideo, youTubeId: target.mediaId)
         guard let found = try await resolver.upgradeFor(matcherTarget, playing: format, servedBy: servedBy, request: request()) else { return nil }
         return isWorthSwapping(found) ? found : nil
     }
@@ -151,6 +151,12 @@ final class QualityUpgradeController {
     /// How much of the track must be left for a swap to be worth its fetch (Android
     /// `UPGRADE_MIN_REMAINING_MS`).
     nonisolated static let minRemaining: TimeInterval = 20
+    /// How often the whole-copy warm (see ``warmWholeCopy(of:stream:tag:duration:)``) looks at how
+    /// much of the copy has arrived.
+    static let wholeCheck: Duration = .milliseconds(500)
+    /// How long the whole-copy warm measures, from its first new bytes, before it judges whether
+    /// the rest can land in time: the time to the first byte is the server's, not the connection's.
+    static let wholeRateGrace: TimeInterval = 2
     /// How long a swap can hold the standby deck: the engine's crossover deadline (8 s) and a margin.
     /// A crossfade or Automix due meanwhile is held back by the engine, so it has to start after.
     static let swapHold: TimeInterval = 10
@@ -172,6 +178,10 @@ final class QualityUpgradeController {
     /// How long a crossfade must have been over before a swap may cut into the track it handed to
     /// (Android `UPGRADE_AFTER_CROSSFADE_MS`): the mix lands, then the music doesn't stop for the swap.
     static let afterCrossfade: TimeInterval = 5
+    /// How far apart the two lengths may be when the copy is filed under the song's own YouTube id.
+    static let trustedLengthSlack: TimeInterval = 10
+    /// How many times in one play a copy that wasn't ready to cross over is tried again.
+    static let swapTries = 3
 
     /// Whether a crossfade is in flight, and how long ago the last one ended.
     struct CrossfadeReading: Equatable {
@@ -209,6 +219,9 @@ final class QualityUpgradeController {
 
     @ObservationIgnored private var usesDefaultProof = false
 
+    /// The row whose found copy was kept back this play, and how often (see ``swapTries``).
+    @ObservationIgnored private var heldBack: (entry: String?, times: Int) = (entry: nil, times: 0)
+
     // MARK: Player hooks
 
     /// The playing row's stream resolved. A stream that came back below the request (a ranked
@@ -238,6 +251,7 @@ final class QualityUpgradeController {
         if let previous, previous.videoId != song.videoId { setAside(previous) }
         upgrade.onPlaybackStarted(song.videoId, rendition: player?.sources.renditionTag(for: song))
         if status?.videoId != song.videoId { status = nil }
+        heldBack = (entry: nil, times: 0)
     }
 
     /// Offers the playing track a second look if it is eligible — Android's `lookForBetterCopy`.
@@ -262,6 +276,8 @@ final class QualityUpgradeController {
         // copy again, and the shelved one is proved back in rather than searched for.
         let returning = player.sources.renditionTag(for: song) == nil && !isPinned(song.videoId)
             && upgrade.shelved(song.videoId) != nil
+        // One held back this play has had its goes: it waits for the next play, which starts on it.
+        if returning, heldBack.entry == song.queueEntryId, heldBack.times >= Self.swapTries { return }
         let alreadyPending = returning || upgrade.isPending(song.videoId)
         if !alreadyPending {
             // Only a YouTube-origin stream row served from the cache is a candidate (Android: a
@@ -637,11 +653,18 @@ final class QualityUpgradeController {
         guard !Task.isCancelled else { return }
         Self.log("upgrade proof: " + (proved.map { "\(String(format: "%.1f", $0)) s long" } ?? "never opened")
             + " against \(reference.map { String(format: "%.1f", $0) } ?? "?") s, in \(TrackLog.ms(since: proving))ms", song)
-        guard let proved, lengthsAgree(proved, reference) else {
+        guard let proved, lengthsAgree(proved, reference, trusted: found.matchedById) else {
             TrackLog.w("PlaybackPolicy", "upgrade dropped before it was heard: \(proved.map { "\($0)s against \(reference ?? 0)s" } ?? "it didn't open as promised")",
                        about: song.videoId)
             finishUnavailable(song, restoring: preservedPhase)
             return
+        }
+        // A FLAC or an MP3 is read whole by the precisely timed open the swap makes before it is
+        // ready (see `UpgradeWarm.arrivesInTime`), so all of it goes onto disk first, while the
+        // track plays on: the crossover then opens it off the disk in time. One that can't get
+        // there with room left to swap is kept for a replay, which plays it from the top.
+        if let layout = warmed.layout, layout.isWalkedFromTheStart, let reference {
+            guard await warmWholeCopy(of: song, stream: found, tag: tag, duration: reference) else { return }
         }
         // Never cut into a crossfade (the engine would bail the blend to a cut), nor the instant one
         // ends (Android waits before `swapPointFor`; here it is after the proof, so the proof's own
@@ -698,18 +721,32 @@ final class QualityUpgradeController {
 
         let previousTag = player.sources.renditionTag(for: song)
         let previousStream = player.sources.forcedStream(for: song)
-        // The engine says how it landed: crossed over with no gap, or cut over (and its first audio).
+        let playingStream = player.currentStream
+        // The engine says how it landed: crossed over with no gap, or not at all (the copy wasn't
+        // ready in time, and the track played on rather than cut over mid-song).
         Self.log("upgrade swap at \(String(format: "%.1f", player.engine.position)) s, "
             + "\(TrackLog.ms(since: warming))ms after the warm began", song)
-        player.reopenCurrent(onRendition: tag, stream: found)
+        player.reopenCurrent(onRendition: tag, stream: found, ifNotReady: .keepPlaying)
         candidate = nil
         upgrade.unshelve(song.videoId)
         nerdStats.onLosslessRaceEnd(song.videoId)
         status = QualityUpgradeStatus(videoId: song.videoId, phase: .upgraded(from: floor, to: found.format))
         TrackLog.d("PlaybackPolicy", "upgraded '\(song.title)' to \(found.format.summary)", about: song.videoId)
 
-        guard await watch(song, previousSeconds: reference) else {
-            TrackLog.w("PlaybackPolicy", "upgrade reverted: the replacement failed or disagreed on length", about: song.videoId)
+        switch await watch(song, previousSeconds: reference, trusted: found.matchedById) {
+        case .held:
+            break
+        case .stayed:
+            // Nothing was heard: the row is still on the copy it played, so the sources name that
+            // copy again, and the proved one waits for a replay (from the top, with no swap).
+            TrackLog.w("PlaybackPolicy", "upgrade held back: the copy wasn't ready to cross over in time, so the track plays on "
+                       + "its current copy; kept for a replay", about: song.videoId)
+            player.stayOnPlayingCopy(rendition: previousTag, stream: previousStream, describedBy: playingStream)
+            shelve(song, stream: found)
+            if status?.videoId == song.videoId { status = nil }
+            return
+        case .disagreed:
+            TrackLog.w("PlaybackPolicy", "upgrade reverted: the replacement's length disagrees", about: song.videoId)
             upgrade.forget(song.videoId)
             upgrade.refuseUpgrades(song.videoId)
             if isStillPlaying(song) { player.reopenCurrent(onRendition: previousTag, stream: previousStream) }
@@ -730,6 +767,11 @@ final class QualityUpgradeController {
     /// kept for a return visit and the badge goes out, rather than reading "Upgrading quality"
     /// the next time this track plays.
     private func shelve(_ song: Song, stream: ResolvedStream, fallback: QualityUpgradeStatus.Phase? = nil) {
+        let before = heldBack.entry == song.queueEntryId ? heldBack.times : 0
+        heldBack = (entry: song.queueEntryId, times: before + 1)
+        if before + 1 == Self.swapTries {
+            Self.log("upgrade: held back \(Self.swapTries) times this play, so it waits for the next one", song)
+        }
         upgrade.shelve(song.videoId, stream: stream)
         nerdStats.onLosslessRaceEnd(song.videoId)
         if status?.videoId == song.videoId, status?.isUpgrading == true {
@@ -755,9 +797,85 @@ final class QualityUpgradeController {
     /// one due meanwhile came late or as a hard cut. Unknown length is a yes.
     private func roomToSwap(length: TimeInterval?) -> Bool {
         guard let player, let length, length > 0 else { return true }
+        return length - player.engine.position >= swapRoom()
+    }
+
+    /// The seconds of track ``roomToSwap(length:)`` wants left.
+    private func swapRoom() -> TimeInterval {
         let transition = settings.effectiveAutomix ? TimeInterval(AppSettings.crossfadeRange.upperBound) : TimeInterval(settings.effectiveCrossfadeSeconds)
-        let room = max(minRemaining, transition > 0 ? transition + Self.swapHold : 0)
-        return length - player.engine.position >= room
+        return max(minRemaining, transition > 0 ? transition + Self.swapHold : 0)
+    }
+
+    /// Gets every byte of a walked copy (FLAC, MP3; see ``UpgradeWarm/Layout/isWalkedFromTheStart``)
+    /// onto disk ahead of its swap, watching it arrive: true once it's all there, or when its length
+    /// isn't known (the swap's window check then stands alone).
+    ///
+    /// False, with the copy shelved for a replay, when the track changed meanwhile, when the copy
+    /// is too large for the cache to keep whole, or when at the rate it's arriving the rest would
+    /// land with less than ``swapRoom()`` of the track left. False, with the copy let go, when
+    /// nothing new arrived for ``proveStall``. Bytes already on disk (a shelved copy proved again)
+    /// aren't fetched twice.
+    private func warmWholeCopy(of song: Song, stream: ResolvedStream, tag: String, duration: TimeInterval) async -> Bool {
+        guard let player, let cache = player.sources.cache else { return true }
+        let key = AudioCacheKey(trackID: song.videoId, rendition: tag)
+        let length = await cache.contentLength(of: key)
+        guard length > 0 else { return true }
+        let whole = Int64(0)..<length
+        let atStart = UpgradeWarm.held(await cache.cachedRanges(of: key), in: whole)
+        guard atStart < length else { return true }
+        let megabytes = { (bytes: Int64) in String(format: "%.1f", Double(bytes) / 1_048_576) }
+        // Kept whole alongside the tracks around it, or eviction would take it back mid-fetch.
+        let usage = await cache.usage()
+        let budget = usage.ceilingBytes > 0 ? min(usage.ceilingBytes, usage.limitBytes) : usage.limitBytes
+        if budget > 0, length > budget / 2 {
+            Self.log("upgrade shelved: its copy (\(megabytes(length)) MB) is too large for the cache to hold whole for the swap", song)
+            shelve(song, stream: stream)
+            return false
+        }
+        let sources = player.sources
+        let started = ContinuousClock.now
+        Self.log("upgrade warm: the whole copy, \(megabytes(length)) MB with \(megabytes(atStart)) MB in hand, before the swap", song)
+        let fetch = Task { await sources.warmUpgradeRange(for: song, stream: stream, tag: tag, range: whole) }
+        defer { fetch.cancel() }
+        var held = atStart
+        var lastArrival = started
+        // The rate is measured from the first new bytes on.
+        var measuredFrom: (at: ContinuousClock.Instant, bytes: Int64)?
+        while true {
+            guard (try? await Task.sleep(for: Self.wholeCheck)) != nil else { return false }
+            let inHand = UpgradeWarm.held(await cache.cachedRanges(of: key), in: whole)
+            if inHand >= length {
+                Self.log("upgrade warm: the whole copy is on disk, in \(TrackLog.ms(since: started))ms", song)
+                return true
+            }
+            guard isStillPlaying(song) else {
+                Self.log("upgrade shelved: the track changed while its copy was arriving", song)
+                shelve(song, stream: stream)
+                return false
+            }
+            if inHand > held {
+                if measuredFrom == nil { measuredFrom = (ContinuousClock.now, inHand) }
+                held = inHand
+                lastArrival = ContinuousClock.now
+            }
+            if ContinuousClock.now - lastArrival >= Self.proveStall {
+                TrackLog.w("PlaybackPolicy", "upgrade dropped before it was heard: its copy stopped arriving at "
+                           + "\(megabytes(held)) of \(megabytes(length)) MB", about: song.videoId)
+                finish(song, phase: .unavailable)
+                return false
+            }
+            guard let from = measuredFrom else { continue }
+            let elapsed = Double(TrackLog.ms(since: from.at)) / 1_000
+            guard elapsed >= Self.wholeRateGrace else { continue }
+            let bytesPerSecond = Double(held - from.bytes) / elapsed
+            let trackLeft = (duration - player.engine.position) / Double(max(player.engine.rate, 0.25))
+            if !UpgradeWarm.arrivesInTime(missing: length - held, bytesPerSecond: bytesPerSecond, trackLeft: trackLeft, room: swapRoom()) {
+                Self.log("upgrade shelved: at \(Int(bytesPerSecond * 8 / 1_000)) kbps the rest of its copy (\(megabytes(length - held)) MB) "
+                         + "would land too near the end to swap", song)
+                shelve(song, stream: stream)
+                return false
+            }
+        }
     }
 
     private func crossfadeReading() -> CrossfadeReading {
@@ -892,9 +1010,12 @@ final class QualityUpgradeController {
 
     /// Whether the replacement's length is within the listener's slack of the one playing.
     /// Unknown on the playing side is a yes: there is nothing to disagree with.
-    func lengthsAgree(_ candidate: TimeInterval, _ playing: TimeInterval?) -> Bool {
+    /// A `trusted` copy, filed under the song's own YouTube id, only has to be near enough for the
+    /// swap to land in the same part of the song (``trustedLengthSlack``).
+    func lengthsAgree(_ candidate: TimeInterval, _ playing: TimeInterval?, trusted: Bool = false) -> Bool {
         guard let playing, playing > 0 else { return true }
-        return abs(candidate - playing) <= TimeInterval(settings.upgradeLengthSlackSeconds) + 0.5
+        let slack = TimeInterval(settings.upgradeLengthSlackSeconds) + 0.5
+        return abs(candidate - playing) <= (trusted ? max(slack, Self.trustedLengthSlack) : slack)
     }
 
     /// Opens the found copy without playing it and reads its length: a dead URL, a refused
@@ -994,32 +1115,46 @@ final class QualityUpgradeController {
         return Arrival(length: length, bytes: bytes)
     }
 
-    /// After the swap: true once the new copy reports a length within the slack; false if it
-    /// disagrees, fails, or never says (Android `watchUpgrade`).
-    private func watch(_ song: Song, previousSeconds: TimeInterval?) async -> Bool {
-        guard let previousSeconds, previousSeconds > 0 else { return true }
+    /// How a swap came out, as ``watch(_:previousSeconds:)`` saw it.
+    private enum SwapLanding {
+        /// The new copy plays (or the track moved on): nothing to undo.
+        case held
+        /// The engine let the copy go rather than cut over to it mid-song: the row never left the
+        /// copy it was playing.
+        case stayed
+        /// The new copy's length disagrees, it failed, or it never said.
+        case disagreed
+    }
+
+    /// After the swap: held once the new copy reports a length within the slack; disagreed if it
+    /// disagrees, fails, or never says (Android `watchUpgrade`); stayed if the engine let it go.
+    private func watch(_ song: Song, previousSeconds: TimeInterval?, trusted: Bool) async -> SwapLanding {
+        let reference = previousSeconds.flatMap { $0 > 0 ? $0 : nil }
         // The copy becomes current when the engine's crossover lands, seconds after the request
-        // (``AudioPlayerEngine/replaceCurrent(with:)``): its ``watchTimeout`` starts then.
+        // (``AudioPlayerEngine/replaceCurrent(with:ifNotReady:)``): its ``watchTimeout`` starts then.
         var deadline = ContinuousClock.now + Self.swapTimeout + Self.watchTimeout
         var landed = false
         while ContinuousClock.now < deadline {
-            guard let player, isStillPlaying(song) else { return true }
+            guard let player, isStillPlaying(song) else { return .held }
             let expectedItemID = player.sources.engineItemID(for: song)
+            if !landed, player.engine.abandonedSwap == expectedItemID { return .stayed }
             if let error = player.engine.lastError,
                error.itemID == player.engine.currentItem?.id || error.itemID == expectedItemID,
                error.isPermanent || !error.willRetry || (!player.engine.isLoadingItem && !player.engine.playWhenReady) {
-                return false
+                return .disagreed
             }
             let current = player.engine.currentItem?.id == expectedItemID
             if current, !landed {
+                // With no length to hold it to, landing is all there is to watch for.
+                guard reference != nil else { return .held }
                 landed = true
                 deadline = ContinuousClock.now + Self.watchTimeout
             }
-            if current, !player.engine.isBuffering, let decoded = player.engine.decodedDuration, decoded > 0 {
-                return lengthsAgree(decoded, previousSeconds)
+            if current, let reference, !player.engine.isBuffering, let decoded = player.engine.decodedDuration, decoded > 0 {
+                return lengthsAgree(decoded, reference, trusted: trusted) ? .held : .disagreed
             }
-            guard (try? await Task.sleep(for: .milliseconds(100))) != nil else { return true }
+            guard (try? await Task.sleep(for: .milliseconds(100))) != nil else { return .held }
         }
-        return false
+        return reference == nil ? .held : .disagreed
     }
 }

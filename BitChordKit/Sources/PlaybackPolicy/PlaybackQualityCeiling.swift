@@ -181,7 +181,7 @@ public final class PlaybackQualityCeiling: Observable, @unchecked Sendable {
     /// YouTube's best; Low → YouTube capped at 64 kbps.
     ///
     /// "Direct source stream" rides along: Always waits for the ranked sources
-    /// (``StreamRequest/waitsForSources``), Queue only reads ahead from them
+    /// (``StreamRequest/waitsForSources``), and both it and Queue only read ahead from them
     /// (``StreamRequest/readsAheadFromSources``). Neither during a Listen Together party (Android's
     /// `DirectSourceGate.isActive`): a party seeks every member to the host's position and expects
     /// the track to be there, and a start held for the sources would leave this phone behind.

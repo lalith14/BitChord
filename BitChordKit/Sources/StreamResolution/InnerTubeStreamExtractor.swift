@@ -74,6 +74,9 @@ actor InnerTubeStreamExtractor {
     /// Pause only the priority boost. The account remains available for tracks that need it.
     private var musicPriorityPausedUntil: Date = .distantPast
     private var musicMisses = 0
+    /// Whether the account's own client served the last time it was asked, which is what earns it the
+    /// first ask of a song.
+    private var accountServes = false
 
     static let excludeDuration: TimeInterval = 10 * 60
     static let benchDuration: TimeInterval = 10 * 60
@@ -141,9 +144,12 @@ actor InnerTubeStreamExtractor {
         }
         if preferAuthenticated, authSession != nil {
             queue = queue.filter { $0.sendsAuth } + queue.filter { !$0.sendsAuth }
-        } else if authSession != nil, skip.isEmpty, now() >= musicPriorityPausedUntil,
+        } else if authSession != nil, accountServes, skip.isEmpty, now() >= musicPriorityPausedUntil,
                   let music = queue.firstIndex(where: { $0.id == StreamClientProfile.webRemix.id && $0.sendsAuth }) {
-            // Like Android, give the active Music account the first chance even without Premium.
+            // Android gives the active Music account the first chance even without Premium. Here only
+            // while that works: in the owner's log it was refused 90 times out of 93, and every
+            // refusal held the song up half a second before the client that did serve was asked. It
+            // is still asked after the others, and at once for an age-restricted song.
             // Moving only an eligible entry preserves the cooldown and per-track exclusions.
             let profile = queue.remove(at: music)
             queue.insert(profile, at: 0)
@@ -474,9 +480,11 @@ actor InnerTubeStreamExtractor {
         clearBenches()
         musicMisses = 0
         musicPriorityPausedUntil = .distantPast
+        accountServes = false
     }
 
     private func noteMusicMiss() {
+        accountServes = false
         musicMisses += 1
         if musicMisses >= Self.benchAfterFailures {
             musicPriorityPausedUntil = now().addingTimeInterval(30 * 60)
@@ -494,6 +502,7 @@ actor InnerTubeStreamExtractor {
             if ok {
                 musicMisses = 0
                 musicPriorityPausedUntil = .distantPast
+                accountServes = true
             } else {
                 noteMusicMiss()
             }

@@ -464,7 +464,7 @@ final class AppModel {
             youTubeSearch: InnerTubeSongSearch(repository: repository),
             youTubeStreams: youTubeStreams
         ))
-        sourceResolver = SourceResolver(registry: sourceRegistry)
+        sourceResolver = SourceResolver(registry: sourceRegistry, directLookups: .shared)
 
         // Tests share no figures through the real defaults.
         let facts = StreamFactsBook(defaults: launch.integratesWithSystem ? .standard : nil)
@@ -501,7 +501,8 @@ final class AppModel {
         // An add-on's lossless and Atmos arrive as playlists: laid out as one file each, so the
         // cache fetches them once and keeps them.
         sources.segmented = SegmentedSources(session: BitChordHTTP.session) { SourceManifestFiles.standard.playlistText(for: $0) }
-        sources.isUnmetered = { [network] in network.status.isOnline && network.status.isMetered != true }
+        // Mobile data too, as the owner asked: only the phone's own Low Data Mode holds it back.
+        sources.mayLoadWhole = { [network] in network.status.isOnline && !network.status.isConstrained }
         player = PlayerController(engine: engine, queue: queue, settings: settings, sources: sources, likeState: likeState, processors: processors)
         sources.isPlaying = { [weak player = self.player] videoId in player?.currentSong?.videoId == videoId }
         // A couple of seconds of sound: the track playing has its start before anything ahead is looked up.

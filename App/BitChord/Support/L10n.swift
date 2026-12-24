@@ -378,7 +378,7 @@ enum L10n {
     static var directSourceStream: String { tr("direct_source_stream") }
     /// Always
     static var directSourceStreamAlways: String { tr("direct_source_stream_always") }
-    /// Every track waits up to 12 seconds for a higher priority source; YouTube remains the fallback.
+    /// A song you tap starts on your add-on if it is ready within 2 seconds. If not, YouTube starts it and your add-on takes over as soon as it can. Songs coming up are found ahead of time.
     static var directSourceStreamAlwaysSubtitle: String { tr("direct_source_stream_always_subtitle") }
     /// Every track starts on YouTube at once; a higher priority source takes over while it plays.
     static var directSourceStreamOffSubtitle: String { tr("direct_source_stream_off_subtitle") }

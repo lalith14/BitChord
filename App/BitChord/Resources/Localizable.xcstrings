@@ -25586,31 +25586,31 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Every track waits up to 12 seconds for a higher priority source; YouTube remains the fallback."
+            "value": "A song you tap starts on your add-on if it is ready within 2 seconds. If not, YouTube starts it and your add-on takes over as soon as it can. Songs coming up are found ahead of time."
           }
         },
         "fa": {
           "stringUnit": {
             "state": "translated",
-            "value": "برای هر آهنگ تا ۱۲ ثانیه منتظر منبعی با اولویت بالاتر می‌ماند. در غیر این صورت از یوتیوب استفاده می‌شود."
+            "value": "برای هر آهنگ تا ۲ ثانیه منتظر منبعی با اولویت بالاتر می‌ماند. در غیر این صورت از یوتیوب استفاده می‌شود."
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "곡마다 우선순위가 더 높은 소스를 최대 12초간 기다립니다. 찾지 못하면 YouTube로 재생합니다."
+            "value": "곡마다 우선순위가 더 높은 소스를 최대 2초간 기다립니다. 찾지 못하면 YouTube로 재생합니다."
           }
         },
         "sv": {
           "stringUnit": {
             "state": "translated",
-            "value": "Varje låt väntar upp till 12 sekunder på en högre prioriterad källa. Annars används YouTube."
+            "value": "Varje låt väntar upp till 2 sekunder på en högre prioriterad källa. Annars används YouTube."
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "每首歌最多等候 12 秒以取得優先順序較高的來源。若找不到，則使用 YouTube。"
+            "value": "每首歌最多等候 2 秒以取得優先順序較高的來源。若找不到，則使用 YouTube。"
           }
         }
       }

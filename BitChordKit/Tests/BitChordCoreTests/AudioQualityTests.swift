@@ -43,7 +43,8 @@ final class AudioQualityTests: XCTestCase {
         s.directSourceStream = .always
         XCTAssertTrue(s.playbackStreamRequest(for: .cellular).waitsForSources)
         XCTAssertTrue(s.playbackStreamRequest(for: .offline).waitsForSources)
-        XCTAssertFalse(s.playbackStreamRequest(for: .cellular).readsAheadFromSources)
+        XCTAssertTrue(s.playbackStreamRequest(for: .cellular).readsAheadFromSources, "the songs coming up are looked for early too")
+        XCTAssertFalse(s.playbackStreamRequest(for: .cellular).looksAhead, "a tapped song only gets the short wait")
         XCTAssertFalse(s.downloadStreamRequest.waitsForSources)
     }
 
