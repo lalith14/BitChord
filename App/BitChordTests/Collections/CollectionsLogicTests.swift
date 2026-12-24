@@ -135,6 +135,12 @@ final class DetailPageLogicTests: XCTestCase {
         XCTAssertEqual(DetailText.shareURL(browseId: "MPREb_x", type: .album)?.absoluteString, "https://music.youtube.com/browse/MPREb_x")
         XCTAssertEqual(DetailText.shareURL(videoId: "abc")?.absoluteString, "https://music.youtube.com/watch?v=abc")
         XCTAssertEqual(DetailText.leadingNumber("9.8M subscribers"), "9.8M")
+        XCTAssertEqual(DetailText.leadingNumber("37.8 crore monthly audience"), "378M")
+        XCTAssertEqual(DetailText.leadingNumber("4.2 crore subscribers"), "42M")
+        XCTAssertEqual(DetailText.shortCounts("12.4 lakh subscribers"), "1.24M subscribers")
+        XCTAssertEqual(DetailText.shortCounts("5.3 lakh monthly audience"), "530K monthly audience")
+        XCTAssertEqual(DetailText.shortCounts("120 crore monthly audience"), "1.2B monthly audience")
+        XCTAssertEqual(DetailText.shortCounts("Album • 2023"), "Album • 2023")
     }
 }
 

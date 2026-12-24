@@ -17,14 +17,15 @@ struct ReplayYearButton: View {
     @State private var tintModel = ArtworkTintModel(cache: .shared)
     @State private var pressScale: CGFloat = 1
     @State private var cycleStart = Date.timeIntervalSinceReferenceDate
+    /// The letters fly in once a launch and then stay put. They flew out and in again every seven
+    /// seconds, redrawing at 60 frames a second for as long as Home was open.
+    @State private var settled = ReplayYearButton.hasPlayed
+    @MainActor private static var hasPlayed = false
 
     private static let fallbackFill = Color(red: 0xE5 / 255, green: 0x24 / 255, blue: 0x3B / 255)
     private static let glyphStagger = 0.045
     private static let glyphDuration = 0.380
     private static let playDuration = 0.300
-    private static let outStagger = 0.030
-    private static let outDuration = 0.240
-    private static let loopPause = 5.0
 
     private var glyphs: [String] {
         let suffix = String(format: "%02d", badge.year % 100)
@@ -33,7 +34,7 @@ struct ReplayYearButton: View {
 
     /// Drawn at rest: nothing to animate.
     private var still: Bool {
-        settings.reduceAnimation || reduceMotion
+        settled || settings.reduceAnimation || reduceMotion
     }
 
     /// Covered by the full player or out of the app: nobody is looking.
@@ -52,16 +53,10 @@ struct ReplayYearButton: View {
     var body: some View {
         let count = glyphs.count
         let inTotal = Double(count) * Self.glyphStagger + Self.glyphDuration + Self.playDuration
-        let outTotal = Double(count) * Self.outStagger + Self.outDuration
-        let cyclePeriod = inTotal + Self.loopPause + outTotal
 
         TimelineView(.animation(minimumInterval: still ? nil : (1.0 / 60.0), paused: still || hidden)) { context in
             let elapsed = context.date.timeIntervalSinceReferenceDate - cycleStart
-            let cyclePos = still ? inTotal : max(0, elapsed).truncatingRemainder(dividingBy: cyclePeriod)
-            let inTime = min(cyclePos, inTotal)
-            let outTime = cyclePos > (inTotal + Self.loopPause)
-                ? (cyclePos - inTotal - Self.loopPause)
-                : 0
+            let inTime = still ? inTotal : min(max(0, elapsed), inTotal)
 
             Button {
                 Haptics.shared.play(.tap)
@@ -71,18 +66,16 @@ struct ReplayYearButton: View {
                     ForEach(Array(glyphs.enumerated()), id: \.offset) { index, glyph in
                         let dir: CGFloat = (index % 2 == 0) ? -1 : 1
                         let p = Self.window(inTime, start: Double(index) * Self.glyphStagger, duration: Self.glyphDuration)
-                        let q = Self.window(outTime, start: Double(index) * Self.outStagger, duration: Self.outDuration)
                         let span = height * 1.15
-                        let yOffset = dir * span * (1 - Self.backOut(p)) - dir * span * q * q
+                        let yOffset = dir * span * (1 - Self.backOut(p))
                         Text(glyph)
                             .font(.system(size: height * 0.50, weight: .black))
                             .foregroundStyle(.white)
                             .offset(y: yOffset)
                     }
                     let pPlay = Self.window(inTime, start: Double(count) * Self.glyphStagger + Self.glyphDuration / 2, duration: Self.playDuration)
-                    let qPlay = Self.window(outTime, start: 0, duration: Self.outDuration)
-                    let playScale = (0.6 + 0.4 * Self.backOut(pPlay)) * (1 - qPlay)
-                    let playAlpha = min(1, pPlay * 2) * (1 - qPlay)
+                    let playScale = 0.6 + 0.4 * Self.backOut(pPlay)
+                    let playAlpha = min(1, pPlay * 2)
                     Image(systemName: "play.fill")
                         .font(.system(size: height * 0.42, weight: .bold))
                         .foregroundStyle(.white)
@@ -110,8 +103,14 @@ struct ReplayYearButton: View {
             .accessibilityLabel(badge.contentDescription)
             .accessibilityIdentifier("home.replayYear")
         }
-        .task(id: badge.artworkUrl) {
+        .task {
+            guard !settled else { return }
+            Self.hasPlayed = true
             cycleStart = Date.timeIntervalSinceReferenceDate
+            try? await Task.sleep(for: .seconds(inTotal + 0.1))
+            settled = true
+        }
+        .task(id: badge.artworkUrl) {
             let url = badge.artworkUrl.flatMap { Artwork.resized($0, to: ArtworkSize.row) }.flatMap(URL.init(string:))
             await tintModel.load(url, artPixels: ArtworkSize.row)
         }

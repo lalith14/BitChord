@@ -30,6 +30,7 @@ extension AudioPlayerEngine {
                      preferredURL: portraitStyle == .disabled ? nil : item.song?.artworkURL(at: ArtworkSize.player)) { [weak self] _ in
             self?.publishNowPlaying()
         }
+        catchUpPosition()
         let art = artwork.loadedURL == item.artworkURL ? artwork.artwork : nil
         // Wait for the still preview to settle before publishing a Canvas under its stable ID.
         let clips = (art != nil || item.artworkURL == nil || artwork.failedURL == item.artworkURL)

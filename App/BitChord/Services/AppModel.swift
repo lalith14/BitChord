@@ -1046,6 +1046,7 @@ final class AppModel {
 
     func scenePhaseChanged(_ phase: ScenePhase) {
         isInForeground = phase == .active
+        player.engine.slowsClock = phase == .background
         if phase == .inactive { streamFacts.flushLoudness() }
         if phase == .active {
             offlineSync.catchUpIfDue()

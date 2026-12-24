@@ -248,7 +248,31 @@ enum DetailText {
     /// YouTube's count text already reads "1.2M subscribers" in full, so only the number is kept
     /// and the label re-said in the app's words (DetailScreen.kt's ArtistStatsRow).
     static func leadingNumber(_ text: String) -> String {
-        String(text.split(separator: " ", maxSplits: 1).first ?? Substring(text))
+        let text = shortCounts(text)
+        return String(text.split(separator: " ", maxSplits: 1).first ?? Substring(text))
+    }
+
+    /// "37.8 crore monthly audience" as "378M monthly audience". Asked in Indian English, YouTube
+    /// counts an artist's page in lakh and crore and the same artist's search row in millions.
+    static func shortCounts(_ text: String) -> String {
+        let words = text.split(separator: " ", maxSplits: 2, omittingEmptySubsequences: true)
+        guard words.count >= 2, let number = Double(words[0].replacingOccurrences(of: ",", with: "")) else { return text }
+        let count: Double
+        switch words[1].lowercased() {
+        case "lakh", "lakhs": count = number * 100_000
+        case "crore", "crores": count = number * 10_000_000
+        default: return text
+        }
+        let (scale, suffix): (Double, String) = count >= 1e9 ? (1e9, "B") : count >= 1e6 ? (1e6, "M") : (1e3, "K")
+        let value = count / scale
+        // Three figures at most, as YouTube writes them: 378M, 42M, 1.24M.
+        let places = value >= 100 ? 0 : value >= 10 ? 1 : 2
+        var figure = String(format: "%.\(places)f", locale: Locale(identifier: "en_US_POSIX"), value)
+        if figure.contains(".") {
+            while figure.hasSuffix("0") { figure.removeLast() }
+            if figure.hasSuffix(".") { figure.removeLast() }
+        }
+        return ([figure + suffix] + words.dropFirst(2).map(String.init)).joined(separator: " ")
     }
 
     /// The public link a release shares (MainActivity's BrowseActionsSheet `onShare`).

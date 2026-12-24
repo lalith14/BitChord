@@ -71,7 +71,7 @@ extension AudioPlayerEngine {
                 abandonedSwap = item.id
                 return
             }
-            load(item, startingAt: max(position + contentOffset, 0), playWhenReady: nil)
+            load(item, startingAt: max(livePosition + contentOffset, 0), playWhenReady: nil)
             return
         }
         swapGeneration += 1
@@ -100,7 +100,7 @@ extension AudioPlayerEngine {
                 return
             }
             PlaybackLog.warning("\(item.id) wasn't ready to swap in after \(TrackLog.ms(since: started))ms; cutting over", about: item.trackID)
-            self.load(item, startingAt: max(self.position + contentOffset, 0), playWhenReady: nil)
+            self.load(item, startingAt: max(self.livePosition + contentOffset, 0), playWhenReady: nil)
         }
     }
 

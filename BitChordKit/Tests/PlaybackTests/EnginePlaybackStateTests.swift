@@ -26,6 +26,21 @@ final class EnginePlaybackStateTests: EngineTestCase {
     }
     #endif
 
+    /// Behind the app the stored position is a second old at most; what reads it exactly still can.
+    func testTheSlowClockKeepsAnExactPositionToRead() async throws {
+        let item = try tone(6, name: "state-slow-clock")
+        let h = harness(queue: [item])
+        h.engine.load(item, playWhenReady: true)
+        await waitUntil("playing") { h.engine.isPlaying && h.engine.position > 0.2 }
+
+        h.engine.slowsClock = true
+        await waitUntil("still counting") { h.engine.position > 1.5 }
+        XCTAssertEqual(h.engine.livePosition, h.engine.active.position, accuracy: 0.05)
+
+        h.engine.slowsClock = false
+        XCTAssertEqual(h.engine.position, h.engine.active.position, accuracy: 0.05)
+    }
+
     func testLoadingBuffersThenPlays() async throws {
         let item = try tone(3, name: "state-load")
         let h = harness(queue: [item])

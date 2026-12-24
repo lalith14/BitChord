@@ -1038,7 +1038,7 @@ final class PlayerController {
         // song changes (Android's `keepVideoId = original.videoId`).
         if !song.isVideo, other.isVideo { keepVideoId = other.videoId }
         // The playhead as it is now, not as it was before the measurement: the track played on.
-        let positionMs = fromTheTop ? 0 : Self.alignedPosition(sourceMs: Int64(engine.position * 1_000), offsetMs: offsetMs,
+        let positionMs = fromTheTop ? 0 : Self.alignedPosition(sourceMs: Int64(engine.livePosition * 1_000), offsetMs: offsetMs,
                                                                targetDurationMs: Int64(other.durationMillis))
         if automatic {
             TrackLog.i("Player", "music video '\(song.title)' swapped for its song '\(other.title)' by \(other.artist) "

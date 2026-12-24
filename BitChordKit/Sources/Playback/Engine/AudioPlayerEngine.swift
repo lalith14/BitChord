@@ -362,9 +362,46 @@ public final class AudioPlayerEngine {
         artwork.cancel()
     }
 
+    /// Slows the clock behind ``position`` to once a second while nobody is watching it; back at
+    /// full speed it is read afresh at once. Fades, transitions and the end of a song don't run on it.
+    @ObservationIgnored public var slowsClock = false {
+        didSet {
+            guard slowsClock != oldValue else { return }
+            syncClockSpeed()
+            if !slowsClock, let entry = active.current, entry.item.id == currentItem?.id { position = active.position }
+            if isPlaying {
+                let speed = !slowsClock ? "full speed, the app is open"
+                    : skipSilence ? "full speed behind the app too: skip silence needs it"
+                    : "once a second, the app is in the background"
+                PlaybackLog.info("song clock: " + speed, about: currentItem?.trackID)
+            }
+        }
+    }
+
+    /// Skip silence acts on the clock's ticks, so with it on they stay at full speed.
+    func syncClockSpeed() {
+        deckA.clockIsSlow = slowsClock && !skipSilence
+        deckB.clockIsSlow = slowsClock && !skipSilence
+    }
+
+    /// ``position`` read off the player now. On the slow clock the stored one can be a second old,
+    /// which a swap between two copies, or the Lock Screen's progress, would show.
+    public var livePosition: TimeInterval {
+        catchUpPosition()
+        return position
+    }
+
+    func catchUpPosition() {
+        guard slowsClock, isPlaying, let entry = active.current, entry.item.id == currentItem?.id else { return }
+        let now = active.position
+        // Only what the last tick can have missed: anything further is a song just changing.
+        if now > position, now - position < 2 * Double(max(rate, 1)) { position = now }
+    }
+
     func wire(_ deck: PlaybackDeck) {
         deck.player.isMuted = isMuted
         deck.onEvent = { [weak self] deck, event in self?.handle(event, from: deck) }
+        deck.clockIsSlow = slowsClock && !skipSilence
         deck.observePeriodically(every: configuration.positionUpdateInterval) { [weak self] deck in
             self?.positionTick(deck)
         }
@@ -422,6 +459,7 @@ public final class AudioPlayerEngine {
                 try? await Task.sleep(for: .seconds(interval))
                 guard !Task.isCancelled, let engine = self else { return }
                 guard engine.isPlaying else { continue }
+                engine.catchUpPosition()
                 engine.checkpoint()
                 engine.sampleStats()
                 engine.refreshNowPlaying()

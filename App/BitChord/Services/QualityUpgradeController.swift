@@ -634,7 +634,7 @@ final class QualityUpgradeController {
             guard let layout, let reference else { return WarmedHead(layout: nil) }
             // Where the playhead is once the header is in, not before it: the window has to hold
             // the swap, and the swap lands wherever the playhead has got to.
-            let position = await engine.position
+            let position = await engine.livePosition
             let window = await sources.warmUpgradeSwapPoint(for: song, stream: found, tag: tag, layout: layout, position: position, duration: reference)
             QualityUpgradeController.log("upgrade warm: swap window " + (window.map { "[\($0.lowerBound), \($0.upperBound))" } ?? "none")
                 + " for \(String(format: "%.1f", position)) s, done at \(TrackLog.ms(since: warming))ms", song)
@@ -688,7 +688,7 @@ final class QualityUpgradeController {
             let cache = player.sources.cache
             let key = AudioCacheKey(trackID: song.videoId, rendition: tag)
             let ready = await withDeadline(Self.proveTimeout) { @Sendable () async -> Bool? in
-                let position = await engine.position
+                let position = await engine.livePosition
                 guard let window = await sources.warmUpgradeSwapPoint(for: song, stream: found, tag: tag, layout: layout,
                                                                       position: position, duration: reference),
                       let cache else { return true }
@@ -731,7 +731,7 @@ final class QualityUpgradeController {
         let playingStream = player.currentStream
         // The engine says how it landed: crossed over with no gap, or not at all (the copy wasn't
         // ready in time, and the track played on rather than cut over mid-song).
-        Self.log("upgrade swap at \(String(format: "%.1f", player.engine.position)) s, "
+        Self.log("upgrade swap at \(String(format: "%.1f", player.engine.livePosition)) s, "
             + "\(TrackLog.ms(since: warming))ms after the warm began", song)
         player.reopenCurrent(onRendition: tag, stream: found, ifNotReady: .keepPlaying)
         candidate = nil
@@ -804,7 +804,7 @@ final class QualityUpgradeController {
     /// one due meanwhile came late or as a hard cut. Unknown length is a yes.
     private func roomToSwap(length: TimeInterval?) -> Bool {
         guard let player, let length, length > 0 else { return true }
-        return length - player.engine.position >= swapRoom()
+        return length - player.engine.livePosition >= swapRoom()
     }
 
     /// The seconds of track ``roomToSwap(length:)`` wants left.

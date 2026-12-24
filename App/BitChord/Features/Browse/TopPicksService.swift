@@ -453,7 +453,7 @@ final class TopPicksModel {
         return TopPick(
             kind: .featuredArtist,
             title: artist.name,
-            subtitle: artist.page.monthlyListenerCount ?? artist.page.subscriberCountText ?? "",
+            subtitle: DetailText.shortCounts(artist.page.monthlyListenerCount ?? artist.page.subscriberCountText ?? ""),
             artistName: artist.name,
             artistBrowseId: artist.browseId,
             images: [face],
