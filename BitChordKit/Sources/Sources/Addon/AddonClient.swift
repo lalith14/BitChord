@@ -197,7 +197,14 @@ final class AddonClient: @unchecked Sendable {
     private func stillPlaying(_ request: String, _ trackId: String) async -> AddonStream? {
         guard let kept = links.link(for: request) else { return nil }
         let minutes = Int(Date().timeIntervalSince(kept.at) / 60)
-        guard let link = URL(string: kept.stream.url), await sendsAudio(link) else {
+        var sends: Bool? = false
+        if let link = URL(string: kept.stream.url) { sends = await sendsAudio(link) }
+        guard let sends else {
+            // Says nothing about the link: it is kept for when there is a connection.
+            SourcesLog.d("the link found \(minutes) min ago for \(trackId) couldn't be tried just now; kept")
+            return nil
+        }
+        guard sends else {
             SourcesLog.d("the link found \(minutes) min ago for \(trackId) no longer plays; asking the addon for a new one")
             links.drop(request: request)
             return nil
@@ -223,20 +230,21 @@ final class AddonClient: @unchecked Sendable {
         links.keep(stream, lossless: AddonSource.format(of: stream, url: stream.url, tierName: "").isLossless == true, for: request)
     }
 
-    private func sendsAudio(_ link: URL) async -> Bool {
+    /// Nil when nothing answered: the connection's doing, or a slow server's.
+    private func sendsAudio(_ link: URL) async -> Bool? {
         guard link.scheme == "https" || link.scheme == "http" else { return false }
         var request = URLRequest(url: link)
         request.setValue("bytes=0-1", forHTTPHeaderField: "Range")
         request.cachePolicy = .reloadIgnoringLocalCacheData
         let probe = request
-        guard let session = try? sourceID.flatMap({ try AddonProxyStore.shared.session(for: $0) }) ?? self.session else { return false }
+        guard let session = try? sourceID.flatMap({ try AddonProxyStore.shared.session(for: $0) }) ?? self.session else { return nil }
         let status: Int? = try? await withDeadline(Self.linkCheckTimeout) { () async throws -> Int? in
             // The headers are enough, and a server that ignores the range would send the whole file.
             let (bytes, response) = try await session.bytes(for: probe)
             bytes.task.cancel()
             return (response as? HTTPURLResponse)?.statusCode
         }
-        return status.map { (200..<300).contains($0) } ?? false
+        return status.map { (200..<300).contains($0) }
     }
 
     // MARK: Settings passthrough
