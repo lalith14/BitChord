@@ -17,7 +17,6 @@ public actor KaraokeModel {
     private static let filename = "stems_scnet_q8.onnx"
     private static let digest = "2b7ea1b451dc18a4c51d25ffbd4e4b3d4570bd9a1798425ba421f05b29abede5"
     private static let logger = Logger(subsystem: "com.music.bitchord", category: "Karaoke")
-    public static var modelRevision: String { digest }
     private let source: URL?
     private nonisolated let directory: URL
     public nonisolated var isInstalled: Bool {
@@ -90,18 +89,6 @@ public actor KaraokeModel {
         loading = nil
         session?.release()
         session = nil
-    }
-
-    /// Only discard the downloaded weights after a failed device benchmark.
-    public func discardWeights() {
-        release()
-        let file = directory.appending(path: Self.filename)
-        guard FileManager.default.fileExists(atPath: file.path) else { return }
-        do {
-            try FileManager.default.removeItem(at: file)
-        } catch {
-            Self.logger.error("Could not remove Karaoke weights: \(error.localizedDescription)")
-        }
     }
 
     private static func install(source: URL?, directory: URL) async throws -> URL {

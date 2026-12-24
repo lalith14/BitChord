@@ -39,7 +39,6 @@ extension AppSettings {
         case directSourceStreamLegacy = "direct_source_stream"
         case directSourceStream = "direct_source_stream_mode"
         case spatialAudio = "spatial_audio"
-        case karaokeFeature = "karaoke_feature"
         case karaokeVocals = "karaoke_vocal_level"
         case karaokeDrums = "karaoke_drums_level"
         case karaokeBass = "karaoke_bass_level"

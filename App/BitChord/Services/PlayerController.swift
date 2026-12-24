@@ -112,7 +112,6 @@ final class PlayerController {
     @ObservationIgnored let likeState: LikeState
     @ObservationIgnored var localPlaylistStore: () -> LocalPlaylistStore? = { nil }
     @ObservationIgnored let processors: [AudioDSPProcessor]
-    let karaokeSafety = KaraokeSafety()
     @ObservationIgnored var karaokeRelease: Task<Void, Never>?
     var karaoke: KaraokePlayback? {
         didSet { updateTransitionSuspension() }
@@ -1291,9 +1290,6 @@ final class PlayerController {
         })
         trackers.append(ChangeTracker.track({ !settings.pureAudio && settings.skipSilence }) { [weak self] on in
             self?.engine.skipSilence = on
-        })
-        trackers.append(ChangeTracker.track({ settings.karaokeFeature }) { [weak self] enabled in
-            if !enabled { self?.karaoke?.stop() }
         })
         trackers.append(ChangeTracker.track({ settings.sleepTimerFadeOut }) { [weak self] on in
             self?.engine.sleepTimerFadeOut = on

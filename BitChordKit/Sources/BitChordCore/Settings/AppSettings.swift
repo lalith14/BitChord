@@ -222,11 +222,6 @@ public final class AppSettings {
         didSet { write(.spatialAudio, spatialAudio) }
     }
 
-    /// Offer the microphone in Lyrics. Starting separation is always a session-only choice.
-    public var karaokeFeature = false {
-        didSet { write(.karaokeFeature, karaokeFeature) }
-    }
-
     public var karaokeVocals: Float = 0.2 {
         didSet {
             let clamped = karaokeVocals.isFinite ? karaokeVocals.clamped(to: 0...1) : 0.2
@@ -1316,7 +1311,6 @@ public final class AppSettings {
         migrateDirectSourceStream()
         directSourceStream = readEnum(.directSourceStream, default: .off)
         spatialAudio = readBool(.spatialAudio, default: false)
-        karaokeFeature = readBool(.karaokeFeature, default: false)
         karaokeVocals = readFloat(.karaokeVocals, default: 0.2)
         karaokeDrums = readFloat(.karaokeDrums, default: 1)
         karaokeBass = readFloat(.karaokeBass, default: 1)
