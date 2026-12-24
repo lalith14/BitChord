@@ -15,13 +15,23 @@
       "localizedDescription": "Listen on iPhone and iPad with synced lyrics, offline downloads and Listen Together rooms. Import local tracks from Files or connect to your SMB and WebDAV music libraries.",
       "iconURL": "https://raw.githubusercontent.com/lalith14/BitChord/main/docs/assets/bitchord-icon-192.png",
       "version": "1.7.0",
-      "versionDate": "2026-12-21T07:32:18Z",
-      "versionDescription": "What's new in this build:\n• Merged Karthik's v1.7.0: Liquid Glass look, Pure Audio Mode for USB DACs, an optional proxy, background Drive and playlist sync, and faster music-video matching.\n• The Lock Screen card now checks that it really moved on to the new song, and tries again if it didn't.\n• (no visible change; lets build 37 finish.)\n\nVersion 1.7.0 (37), the same number as the original BitChord 1.7.0, so Feather won't show it as an update over that one: install it from this source to get these changes.\n\nInstall: in Feather, sign it with the same certificate as your installed BitChord and install it over the existing app (don't delete the old one, or your downloads and settings go with it).",
-      "downloadURL": "https://github.com/lalith14/BitChord/releases/download/lalith-1.7.0-37-e75d45e/BitChord-1.7.0-37-e75d45e.ipa",
-      "size": 54800332,
-      "sha256": "c0c860d956540bf955a4aee2b6f0e97c444bdc3f58622b12c70ee14690a99848",
+      "versionDate": "2026-12-24T03:35:23Z",
+      "versionDescription": "What's new in this build:\n• Songs start sooner: slow or broken add-ons no longer hold everything up, the next song and long YouTube songs open faster, and locking your phone right after tapping a song won't stop it.\n• If one add-on finds a song but can't play it, its backup is now tried.\n• Likes and listening history only go to YouTube when it's really the same song. If a like can't be matched, the app tells you.\n• Lower battery use: lighter moving colours and bass pulse, Home animations stop behind the player, and less work in the background.\n• The full-screen Lock Screen cover now also works on mobile data, offline and for songs on your phone.\n• The moving colours pause in Low Power Mode (you can switch that off) and when the phone is hot.\n• One slow add-on no longer drops your sound quality.\n• Removed the fake-lossless check.\n• New switch under Advanced and logs: Log screen stutters, off by default to save battery.\n\nVersion 1.7.0 (38), the same number as the original BitChord 1.7.0, so Feather won't show it as an update over that one: install it from this source to get these changes.\n\nInstall: in Feather, sign it with the same certificate as your installed BitChord and install it over the existing app (don't delete the old one, or your downloads and settings go with it).",
+      "downloadURL": "https://github.com/lalith14/BitChord/releases/download/lalith-1.7.0-38-0885601/BitChord-1.7.0-38-0885601.ipa",
+      "size": 54823582,
+      "sha256": "feea4957059cddb78c8a3a5e083b7468461619bfad1dc40273ef8b9366864344",
       "minOSVersion": "17.0",
       "versions": [
+        {
+          "version": "1.7.0",
+          "buildVersion": "38",
+          "date": "2026-12-24T03:35:23Z",
+          "localizedDescription": "What's new in this build:\n• Songs start sooner: slow or broken add-ons no longer hold everything up, the next song and long YouTube songs open faster, and locking your phone right after tapping a song won't stop it.\n• If one add-on finds a song but can't play it, its backup is now tried.\n• Likes and listening history only go to YouTube when it's really the same song. If a like can't be matched, the app tells you.\n• Lower battery use: lighter moving colours and bass pulse, Home animations stop behind the player, and less work in the background.\n• The full-screen Lock Screen cover now also works on mobile data, offline and for songs on your phone.\n• The moving colours pause in Low Power Mode (you can switch that off) and when the phone is hot.\n• One slow add-on no longer drops your sound quality.\n• Removed the fake-lossless check.\n• New switch under Advanced and logs: Log screen stutters, off by default to save battery.\n\nVersion 1.7.0 (38), the same number as the original BitChord 1.7.0, so Feather won't show it as an update over that one: install it from this source to get these changes.\n\nInstall: in Feather, sign it with the same certificate as your installed BitChord and install it over the existing app (don't delete the old one, or your downloads and settings go with it).",
+          "downloadURL": "https://github.com/lalith14/BitChord/releases/download/lalith-1.7.0-38-0885601/BitChord-1.7.0-38-0885601.ipa",
+          "size": 54823582,
+          "sha256": "feea4957059cddb78c8a3a5e083b7468461619bfad1dc40273ef8b9366864344",
+          "minOSVersion": "17.0"
+        },
         {
           "version": "1.7.0",
           "buildVersion": "37",
@@ -110,16 +120,6 @@
           "downloadURL": "https://github.com/lalith14/BitChord/releases/download/lalith-1.4.0-27-85c7cf4/BitChord-1.4.0-27-85c7cf4.ipa",
           "size": 53631846,
           "sha256": "d3c3018cce733a7230ea016100f28d456702b97ccc33207212c8da832dd1e0e4",
-          "minOSVersion": "17.0"
-        },
-        {
-          "version": "1.4.0",
-          "buildVersion": "26",
-          "date": "2026-12-17T11:30:25Z",
-          "localizedDescription": "What's new in this build:\n• New test switch in Settings > Playback: \"Long-form audio mode\". Turn it off, close and reopen BitChord, and check whether tapping the Lock Screen or Dynamic Island player opens the app.\n• New builds can now also be made on Codemagic when GitHub has no free Macs.\n\nVersion 1.4.0 (26), the same number as the original BitChord 1.4.0, so Feather won't show it as an update over that one: install it from this source to get these changes.\n\nInstall: in Feather, sign it with the same certificate as your installed BitChord and install it over the existing app (don't delete the old one, or your downloads and settings go with it).",
-          "downloadURL": "https://github.com/lalith14/BitChord/releases/download/lalith-1.4.0-26-27b4f31/BitChord-1.4.0-26-27b4f31.ipa",
-          "size": 53603915,
-          "sha256": "9341c431bce718610a7288e5a183baa9d44920b4bdff21d15cec3d8f427f70ef",
           "minOSVersion": "17.0"
         }
       ],
