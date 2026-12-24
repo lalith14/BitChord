@@ -222,38 +222,6 @@ public final class AppSettings {
         didSet { write(.spatialAudio, spatialAudio) }
     }
 
-    public var karaokeVocals: Float = 0.2 {
-        didSet {
-            let clamped = karaokeVocals.isFinite ? karaokeVocals.clamped(to: 0...1) : 0.2
-            if clamped != karaokeVocals { karaokeVocals = clamped; return }
-            write(.karaokeVocals, karaokeVocals)
-        }
-    }
-
-    public var karaokeDrums: Float = 1 {
-        didSet {
-            let clamped = karaokeDrums.isFinite ? karaokeDrums.clamped(to: 0...1) : 1
-            if clamped != karaokeDrums { karaokeDrums = clamped; return }
-            write(.karaokeDrums, karaokeDrums)
-        }
-    }
-
-    public var karaokeBass: Float = 1 {
-        didSet {
-            let clamped = karaokeBass.isFinite ? karaokeBass.clamped(to: 0...1) : 1
-            if clamped != karaokeBass { karaokeBass = clamped; return }
-            write(.karaokeBass, karaokeBass)
-        }
-    }
-
-    public var karaokeInstruments: Float = 1 {
-        didSet {
-            let clamped = karaokeInstruments.isFinite ? karaokeInstruments.clamped(to: 0...1) : 1
-            if clamped != karaokeInstruments { karaokeInstruments = clamped; return }
-            write(.karaokeInstruments, karaokeInstruments)
-        }
-    }
-
     /// Playback rate, clamped to ``playbackSpeedRange``.
     public var playbackSpeed: Float = 1.0 {
         didSet {
@@ -1311,10 +1279,6 @@ public final class AppSettings {
         migrateDirectSourceStream()
         directSourceStream = readEnum(.directSourceStream, default: .off)
         spatialAudio = readBool(.spatialAudio, default: false)
-        karaokeVocals = readFloat(.karaokeVocals, default: 0.2)
-        karaokeDrums = readFloat(.karaokeDrums, default: 1)
-        karaokeBass = readFloat(.karaokeBass, default: 1)
-        karaokeInstruments = readFloat(.karaokeInstruments, default: 1)
         playbackSpeed = readFloat(.playbackSpeed, default: 1.0)
         autoplay = readBool(.autoplay, default: true)
         shuffleEnabled = readBool(.shuffleEnabled, default: false)

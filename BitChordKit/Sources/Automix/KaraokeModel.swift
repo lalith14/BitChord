@@ -18,10 +18,7 @@ public actor KaraokeModel {
     private static let digest = "2b7ea1b451dc18a4c51d25ffbd4e4b3d4570bd9a1798425ba421f05b29abede5"
     private static let logger = Logger(subsystem: "com.music.bitchord", category: "Karaoke")
     private let source: URL?
-    private nonisolated let directory: URL
-    public nonisolated var isInstalled: Bool {
-        FileManager.default.fileExists(atPath: directory.appending(path: Self.filename).path)
-    }
+    private let directory: URL
     private var session: AutomixModelSession?
     private var loading: Task<AutomixModelSession, Error>?
     private var generation = 0

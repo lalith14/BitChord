@@ -82,8 +82,6 @@ final class NowPlayingModel {
     /// A finger is on the volume bar. With the scrubber's, the one touch the deck's idle wait
     /// never runs out under.
     var volumeDragging = false
-    private var karaokeDragging = false
-    private var karaokeActivity = false
 
     @ObservationIgnored var persistPane: ((LastPlayerScreen) -> Void)?
     @ObservationIgnored private var lastEntry: String?
@@ -116,10 +114,6 @@ final class NowPlayingModel {
     var lyricsPanelChrome: LyricsPanelChrome {
         LyricsPanelChrome(
             controlsOpen: panes.lyricsControlsOpen,
-            onKaraokeInteraction: { [weak self] dragging in
-                self?.karaokeDragging = dragging
-                self?.karaokeActivity.toggle()
-            },
             onRevealControls: { [weak self] in self?.setLyricsControls(open: true) },
             onHideControls: { [weak self] in self?.setLyricsControls(open: false) }
         )
@@ -148,11 +142,11 @@ final class NowPlayingModel {
 
     /// Everything ``hideLyricsControlsWhenIdle(after:)`` waits on, for the task's key.
     var lyricsControlsIdleKey: [Bool] {
-        [panes.lyricsOpen, panes.lyricsControlsOpen, scrub.scrubbing, volumeDragging, karaokeDragging, karaokeActivity]
+        [panes.lyricsOpen, panes.lyricsControlsOpen, scrub.scrubbing, volumeDragging]
     }
 
     private var lyricsControlsCanIdle: Bool {
-        panes.lyricsOpen && panes.lyricsControlsOpen && !scrub.scrubbing && !volumeDragging && !karaokeDragging
+        panes.lyricsOpen && panes.lyricsControlsOpen && !scrub.scrubbing && !volumeDragging
     }
 
     var showsRevertCue: Bool {
