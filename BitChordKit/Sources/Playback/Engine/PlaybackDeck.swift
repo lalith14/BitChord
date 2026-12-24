@@ -926,6 +926,13 @@ final class PlaybackDeck: TransitionDeck {
 
     private func failed(_ entry: DeckEntry, _ error: Error) {
         guard entry === current || entry === queued else { return }
+        // One failure is reported up to three times over (the item's status, the end it didn't reach,
+        // the hold for its bytes). Each counted as a retry, so both were gone in under a tenth of a
+        // second. A media-services reset still gets through: it is about the player, not this copy.
+        guard !entry.hasFailed || RecoveryLedger.isMediaServicesReset(error) else {
+            PlaybackLog.debug("\(entry.item.id): the same failure again, not counted", about: entry.item.trackID)
+            return
+        }
         entry.hasFailed = true
         if entry === current { failure = error }
         onEvent?(self, .itemFailed(entry, error))

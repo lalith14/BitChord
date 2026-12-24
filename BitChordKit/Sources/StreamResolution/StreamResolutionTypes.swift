@@ -116,6 +116,8 @@ public enum StreamResolutionError: Error, Hashable, LocalizedError {
     case permanentlyUnplayable(reason: String)
     /// Every client was tried and none produced a URL that served bytes. Worth retrying later.
     case noPlayableStream(detail: String)
+    /// No player endpoint responded. Retryable, and never a verdict about the track.
+    case connectionFailed(URLError.Code)
     /// The download path ran out of its required container ladder; the message is user-facing.
     case downloadUnavailable(message: String)
     /// Not an 11-character YouTube video id.
@@ -125,6 +127,12 @@ public enum StreamResolutionError: Error, Hashable, LocalizedError {
         switch self {
         case .permanentlyUnplayable(let reason): return reason
         case .noPlayableStream(let detail): return "Couldn't load this track just now: \(detail)"
+        case .connectionFailed(let code):
+            switch code {
+            case .timedOut: return "YouTube request timed out"
+            case .notConnectedToInternet: return "No internet connection"
+            default: return "Could not connect to YouTube (transport \(code.rawValue))"
+            }
         case .downloadUnavailable(let message): return message
         case .invalidVideoId(let id): return "\"\(id)\" is not a YouTube video id"
         }

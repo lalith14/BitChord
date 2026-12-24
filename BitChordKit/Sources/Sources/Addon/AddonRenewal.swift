@@ -184,7 +184,8 @@ public actor AddonRenewal {
         }
         let lifetime = expiry.timeIntervalSince(now)
         guard lifetime >= 1 else { throw invalidResponse }
-        let client = AddonClient(baseUrl: raw, session: environment.session, sourceID: sourceID, leased: true) {
+        let client = AddonClient(baseUrl: raw, session: environment.session, sourceID: sourceID, leased: true,
+                                 remembers: environment.remembersAddons) {
             await environment.atmosWanted()
         }
         return Lease(client: client, refreshAt: expiry.addingTimeInterval(-min(30, lifetime / 10)))

@@ -31,6 +31,13 @@ public final class AddonSource: MusicSource, @unchecked Sendable {
     public var lastFailure: Date? { rowsLock.withLock { failedAt } }
     public var restingUntil: Date? { client.restingUntil }
     public func forgetTrouble() { client.forgetTrouble() }
+    public func hasKeptLink(for trackId: String, tier: StreamRequest.Tier) async -> Bool {
+        await client.hasKeptLink(for: trackId, tier: ModuleSource.tierName(tier))
+    }
+
+    /// For the Test button: asks even an add-on that said to leave it alone. Its answer stands: one
+    /// that is still full says so again, and rests again.
+    func askAnyway() { client.askAnyway() }
 
     private func noteFailure() { rowsLock.withLock { failedAt = Date() } }
     private weak var rowClient: AddonClient?
@@ -53,7 +60,8 @@ public final class AddonSource: MusicSource, @unchecked Sendable {
         self.config = config
         sourceConfig = config
         self.environment = environment
-        originalClient = AddonClient(baseUrl: config.baseUrl, session: environment.session, sourceID: config.id, atmosWanted: {
+        originalClient = AddonClient(baseUrl: config.baseUrl, session: environment.session, sourceID: config.id,
+                                     remembers: environment.remembersAddons, atmosWanted: {
             await environment.atmosWanted()
         })
     }

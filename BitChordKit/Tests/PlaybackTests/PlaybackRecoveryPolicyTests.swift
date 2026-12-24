@@ -93,6 +93,30 @@ final class RecoveryLedgerTests: XCTestCase {
         XCTAssertFalse(RecoveryLedger.isNetworkFault(nil))
     }
 
+    /// Only what is certainly the phone's connection holds a song back; one server's trouble doesn't.
+    func testAConnectionLossIsToldFromOneServersTrouble() {
+        let wrapped = NSError(domain: "AVFoundationErrorDomain", code: -11800, userInfo: [
+            NSUnderlyingErrorKey: AudioConnectionLost("No internet connection"),
+        ])
+        XCTAssertTrue(RecoveryLedger.isConnectionLoss(wrapped))
+        XCTAssertTrue(RecoveryLedger.isConnectionLoss(URLError(.notConnectedToInternet)))
+        XCTAssertFalse(RecoveryLedger.isConnectionLoss(URLError(.timedOut)))
+        XCTAssertFalse(RecoveryLedger.isConnectionLoss(URLError(.networkConnectionLost)))
+        XCTAssertFalse(RecoveryLedger.isConnectionLoss(AudioSourcesExhausted("Audio unavailable")))
+        XCTAssertTrue(RecoveryLedger.isAudioFault(NSError(domain: "AVFoundationErrorDomain", code: -11829)))
+        XCTAssertFalse(RecoveryLedger.isAudioFault(wrapped))
+    }
+
+    func testTheWaitsForAConnectionGrowAndStopGrowing() {
+        var hold = ConnectionHold(itemID: "a", since: .now)
+        var waits: [TimeInterval] = []
+        for _ in 0..<8 {
+            hold.tries += 1
+            waits.append(hold.nextWait)
+        }
+        XCTAssertEqual(waits, [1, 2, 5, 10, 15, 30, 30, 30])
+    }
+
     /// A reset isn't the item's doing: it leaves the item's retries alone, and only media services
     /// staying down, with nothing sounding between reopens, ends the reopening.
     func testResetsSpendNoRetriesAndStopOnlyWhenNothingSoundsBetweenThem() {

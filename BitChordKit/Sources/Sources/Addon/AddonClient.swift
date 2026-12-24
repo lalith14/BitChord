@@ -43,17 +43,19 @@ final class AddonClient: @unchecked Sendable {
     private let searches: SharedCalls<AddonSearchResponse>
     private let streams: SharedCalls<AddonStream>
 
-    /// When this addon may be spoken to again after a 429. Per instance, not per request: a 429 is
-    /// a statement about the server, so a search drawing one holds back the stream lookup queued
-    /// behind it too, and the addon gets the quiet it asked for.
+    /// When this addon may be spoken to again after a 429 (see ``AddonRest``). Per addon, not per
+    /// request: a 429 is a statement about the server, so a search drawing one holds back the stream
+    /// lookup queued behind it too, and the addon gets the quiet it asked for.
+    private let rests: AddonRest
+    private let restName: String
+    private let logName: String
     private let quietLock = NSLock()
-    private var quietUntil: Date = .distantPast
     /// Until when an addon that keeps not answering is left alone (see ``noteTrouble(_:)``), and how
     /// many calls in a row have failed that way.
     private var downUntil: Date = .distantPast
     private var troubles = 0
-    /// What `/stream` answered, by the address asked, with when. Guarded by `quietLock`.
-    private var links: [URL: (stream: AddonStream, at: Date)] = [:]
+    /// What `/stream` answered before, by the address asked.
+    private let links: AddonLinks
     /// Learned when an endpoint rejects requests with `401` + `WWW-Authenticate: BitChord`.
     private var authRejected = false
     /// The derived request parameters, per tier, with when they were derived. See `settings(for:)`.
@@ -71,6 +73,7 @@ final class AddonClient: @unchecked Sendable {
         session: URLSession,
         sourceID: String? = nil,
         leased: Bool = false,
+        remembers: Bool = false,
         atmosWanted: @escaping @Sendable () async -> Bool
     ) {
         baseUrl = Self.normalizeBase(rawBaseUrl)
@@ -78,6 +81,18 @@ final class AddonClient: @unchecked Sendable {
         self.sourceID = sourceID
         self.leased = leased
         self.atmosWanted = atmosWanted
+        let rest = remembers ? AddonRest.shared : AddonRest(defaults: nil)
+        let name = AddonRest.name(source: sourceID, base: Self.normalizeBase(rawBaseUrl))
+        rests = rest
+        restName = name
+        links = remembers ? AddonLinks.shared : AddonLinks(file: nil)
+        // Told apart by id: two accounts of one add-on share its address.
+        let known = sourceID.map { String($0.prefix(8)) } ?? Self.redact(Self.normalizeBase(rawBaseUrl))
+        logName = known
+        if let until = rest.takeCarriedOver(name) {
+            SourcesLog.i("addon \(known) asked, before the app was closed, to be left alone until "
+                + "\(Self.clock(until)); still leaving it alone")
+        }
         let log: @Sendable (String) -> Void = { SourcesLog.d($0) }
         manifests = SharedCalls(ttl: Self.manifestTTL, log: log)
         searches = SharedCalls(ttl: Self.searchTTL, log: log)
@@ -166,9 +181,10 @@ final class AddonClient: @unchecked Sendable {
             sharedCallKey(trackId, Self.describe(params)),
             describe: { "▶ addon stream(\(Self.redact(base))) id=\(trackId) tier=\(tier)" }
         ) { [self] in
-            if let kept = await stillPlaying(url, trackId) { return .success(kept) }
+            let request = await linkName(trackId, tier: tier)
+            if let kept = await stillPlaying(request, trackId) { return .success(kept) }
             let answer = await fetch(url, as: AddonStream.self)
-            if case .success(let found) = answer { keep(found, for: url) }
+            if case .success(let found) = answer { keep(found, for: request) }
             return answer
         }
     }
@@ -178,24 +194,33 @@ final class AddonClient: @unchecked Sendable {
     /// The answer `/stream` gave before for this same request, if its link still sends audio. Asking
     /// again costs an add-on's daily limit; trying the link costs it nothing. A song found while the
     /// one before it played, then reached six minutes later, was asked for twice.
-    private func stillPlaying(_ url: URL, _ trackId: String) async -> AddonStream? {
-        guard let kept = quietLock.withLock({ links[url] }) else { return nil }
+    private func stillPlaying(_ request: String, _ trackId: String) async -> AddonStream? {
+        guard let kept = links.link(for: request) else { return nil }
         let minutes = Int(Date().timeIntervalSince(kept.at) / 60)
-        guard minutes < Self.linkKeptMinutes, let link = URL(string: kept.stream.url), await sendsAudio(link) else {
-            quietLock.withLock { links[url] = nil }
+        guard let link = URL(string: kept.stream.url), await sendsAudio(link) else {
+            SourcesLog.d("the link found \(minutes) min ago for \(trackId) no longer plays; asking the addon for a new one")
+            links.drop(request: request)
             return nil
         }
         SourcesLog.d("the link found \(minutes) min ago for \(trackId) still plays; the addon isn't asked again")
         return kept.stream
     }
 
-    private func keep(_ stream: AddonStream, for url: URL) {
+    /// What a kept link is filed under: the add-on, the song and the quality asked for. Not the whole
+    /// address, whose settings come from a manifest a resting add-on can't be asked for.
+    private func linkName(_ trackId: String, tier: String) async -> String {
+        let atmos = await atmosWanted()
+        return sharedCallKey(baseUrl, trackId, tier, atmos ? "atmos" : "")
+    }
+
+    func hasKeptLink(for trackId: String, tier: String) async -> Bool {
+        links.link(for: await linkName(trackId, tier: tier)) != nil
+    }
+
+    private func keep(_ stream: AddonStream, for request: String) {
         // A playlist's own links may have run out though the playlist still opens.
         guard stream.url.nonBlank != nil, stream.transport == nil else { return }
-        quietLock.withLock {
-            if links.count >= Self.linksKept, let oldest = links.min(by: { $0.value.at < $1.value.at }) { links[oldest.key] = nil }
-            links[url] = (stream, Date())
-        }
+        links.keep(stream, lossless: AddonSource.format(of: stream, url: stream.url, tierName: "").isLossless == true, for: request)
     }
 
     private func sendsAudio(_ link: URL) async -> Bool {
@@ -368,8 +393,15 @@ final class AddonClient: @unchecked Sendable {
     /// Until when this addon is left alone, or nil once that has passed: it said so itself (its last
     /// 429), or it stopped answering (``noteTrouble(_:)``).
     var restingUntil: Date? {
-        let until = quietLock.withLock { max(quietUntil, downUntil) }
+        let until = max(rests.until(restName) ?? .distantPast, quietLock.withLock { downUntil })
         return until > Date() ? until : nil
+    }
+
+    /// Lifts the rest the addon asked for, for the listener's own test.
+    func askAnyway() {
+        guard let until = rests.until(restName) else { return }
+        SourcesLog.i("addon \(logName) is asked again though it said to wait until \(Self.clock(until)): Test was pressed")
+        rests.rest(restName, until: nil)
     }
 
     /// Whether `error` means the server isn't working: it can't be reached, never answers, or
@@ -465,8 +497,8 @@ final class AddonClient: @unchecked Sendable {
             let stated = header.flatMap { Double($0.trimmingCharacters(in: .whitespaces)) }
             let rest = min(max(stated ?? 0, Self.restAfterRateLimit), Self.restAfterRateLimitCap)
             let until = Date().addingTimeInterval(rest)
-            quietLock.withLock { quietUntil = until }
-            SourcesLog.w("addon \(endpoint(of: url)) said too many requests (Retry-After: \(header ?? "none")); "
+            rests.rest(restName, until: until)
+            SourcesLog.w("addon \(logName) \(endpoint(of: url)) said too many requests (Retry-After: \(header ?? "none")); "
                 + "resting it until \(Self.clock(until)), so songs don't wait on it")
             throw AddonError.unavailable("This addon is rate limiting BitChord")
         default:
@@ -494,13 +526,13 @@ final class AddonClient: @unchecked Sendable {
         await manifests.clear()
         await searches.clear()
         await streams.clear()
+        // Its rest and its links stand: they are the addon's, and the Test button's own client is
+        // cleared a moment after it asked.
         quietLock.withLock {
-            quietUntil = .distantPast
             downUntil = .distantPast
             troubles = 0
             authRejected = false
             settingsMemo = [:]
-            links = [:]
         }
     }
 
@@ -513,7 +545,7 @@ final class AddonClient: @unchecked Sendable {
     /// the listener's explicit "Upgrade quality", which must recover from a cached empty answer.
     func clearCompletedTrackCalls() async {
         clearAuthRejection()
-        quietLock.withLock { links = [:] }
+        links.dropLesser()
         await searches.clearCompleted()
         await streams.clearCompleted()
     }
@@ -563,9 +595,8 @@ final class AddonClient: @unchecked Sendable {
     /// Short, because a stream URL's expiry is not ours to set; covers the two candidates one match
     /// tries in turn and the second look moments later.
     static let streamTTL: TimeInterval = 5 * 60
-    /// Past ``streamTTL`` a link is tried before it is used again (``stillPlaying(_:_:)``).
-    static let linkKeptMinutes = 60
-    static let linksKept = 32
+    /// Past ``streamTTL`` a link is tried before it is used again (``stillPlaying(_:_:)``), and the
+    /// try is given this long.
     static let linkCheckTimeout: TimeInterval = 2
     /// How long an addon that answered 429 is left alone, unless its Retry-After asks for longer.
     static let restAfterRateLimit: TimeInterval = 3 * 60

@@ -386,6 +386,8 @@ final class PlaybackSourceFactory {
     /// ``StreamChoice/refusalPeriod``, and the row becomes its `original` rendition, a new engine
     /// item resolved through `youTube`.
     func fallBackToYouTube(_ song: Song) {
+        // The add-on's link is kept for a day: one that died isn't handed over again.
+        if let dead = facts.stream(for: engineItemID(for: song)), dead.origin == .addon { KeptAddonLinks.forget(dead.url) }
         streamChoice.refuseSubstitutes(for: song.videoId)
         streamChoice.forget(song.videoId)
         setRendition("original", stream: nil, for: song)
@@ -805,7 +807,29 @@ final class PlaybackSourceFactory {
                     }
                 } catch {
                     TrackLog.w(PlaybackSourceFactory.logCategory, "resolving '\(song.title)' failed after \(TrackLog.ms(since: started))ms", error: error, about: song.videoId)
-                    throw error
+                    // With Always, a whole copy of YouTube's on the phone is passed over while the add-ons
+                    // are asked. Nobody having the song now is what that copy is good for.
+                    guard let cache, sourceKey == nil, !(error is CancellationError), !Task.isCancelled else { throw error }
+                    let known = await cache.renditions(ofTrack: song.videoId)
+                    guard let saved = PlaybackSourceFactory.cachedCopy(
+                        among: known, videoId: song.videoId, pinned: pinned, wantsLossless: true, atmosAllowed: atmos,
+                        offline: true, preferPremium: premium, youtubeCodec: youtubeCodec) else { throw error }
+                    TrackLog.i(PlaybackSourceFactory.logCategory, "'\(song.title)' plays the whole copy already on the phone (\(saved)) instead of being skipped",
+                               about: song.videoId)
+                    playingKeys.set(saved.rawValue, for: song.videoId, item: itemID, fromCache: true)
+                    facts.forget(itemID: itemID)
+                    streamChoice.forget(song.videoId)
+                    await MainActor.run {
+                        factory?.learnLoudness(of: song.videoId)
+                        factory?.onOpenedFromDisk?(itemID)
+                    }
+                    let lazy = WebMToFMP4AudioSource(
+                        upstream: HTTPAudioSource(session: session, onRefused: onRefused) {
+                            try await resolver.resolveStream(for: song, request: wanted)
+                        },
+                        key: saved
+                    )
+                    return (cache.makeAsset(for: saved, source: lazy), nil)
                 }
                 TrackLog.d(PlaybackSourceFactory.logCategory, "resolved '\(song.title)' in \(TrackLog.ms(since: started))ms: \(picked.origin) \(picked.format.summary)"
                     + (picked.belowRequest ? " (below request)" : ""), about: song.videoId)

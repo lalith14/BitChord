@@ -57,6 +57,8 @@ struct YouTubeStreamResolving: StreamResolving {
             } catch StreamResolutionError.downloadUnavailable(let message) {
                 TrackLog.w("Downloads", message, about: song.videoId)
                 throw AudioSourcesExhausted(L10n.tr("track_audio_unavailable"))
+            } catch StreamResolutionError.connectionFailed {
+                throw AudioConnectionLost(L10n.noInternetConnection)
             }
         case .playback:
             // The playback ceiling is read by the resolver itself through its configuration
@@ -65,6 +67,10 @@ struct YouTubeStreamResolving: StreamResolving {
                 return Self.resolved(try await resolver.resolve(song.videoId))
             } catch StreamResolutionError.permanentlyUnplayable(let reason) {
                 throw RestrictedAudio(verdict: reason)
+            } catch StreamResolutionError.connectionFailed {
+                // Told apart from YouTube having nothing, which gives up at once (K007-K/BitChord
+                // f157eee5 tells them apart; the player waiting and trying again is this fork's).
+                throw AudioConnectionLost(L10n.noInternetConnection)
             } catch StreamResolutionError.noPlayableStream(let detail) {
                 TrackLog.w("Player", detail, about: song.videoId)
                 throw AudioSourcesExhausted(L10n.tr("track_audio_unavailable"))

@@ -296,6 +296,10 @@ public final class AudioPlayerEngine {
     /// Opens still running, by item id, so a second caller waits on the first instead of resolving again.
     @ObservationIgnored var openingAudio: [String: AudioOpenFlight] = [:]
     @ObservationIgnored var restreamedMissingFiles: Set<String> = []
+    /// The song waiting for the phone's connection, if one is (see ``holdForConnection(_:at:error:)``).
+    @ObservationIgnored var connectionHold: ConnectionHold?
+    /// Whether the phone has no connection at all; the app wires its network monitor in.
+    @ObservationIgnored public var isOffline: @MainActor () -> Bool = { false }
     /// Where the current item was last reopened for bytes it ran out of, and how many of them were
     /// on disk then (see ``itemEnded(_:genuine:)``).
     @ObservationIgnored var shortEnd: (itemID: String, at: TimeInterval, bytes: Int64)?
@@ -584,7 +588,7 @@ public final class AudioPlayerEngine {
 
     /// Seeks by `delta` seconds from the current position.
     public func skip(by delta: TimeInterval) {
-        seek(to: position + delta)
+        seek(to: livePosition + delta)
     }
 
     /// Goes to ``upcomingItem`` now, cutting any blend. Returns false when nothing follows.
@@ -596,7 +600,7 @@ public final class AudioPlayerEngine {
     }
 
     /// Whether "previous" should restart the current track rather than go back one.
-    public var restartsOnPrevious: Bool { position > Self.backRestartsAfter }
+    public var restartsOnPrevious: Bool { livePosition > Self.backRestartsAfter }
 
     /// Stops and forgets the current item, and the sleep timer with it.
     public func stop() {
@@ -604,6 +608,7 @@ public final class AudioPlayerEngine {
         crossfade.onSkipRequested()
         crossfade.release()
         loadGeneration += 1
+        connectionHold = nil
         pendingAdvancedFailure = nil
         [loadTask, preloadTask, armTask, statsTask, samplerTask].forEach { $0?.cancel() }
         samplerTask = nil
@@ -846,6 +851,7 @@ public final class AudioPlayerEngine {
             isPlaying = playing
             if playing, let item = currentItem {
                 recovery.itemBecameAudible(item.id)
+                noteConnectionHoldOver()
                 // A retry that worked, or the track after one that was skipped, is playing: the
                 // error has been dealt with and comes off the screen.
                 lastError = nil

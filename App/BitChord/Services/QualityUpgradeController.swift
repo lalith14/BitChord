@@ -875,7 +875,7 @@ final class QualityUpgradeController {
             let elapsed = Double(TrackLog.ms(since: from.at)) / 1_000
             guard elapsed >= Self.wholeRateGrace else { continue }
             let bytesPerSecond = Double(held - from.bytes) / elapsed
-            let trackLeft = (duration - player.engine.position) / Double(max(player.engine.rate, 0.25))
+            let trackLeft = (duration - player.engine.livePosition) / Double(max(player.engine.rate, 0.25))
             if !UpgradeWarm.arrivesInTime(missing: length - held, bytesPerSecond: bytesPerSecond, trackLeft: trackLeft, room: swapRoom()) {
                 Self.log("upgrade shelved: at \(Int(bytesPerSecond * 8 / 1_000)) kbps the rest of its copy (\(megabytes(length - held)) MB) "
                          + "would land too near the end to swap", song)

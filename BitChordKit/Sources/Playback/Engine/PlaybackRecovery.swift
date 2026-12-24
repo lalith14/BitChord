@@ -164,11 +164,30 @@ struct RecoveryLedger {
         chain(of: error).compactMap { $0 as? AudioSourcesExhausted }.first
     }
 
+    static func lostConnection(in error: Error) -> AudioConnectionLost? {
+        chain(of: error).compactMap { $0 as? AudioConnectionLost }.first
+    }
+
     /// Whether anything in `error`'s underlying-error chain was the network's fault rather than the
     /// file's (Android's `isNetworkFault`): a connection that dropped or timed out, or a server
     /// refusing the request.
     static func isNetworkFault(_ error: Error?) -> Bool {
-        chain(of: error).contains(where: AudioCacheError.isNetworkFault)
+        chain(of: error).contains { AudioCacheError.isNetworkFault($0) || $0 is AudioConnectionLost }
+    }
+
+    /// Whether `error` says the phone's own connection failed: nothing answered at all, or iOS says
+    /// there is none. A timeout or a dropped connection alone may be one server's, and isn't counted.
+    static func isConnectionLoss(_ error: Error?) -> Bool {
+        chain(of: error).contains { error in
+            if error is AudioConnectionLost { return true }
+            guard let code = (error as? URLError)?.code else { return false }
+            return [.notConnectedToInternet, .dataNotAllowed, .internationalRoamingOff].contains(code)
+        }
+    }
+
+    /// Whether AVFoundation refused the audio, with no network error under it.
+    static func isAudioFault(_ error: Error?) -> Bool {
+        !isNetworkFault(error) && chain(of: error).contains { ($0 as NSError).domain == AVFoundationErrorDomain }
     }
 
     /// Whether media services restarted under `error` (`AVErrorMediaServicesWereReset`): every player

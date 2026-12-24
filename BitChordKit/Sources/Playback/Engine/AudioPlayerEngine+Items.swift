@@ -278,6 +278,7 @@ extension AudioPlayerEngine {
         logMove(from: currentItem, at: positionBeforeChange ?? position, length: duration, to: item, reason: reason)
         positionBeforeChange = nil
         let previousItemID = currentItem?.id
+        if connectionHold?.itemID != item.id { connectionHold = nil }
         currentItem = item
         duration = item.duration ?? 0
         hasEnded = false

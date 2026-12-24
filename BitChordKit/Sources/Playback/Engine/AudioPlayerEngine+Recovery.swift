@@ -39,6 +39,7 @@ extension AudioPlayerEngine {
             }
             return
         }
+        if holdForConnection(item, at: at, error: error) { return }
         recordFailure(item: item, error: error, at: at)
     }
 
@@ -86,7 +87,9 @@ extension AudioPlayerEngine {
         let verdict = RecoveryLedger.permanentVerdict(in: error)
         // Repeating the full source search can hold the player at zero for a minute.
         // Keep the normal retry budget for a track that already started.
-        let exhausted = position == 0 ? RecoveryLedger.exhaustedSources(in: error) : nil
+        // A lost connection gets here only once the wait for it is over (see `holdForConnection`).
+        let exhausted = position == 0 ? RecoveryLedger.exhaustedSources(in: error)
+            ?? RecoveryLedger.lostConnection(in: error).map { AudioSourcesExhausted($0.message) } : nil
         let decision = recovery.recordFailure(itemID: item.id, verdict: verdict, sourcesExhausted: exhausted != nil)
         let message = verdict ?? exhausted?.message ?? "Playback failed: \(Self.describe(error))"
         switch decision {

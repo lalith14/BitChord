@@ -190,7 +190,7 @@ let addonAtmosHint = Pattern(#"atmos|dolby|eac3[_-]?joc|ec-?3"#, caseInsensitive
 /// The routing fields — codec, container, manifest, encrypted, sample rate, bit depth — are why
 /// this protocol fits better than the module one: the addon states the transport up front instead
 /// of leaving the player to sniff an extensionless URL.
-struct AddonStream: Decodable, Hashable, Sendable {
+struct AddonStream: Codable, Hashable, Sendable {
     var url: String
     /// Free text: `mp3`, `flac`, `dash`. Describes the audio, not the transport — mostly.
     var format: String

@@ -18,6 +18,17 @@ public struct AudioSourcesExhausted: AudioSourceUnavailable {
     }
 }
 
+/// Nothing answered: the phone's connection failed, and that says nothing about the song. The player
+/// waits for the connection and tries the song again rather than skipping it.
+public struct AudioConnectionLost: AudioSourceUnavailable {
+    public let message: String
+    public var errorDescription: String? { message }
+
+    public init(_ message: String) {
+        self.message = message
+    }
+}
+
 /// Where a resolved stream's bytes come from.
 public enum StreamOrigin: String, Codable, Hashable, Sendable, CaseIterable {
     /// googlevideo, via the Innertube player endpoint.

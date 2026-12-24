@@ -347,6 +347,8 @@ final class PlayerController {
 
     var pipelineStatus: PipelineStatus {
         guard currentSong != nil, engine.currentItem != nil else { return .idle }
+        // Waiting for a signal is loading, not a song that failed.
+        if engine.connectionWaitTries > 0, engine.isLoadingItem { return .buffering }
         if let error = engine.lastError, !engine.isPlaying, engine.lastError?.itemID == engine.currentItem?.id {
             return .failed(error.message)
         }
@@ -623,7 +625,18 @@ final class PlayerController {
     /// Previous: back a track within the first 10 s, otherwise to the start of this one.
     @discardableResult
     func previous() -> Bool {
-        refusalNotice(queue.skipToPrevious(positionMs: Int64(engine.position * 1_000))) == .done
+        refusalNotice(queue.skipToPrevious(positionMs: Int64(engine.livePosition * 1_000))) == .done
+    }
+
+    /// The Lock Screen's and the car's 15-second buttons, from where the song is now: behind the app
+    /// the stored position can be a second old.
+    private func skip(by seconds: TimeInterval) {
+        let stored = engine.position
+        let from = engine.livePosition
+        let to = max(from + seconds, 0)
+        TrackLog.i("Player", "skipped \(Int(seconds)) s from \(String(format: "%.2f", from)) s to \(String(format: "%.2f", to)) s "
+            + "(the stored position was \(String(format: "%.2f", from - stored)) s behind)", about: currentSong?.videoId)
+        seek(to: to)
     }
 
     func seek(to seconds: TimeInterval) {
@@ -1124,7 +1137,7 @@ final class PlayerController {
             keepVideoId = video.videoId
             for key in versionLookups.keys where key.id == video.videoId { versionLookups[key] = nil }
             versionLookupOrder.removeAll { $0.id == video.videoId }
-            swapCurrent(to: video, atMs: Int64(engine.position * 1_000))
+            swapCurrent(to: video, atMs: Int64(engine.livePosition * 1_000))
             return true
         }
         guard case .retry = reason, let song = currentSong, sources.engineItemID(for: song) == item.id,
@@ -1154,7 +1167,8 @@ final class PlayerController {
     /// Writes the restart snapshot now. Call when the app leaves the foreground: iOS can kill a
     /// suspended app with an asynchronous write still queued.
     func flushPersistence() {
-        queue.flushPersistence(positionMs: Int64(engine.position * 1_000), isPlaying: engine.isPlaying)
+        // Read off the player: behind the app the stored position can be a second old.
+        queue.flushPersistence(positionMs: Int64(engine.livePosition * 1_000), isPlaying: engine.isPlaying)
     }
 
     /// Stops active playback, deactivates the audio session, and clears current engine state while preserving the saved queue.
@@ -1597,6 +1611,16 @@ extension PlayerController: AudioPlayerEngineDelegate {
         if let message = playbackFailureMessage(error) {
             notice = QueueNotice(message: message, symbol: AppSymbol.error)
         }
+        switch engine.connectionWaitTries {
+        case 1 where willRetry:
+            // Behind the app, iOS stops it soon after the sound does; this holds that off a while.
+            stayAwakeUntilFirstSound()
+        case 2 where willRetry:
+            // Not for a drop that is over in a second.
+            notice = QueueNotice(message: "No internet. The song carries on when it's back.", symbol: "wifi.slash")
+        default:
+            break
+        }
         // Read now: the engine's own retry captured the same playhead a moment ago.
         failedAt = (error.itemID, engine.position)
     }
@@ -1660,11 +1684,11 @@ extension PlayerController: AudioPlayerEngineDelegate {
             return .success
         case .skipForward(let seconds):
             guard !controlsLocked else { return .commandFailed }
-            seek(to: engine.position + seconds)
+            skip(by: seconds)
             return .success
         case .skipBackward(let seconds):
             guard !controlsLocked else { return .commandFailed }
-            seek(to: max(engine.position - seconds, 0))
+            skip(by: -seconds)
             return .success
         case .changePlaybackRate(let rate):
             guard !settings.pureAudio else { return .commandFailed }

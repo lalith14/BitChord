@@ -785,7 +785,8 @@ public final class SourceResolver: StreamResolving, @unchecked Sendable {
     ///   ``MusicSource/lastFailure``) passes the song to the next at once, a backup copy included.
     /// - One that simply doesn't have the song also skips any later copy of the same add-on, which
     ///   would answer the same.
-    /// - One resting after a rate limit (``MusicSource/restingUntil``) isn't asked at all.
+    /// - One resting after a rate limit (``MusicSource/restingUntil``) isn't asked at all, unless the
+    ///   link it gave for this song earlier is still kept (``MusicSource/hasKeptLink(for:tier:)``).
     /// - One that hasn't answered in ``turnPatience`` gets the next source asked alongside it; the
     ///   first acceptable answer wins.
     private func bestInTurn(
@@ -799,7 +800,17 @@ public final class SourceResolver: StreamResolving, @unchecked Sendable {
         atmos: Bool,
         accept: @escaping @Sendable (MusicSource, ResolvedStream) -> Bool
     ) async throws -> (MusicSource, ResolvedStream)? {
-        try await withThrowingTaskGroup(of: TurnEvent.self) { group in
+        // Resting, but its link for this very song is still on the phone: that asks it nothing.
+        var linked = Set<String>()
+        if let youTubeId = target.youTubeId {
+            for source in sources where source.restingUntil != nil {
+                if directLookups.asksDirectly(source.configId), await source.hasKeptLink(for: youTubeId, tier: tier) {
+                    linked.insert(source.configId)
+                }
+            }
+        }
+        let kept = linked
+        return try await withThrowingTaskGroup(of: TurnEvent.self) { group in
             // Every way out ends the patience timers too: a group waits for its children, so an
             // early "nobody has it" was held back until the last timer ran out.
             defer { group.cancelAll() }
@@ -819,7 +830,7 @@ public final class SourceResolver: StreamResolving, @unchecked Sendable {
                             + "same add-on doesn't have it")
                         continue
                     }
-                    if let until = source.restingUntil {
+                    if let until = source.restingUntil, !kept.contains(source.configId) {
                         SourcesLog.d("\(source.displayName) is resting (too many requests, or not responding) until "
                             + "\(AddonClient.clock(until)); skipped for '\(target.title)'")
                         continue

@@ -148,6 +148,10 @@ public protocol MusicSource: AnyObject, Sendable {
     /// Until when this source is left alone (a rate limit, or it stopped answering), or nil.
     var restingUntil: Date? { get }
 
+    /// Whether a link this source gave for `trackId` earlier is still on the phone: such a song can
+    /// be played without asking it anything, resting or not.
+    func hasKeptLink(for trackId: String, tier: StreamRequest.Tier) async -> Bool
+
     /// Ends a rest for not answering, so the next song asks again: the phone changed connection.
     func forgetTrouble()
 }
@@ -159,6 +163,7 @@ extension MusicSource {
     public func clearCompletedTrackCalls() async {}
     public var lastFailure: Date? { nil }
     public var restingUntil: Date? { nil }
+    public func hasKeptLink(for trackId: String, tier: StreamRequest.Tier) async -> Bool { false }
     public func forgetTrouble() {}
 
     public func search(
@@ -191,6 +196,7 @@ extension SourceKind {
 enum SourcesLog {
     static let category = "Sources"
     static func d(_ message: String) { TrackLog.d(category, message) }
+    static func i(_ message: String) { TrackLog.i(category, message) }
     static func w(_ message: String, error: Error? = nil) { TrackLog.w(category, message, error: error) }
     static func e(_ message: String, error: Error? = nil) { TrackLog.e(category, message, error: error) }
 }

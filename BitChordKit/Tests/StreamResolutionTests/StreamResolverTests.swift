@@ -244,6 +244,29 @@ final class StreamResolverTests: XCTestCase {
         XCTAssertEqual(stream.profileId, "visionos")
     }
 
+    /// Opening the app puts the same sign-in back: nothing learned is thrown away.
+    func testPuttingTheSignInBackKeepsTheVisitorId() async throws {
+        let youtube = FakeYouTube()
+        let resolver = youtube.resolver()
+        _ = try await resolver.resolve(video)
+        await resolver.sessionRestored()
+        _ = try await resolver.resolve("kJQP7kiw5Fk")
+        XCTAssertEqual(youtube.shellRequests, 1)
+    }
+
+    /// The account changing under a lookup looks the song up again rather than failing it.
+    func testALookupSurvivesTheAccountChanging() async throws {
+        let youtube = FakeYouTube()
+        youtube.delayPlayerAnswers(0.3)
+        let resolver = youtube.resolver()
+        let song = video
+        let lookup = Task { try await resolver.resolve(song) }
+        try await Task.sleep(for: .milliseconds(100))
+        await resolver.onSessionChanged()
+        let stream = try await lookup.value
+        XCTAssertEqual(stream.profileId, "visionos")
+    }
+
     /// Another new visitor id comes a minute after one that didn't help, then less and less often.
     func testNewVisitorIdsComeSoonAtFirstAndSeldomAfter() {
         let waits = (1...6).map { InnerTubeStreamExtractor.identityWait(afterTries: $0) }
