@@ -9,11 +9,14 @@ import os
 /// the gapless advance is seamless), so a processor prepared from the tap's own prepare callback
 /// would be re-initialised under the item still playing. Instead each tap prepares the processor
 /// from its first process call, when it is the one rendering.
-final class DeckProcessorBinding: @unchecked Sendable {
+final class DeckProcessorBinding: Sendable {
     let processor: PlaybackAudioProcessor?
-    private var lock = os_unfair_lock()
-    private var owner: ObjectIdentifier?
-    private var ownerFormat: AudioTapFormat?
+
+    private struct Owner: Equatable, Sendable {
+        let context: ObjectIdentifier
+        let format: AudioTapFormat
+    }
+    private let owner = OSAllocatedUnfairLock<Owner?>(initialState: nil)
 
     init(processor: PlaybackAudioProcessor?) {
         self.processor = processor
@@ -21,37 +24,38 @@ final class DeckProcessorBinding: @unchecked Sendable {
 
     /// Returns true when `context` has just taken the processor over (so it must prepare and begin).
     func claim(by context: TapContext, format: AudioTapFormat) -> Bool {
-        os_unfair_lock_lock(&lock)
-        defer { os_unfair_lock_unlock(&lock) }
-        let id = ObjectIdentifier(context)
-        if owner == id, ownerFormat == format { return false }
-        owner = id
-        ownerFormat = format
-        return true
+        let next = Owner(context: ObjectIdentifier(context), format: format)
+        return owner.withLock { current in
+            guard current != next else { return false }
+            current = next
+            return true
+        }
     }
 
     func release(by context: TapContext) -> Bool {
-        os_unfair_lock_lock(&lock)
-        defer { os_unfair_lock_unlock(&lock) }
-        guard owner == ObjectIdentifier(context) else { return false }
-        owner = nil
-        ownerFormat = nil
-        return true
+        let id = ObjectIdentifier(context)
+        return owner.withLock { current in
+            guard current?.context == id else { return false }
+            current = nil
+            return true
+        }
     }
 }
 
 /// Everything one item's tap needs, retained by the tap for its lifetime.
-final class TapContext: @unchecked Sendable {
+final class TapContext: Sendable {
     let item: PlayableItem
     let loudnessDb: Double?
     let binding: DeckProcessorBinding
     let silence: LiveSilenceDetector
 
-    private var lock = os_unfair_lock()
-    private var format: AudioTapFormat?
-    private var maximumFrames = 0
-    private var framesProcessed = 0
-    private var nextStart: Double?
+    private struct State: Sendable {
+        var format: AudioTapFormat?
+        var maximumFrames = 0
+        var framesProcessed = 0
+        var nextStart: Double?
+    }
+    private let state = OSAllocatedUnfairLock(initialState: State())
 
     init(item: PlayableItem, loudnessDb: Double?, binding: DeckProcessorBinding, silence: LiveSilenceDetector) {
         self.item = item
@@ -61,24 +65,17 @@ final class TapContext: @unchecked Sendable {
     }
 
     /// Frames that have passed through this tap, for tests and diagnostics.
-    var processedFrameCount: Int {
-        os_unfair_lock_lock(&lock)
-        defer { os_unfair_lock_unlock(&lock) }
-        return framesProcessed
-    }
+    var processedFrameCount: Int { state.withLock { $0.framesProcessed } }
 
-    var currentFormat: AudioTapFormat? {
-        os_unfair_lock_lock(&lock)
-        defer { os_unfair_lock_unlock(&lock) }
-        return format
-    }
+    var currentFormat: AudioTapFormat? { state.withLock { $0.format } }
 
     fileprivate func prepare(maxFrames: Int, asbd: AudioStreamBasicDescription) {
-        os_unfair_lock_lock(&lock)
-        format = AudioTapFormat(asbd)
-        maximumFrames = maxFrames
-        nextStart = nil
-        os_unfair_lock_unlock(&lock)
+        let format = AudioTapFormat(asbd)
+        state.withLock { state in
+            state.format = format
+            state.maximumFrames = maxFrames
+            state.nextStart = nil
+        }
     }
 
     fileprivate func unprepare() {
@@ -87,35 +84,23 @@ final class TapContext: @unchecked Sendable {
 
     fileprivate func process(_ list: UnsafeMutablePointer<AudioBufferList>, frames: Int, range: CMTimeRange, endOfStream: Bool) {
         guard frames > 0 else { return }
-        os_unfair_lock_lock(&lock)
-        let format = self.format
-        let maxFrames = maximumFrames
-        // The first buffers after a prepare or a seek can carry an invalid range; carry the clock
-        // on from the previous buffer rather than dropping the measurement.
-        let start: Double
-        // A start more than a second before the item's beginning is not a place in the item: the
-        // first buffers of a deck primed with `preroll(atRate:)` have been seen to carry times
-        // hundreds of seconds negative. Treated like a missing time.
-        let reported = range.start.isValid && range.start.isNumeric && range.start.seconds.isFinite && range.start.seconds > -1
-        if reported {
-            start = range.start.seconds
-        } else {
-            start = nextStart ?? 0
+        // A preroll may report a time far before the item. After a seek the
+        // range may be invalid. In either case continue from the previous buffer.
+        let time = range.start.seconds
+        let reported = range.start.isNumeric && time.isFinite && time > -1
+        let duration = range.duration.seconds
+        let hasDuration = reported && range.duration.isNumeric && duration.isFinite && duration > 0
+        let (format, maxFrames, start, span) = state.withLock { state in
+            let start = reported ? time : (state.nextStart ?? 0)
+            // At other playback speeds only the source duration reflects the item's clock.
+            let span = hasDuration ? duration : Double(frames) / (state.format?.sampleRate ?? 44_100)
+            state.nextStart = start + span
+            state.framesProcessed += frames
+            return (state.format, state.maximumFrames, start, span)
         }
-        // The source time this buffer covers: the range's own duration when it has one, since at a
-        // speed other than 1× the frames are output frames and span `frames × rate` of the item.
-        let sampleRate = format?.sampleRate ?? 44_100
-        let span: Double
-        if reported, range.duration.isNumeric, range.duration.seconds.isFinite, range.duration.seconds > 0 {
-            span = range.duration.seconds
-        } else {
-            span = Double(frames) / sampleRate
-        }
-        nextStart = start + span
-        framesProcessed += frames
-        os_unfair_lock_unlock(&lock)
 
         guard let format else { return }
+        let sampleRate = format.sampleRate
         let buffers = UnsafeMutableAudioBufferListPointer(list)
         if format.isFloat, let processor = binding.processor {
             if binding.claim(by: self, format: format) {

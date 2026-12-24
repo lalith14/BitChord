@@ -36,6 +36,8 @@ public final class LyricsSession {
 
     private struct LoadKey: Equatable {
         let videoId: String
+        let file: URL?
+        let hasDuration: Bool
         let sources: Set<LyricsSource>
         let betterLyricsExpiry: Date?
     }
@@ -73,7 +75,10 @@ public final class LyricsSession {
     /// re-trigger that carries the duration is never dropped as a duplicate.
     public func load(_ track: LyricsTrack, preferences: LyricsPreferences) {
         let sources = preferences.activeSources
-        let key = LoadKey(videoId: track.videoId, sources: sources, betterLyricsExpiry: BetterLyricsConnection.shared.expiresAt)
+        let key = LoadKey(
+            videoId: track.videoId, file: track.localFileURL, hasDuration: track.durationMs > 0,
+            sources: sources, betterLyricsExpiry: BetterLyricsConnection.shared.expiresAt
+        )
         if loadedFor == key { return }
         // Nothing is matched when no source is on, so a missing duration is no reason to wait.
         if track.localFileURL == nil && track.durationMs <= 0 && !sources.isEmpty { return }
@@ -99,25 +104,29 @@ public final class LyricsSession {
         isChecked = false
         let onEvent = eventHandler(generation: generation)
         lookup = Task { [weak self, repository, embedded] in
-            // The file first, and without the duration gate: nothing is being matched here —
-            // these lyrics were written into this exact file, for this exact recording.
-            if let file = track.localFileURL, let found = await embedded(file) {
-                guard let self, self.generation == generation else { return }
-                self.lines = found
-                self.source = nil
-                self.isChecked = true
-                return
+            // Display plain words immediately, even offline. Only timed lyrics finish the lookup.
+            var hasPlainLyrics = false
+            if let file = track.localFileURL {
+                let found = await embedded(file)
+                guard let self, self.generation == generation, !Task.isCancelled else { return }
+                if let found, !found.isEmpty {
+                    if self.selectedSource == nil {
+                        self.lines = found
+                        self.source = nil
+                    }
+                    self.isChecked = true
+                    if found.contains(where: { $0.timeMs > 0 || $0.isWordSynced }) { return }
+                    hasPlainLyrics = true
+                }
             }
-            if track.durationMs <= 0 {
-                // Duration arrives a beat after the track does; wait for it.
-                if let self, self.generation == generation { self.loadedFor = nil }
-                return
-            }
+            guard track.durationMs > 0 else { return }
             let found = await repository.lyrics(for: track, preferences: preferences, onEvent: onEvent)
             guard let self, self.generation == generation, !Task.isCancelled else { return }
-            let selected = self.selectedSource.flatMap { self.results[$0] } ?? found
-            self.lines = selected?.lines
-            self.source = selected?.source
+            if let chosen = self.selectedSource.flatMap({ self.results[$0] }) {
+                self.show(chosen)
+            } else if let found, found.isTimed || found.isWordSynced || !hasPlainLyrics {
+                self.show(found)
+            }
             self.isChecked = true
         }
     }

@@ -125,6 +125,7 @@ public struct ReplayYearModel: Sendable {
         case .clock: return personality != nil
         case .genres: return !summary.genres.isEmpty
         case .artistReveal: return !summary.artists.isEmpty
+        case .songReveal: return !summary.songs.isEmpty
         case .topArtists: return summary.artists.count >= 3
         case .topSongs: return summary.songs.count >= 3
         case .albums: return summary.albums.count >= 3

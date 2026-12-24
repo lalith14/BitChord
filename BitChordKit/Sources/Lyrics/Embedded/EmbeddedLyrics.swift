@@ -7,13 +7,13 @@ import Foundation
 /// that is already on disk, and it is the reason a downloaded song showed nothing at all
 /// with the connection off.
 ///
-/// Two fields are read, in this order:
+/// MP3 prefers synchronized ID3 lyrics over plain text. Other containers use:
 ///  - `BITCHORD_LYRICS` (`LRCFormat.wordLyricsField`), this app's own, holding the
 ///    "enhanced" A2 form with the word timings intact;
 ///  - the container's standard lyrics field (`©lyr`, Vorbis `LYRICS`, Matroska `LYRICS`),
 ///    holding plain `[mm:ss.xx]` LRC — what every other player reads.
 ///
-/// Never throws. A file that isn't MP4/M4A, FLAC or Matroska/WebM, or is one and has no
+/// Never throws. A file that isn't MP3, MP4/M4A, FLAC or Matroska/WebM, or is one and has no
 /// lyrics in it, is nil — the caller falls back to the network.
 ///
 /// An HLS/DASH offline package (a playlist over a directory of segments) has no container
@@ -34,7 +34,15 @@ public enum EmbeddedLyrics {
             // The same last pass the network sources get, so a downloaded track and a
             // streamed one draw their backing vocals the same way.
             let lines = LRCFormat.parse(raw)
-            return lines.contains(where: { !$0.text.kIsBlank }) ? lines.withBackgroundVocals() : nil
+            if lines.contains(where: { !$0.text.kIsBlank }) { return lines.withBackgroundVocals() }
+            // Untimed lyrics are common in USLT. Never show metadata or timing-only rows.
+            guard lines.isEmpty else { return nil }
+            let plain = raw.kLines.compactMap { line -> LyricLine? in
+                let text = line.kTrimmed
+                guard !text.isEmpty, text.range(of: #"^\[(?:[a-zA-Z#]+:.*|[0-9:.]+)\]$"#, options: .regularExpression) == nil else { return nil }
+                return LyricLine(timeMs: 0, text: text)
+            }
+            return plain.isEmpty ? nil : plain
         }.value
     }
 
@@ -44,7 +52,16 @@ public enum EmbeddedLyrics {
         if let sidecar = sidecar(path: url.path) { return sidecar }
         guard let handle = try? FileHandle(forReadingFrom: url) else { return nil }
         defer { try? handle.close() }
-        guard let head = try? handle.read(upToCount: maxTagBytes) else { return nil }
+        // MP3 tags declare their size up front. Include the optional footer and MPEG header
+        // so frame-based SYLT timestamps can use the actual sample rate.
+        guard var head = try? handle.read(upToCount: 10) else { return nil }
+        if head.starts(with: "ID3".utf8) {
+            guard let size = ID3Lyrics.tagLength(Array(head)), size > 0,
+                  let tag = try? handle.read(upToCount: size + 14) else { return nil }
+            head.append(tag)
+            return fromBytes(head)
+        }
+        if let tail = try? handle.read(upToCount: maxTagBytes - head.count) { head.append(tail) }
         if let found = fromBytes(head) { return found }
         // A file longer than the window can keep its tags past it: an m4a written without the
         // faststart pass has `moov` after `mdat`, and Matroska appends tags after the audio.
@@ -122,12 +139,14 @@ public enum EmbeddedLyrics {
         return text.kIsBlank ? nil : text
     }
 
-    /// The raw LRC text in `head`, whichever of the three containers it is. Split out so the
+    /// LRC or plain lyrics from the container's metadata. Split out so the
     /// parsing can be tested against bytes a tagger just produced.
     public static func fromBytes(_ head: Data) -> String? {
         let bytes = [UInt8](head)
         let found: String?
-        if bytes.starts(with: flacMagic) {
+        if bytes.starts(with: "ID3".utf8) {
+            found = ID3Lyrics.read(bytes)
+        } else if bytes.starts(with: flacMagic) {
             found = flac(bytes)
         } else if bytes.starts(with: matroskaMagic) {
             found = matroska(bytes)

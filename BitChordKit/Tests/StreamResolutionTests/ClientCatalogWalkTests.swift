@@ -13,14 +13,14 @@ final class ClientCatalogWalkTests: XCTestCase {
         return stream
     }
 
-    func testVisionOSAnswersFirstWithDirectAAC() async throws {
+    func testVisionOSAnswersFirstWithDirectOpusOnAuto() async throws {
         let youtube = FakeYouTube()
         let stream = try found(await youtube.extractor().extract(videoId: video, selection: .playback(maxKbps: .max), skip: []))
         XCTAssertEqual(stream.profileId, "visionos")
-        XCTAssertEqual(stream.itag, 140)
-        XCTAssertEqual(stream.kbps, 129)
-        XCTAssertEqual(stream.contentLength, 3_449_447)
-        XCTAssertEqual(stream.loudnessDb ?? 0, 0.99, accuracy: 0.01)
+        XCTAssertEqual(stream.itag, 251)
+        XCTAssertEqual(stream.kbps, 128)
+        XCTAssertEqual(stream.contentLength, 3_433_755)
+        XCTAssertEqual(stream.loudnessDb ?? 0, 0.98, accuracy: 0.01)
         XCTAssertEqual(stream.headers["User-Agent"], StreamPlayerClient.visionOSUserAgent)
         XCTAssertEqual(stream.expiresAt, Date(timeIntervalSince1970: 1_790_421_304))
         XCTAssertEqual(youtube.playerRequests.map(\.client), ["VISIONOS"], "nothing else is asked once one answers")
@@ -223,6 +223,11 @@ final class ClientCatalogWalkTests: XCTestCase {
         ))
         let stream = try found(await youtube.extractor(cipher: true, auth: auth).extract(videoId: video, selection: .playback(maxKbps: .max), skip: []))
         XCTAssertEqual(stream.profileId, "web_remix")
+        XCTAssertEqual(youtube.playerRequests.map(\.client), ["WEB_REMIX"])
+
+        // Exercise the signed-in device fallback too, even when the first web request succeeded.
+        let devices = youtube.extractor(catalog: [.visionOS, .androidVR], auth: auth)
+        _ = await devices.extract(videoId: video, selection: .playback(maxKbps: .max), skip: [])
         for client in ["VISIONOS", "ANDROID_VR"] {
             let request = try XCTUnwrap(youtube.playerRequests(client).first)
             XCTAssertNil(request.header("Cookie"), client)

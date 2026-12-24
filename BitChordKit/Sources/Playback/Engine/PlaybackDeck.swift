@@ -180,7 +180,7 @@ final class PlaybackDeck: TransitionDeck {
     /// The listener's intent on this deck, which is what the play/pause glyph shows. AVPlayer's own
     /// rate drops to 0 at the end of an item and while waiting, so it can't answer this.
     private(set) var wantsToPlay = false
-    /// Off for sleep after this track and while a standard crossfade owns the next start.
+    /// Off for sleep after this track and while a planned fade owns the next start.
     var advancesAutomatically = true { didSet { updateActionAtItemEnd() } }
     private var pendingSeek: TimeInterval?
     /// Preroll state for a deck armed to start a crossfade: requested, running, done.

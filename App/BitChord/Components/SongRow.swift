@@ -1,5 +1,6 @@
 import BitChordCore
 import SwiftUI
+import UIKit
 
 // Ports the song row of ui/components/Common.kt (SongRow, ExplicitSongTitle) and the swipe-to-
 // queue plumbing MainActivity.kt gave every list.
@@ -296,14 +297,14 @@ struct SwipeToQueue: ViewModifier {
 
     static let threshold: CGFloat = 80
     @State private var offset: CGFloat = 0
-    @State private var armed = false
+    private var armed: Bool { offset >= Self.threshold }
     @GestureState private var dragging = false
 
     func body(content: Content) -> some View {
         // With the setting off the row carries no drag at all, so nothing on it competes with the
         // list's own scrolling.
         if enabled {
-            content
+            let row = content
                 .offset(x: offset)
                 .background(alignment: .leading) {
                     if offset > 4 {
@@ -314,41 +315,74 @@ struct SwipeToQueue: ViewModifier {
                             .scaleEffect(armed ? 1.15 : 1)
                     }
                 }
-                .simultaneousGesture(
+            if #available(iOS 18.0, *) {
+                row.gesture(QueueSwipePan(changed: update, ended: finish))
+            } else {
+                row.simultaneousGesture(
                     DragGesture(minimumDistance: 18)
                         .updating($dragging) { _, state, _ in state = true }
-                        .onChanged { value in
-                            let dx = value.translation.width
-                            guard dx > 0, abs(dx) > abs(value.translation.height) * 1.5 else {
-                                if dx <= 0, offset != 0 || armed {
-                                    armed = false
-                                    offset = 0
-                                }
-                                return
-                            }
-                            offset = min(dx, Self.threshold * 1.4)
-                            let nowArmed = dx >= Self.threshold
-                            if nowArmed != armed {
-                                armed = nowArmed
-                                if nowArmed { Haptics.shared.play(.tick) }
-                            }
-                        }
-                        .onEnded { _ in
-                            if armed {
-                                Haptics.shared.play(.select)
-                                action()
-                            }
-                            armed = false
-                            withAnimation(.spring(duration: 0.3)) { offset = 0 }
-                        }
+                        .onChanged { update($0.translation) }
+                        .onEnded { finish($0.translation) }
                 )
                 .onChange(of: dragging) { _, now in
-                    guard !now else { return }
-                    armed = false
-                    withAnimation(.spring(duration: 0.3)) { offset = 0 }
+                    if !now { finish(nil) }
                 }
+            }
         } else {
             content
+        }
+    }
+
+    private func update(_ translation: CGSize) {
+        let dx = translation.queueSwipeDistance
+        if !armed && dx >= Self.threshold { Haptics.shared.play(.tick) }
+        offset = min(dx, Self.threshold * 1.4)
+    }
+
+    private func finish(_ translation: CGSize?) {
+        withAnimation(.spring(duration: 0.3)) { offset = 0 }
+        guard let translation, translation.queueSwipeDistance >= Self.threshold else { return }
+        Haptics.shared.play(.select)
+        action()
+    }
+}
+
+private extension CGSize {
+    var queueSwipeDistance: CGFloat { width > abs(height) * 1.5 ? width : 0 }
+}
+
+/// Reject vertical motion before the row can win the scroll view's pan gesture.
+/// Checking direction inside a SwiftUI drag callback is too late for a fast flick.
+@available(iOS 18.0, *)
+private struct QueueSwipePan: UIGestureRecognizerRepresentable {
+    let changed: (CGSize) -> Void
+    let ended: (CGSize?) -> Void
+
+    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+            guard let pan = gestureRecognizer as? UIPanGestureRecognizer else { return false }
+            let delta = pan.translation(in: nil)
+            return CGSize(width: delta.x, height: delta.y).queueSwipeDistance > 0
+        }
+    }
+
+    func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator { Coordinator() }
+
+    func makeUIGestureRecognizer(context: Context) -> UIPanGestureRecognizer {
+        let pan = UIPanGestureRecognizer()
+        pan.maximumNumberOfTouches = 1
+        pan.delegate = context.coordinator
+        return pan
+    }
+
+    func handleUIGestureRecognizerAction(_ pan: UIPanGestureRecognizer, context: Context) {
+        let delta = pan.translation(in: nil)
+        let translation = CGSize(width: delta.x, height: delta.y)
+        switch pan.state {
+        case .began, .changed: changed(translation)
+        case .ended: ended(translation)
+        case .cancelled, .failed: ended(nil)
+        default: break
         }
     }
 }

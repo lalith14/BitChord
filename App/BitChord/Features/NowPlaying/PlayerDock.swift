@@ -78,6 +78,7 @@ struct ArtworkShape: Equatable {
     var castsShadow: Bool
     /// The full-bleed banner: its gradient foot and its square corners belong to rest.
     var dissolves = false
+    var fadeFraction = NowPlayingLayout.heroFadeFraction
 
     var role: ArtworkRole { dissolves ? .banner : .sleeve }
 }
@@ -687,6 +688,23 @@ private struct DockStats: ViewModifier {
     }
 }
 
+/// Anchors and drag translations already use physical coordinates. Keep SwiftUI
+/// from mirroring them again in RTL, while preserving the content's language.
+struct ArtworkPosition: ViewModifier {
+    let x: CGFloat
+    let y: CGFloat
+    let offset: CGSize
+    @Environment(\.layoutDirection) private var direction
+
+    func body(content: Content) -> some View {
+        content
+            .environment(\.layoutDirection, direction)
+            .offset(offset)
+            .position(x: x, y: y)
+            .environment(\.layoutDirection, .leftToRight)
+    }
+}
+
 private struct Docked: ViewModifier {
     let open: CGRect
     let shape: ArtworkShape
@@ -709,13 +727,12 @@ private struct Docked: ViewModifier {
                 #if DEBUG
                 .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .global) }) { dock.probeShown[shape.role] = $0 }
                 #endif
-                .modifier(BannerDissolve(share: shape.dissolves ? placed.dissolve : nil))
+                .modifier(BannerDissolve(fraction: shape.fadeFraction, share: shape.dissolves ? placed.dissolve : nil))
                 .clipShape(RoundedRectangle(cornerRadius: placed.corner, style: .continuous))
                 .shadow(color: .black.opacity(0.35 * placed.shadow), radius: 14 * placed.shadow, y: 8 * placed.shadow)
                 .animation(.easeOut(duration: 0.25), value: shape.castsShadow)
                 .scaleEffect(placed.scale)
-                .offset(placed.offset)
-                .position(x: rect.midX - origin.x, y: rect.midY - origin.y)
+                .modifier(ArtworkPosition(x: rect.midX - origin.x, y: rect.midY - origin.y, offset: placed.offset))
                 #if DEBUG
                 .onChange(of: rect, initial: true) { _, rect in
                     dock.probeArt[shape.role] = rect
@@ -737,6 +754,7 @@ private struct Docked: ViewModifier {
 /// The banner's gradient foot: black down to the dissolve's start, then to `1 − share` at the bottom.
 /// A sleeve passes nil and is not masked, so it is not drawn into a buffer of its own.
 private struct BannerDissolve: ViewModifier {
+    let fraction: CGFloat
     let share: CGFloat?
 
     @ViewBuilder
@@ -746,7 +764,7 @@ private struct BannerDissolve: ViewModifier {
                 LinearGradient(
                     stops: [
                         .init(color: .black, location: 0),
-                        .init(color: .black, location: 1 - NowPlayingLayout.heroFadeFraction),
+                        .init(color: .black, location: 1 - fraction),
                         .init(color: .black.opacity(1 - share), location: 1),
                     ],
                     startPoint: .top, endPoint: .bottom

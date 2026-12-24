@@ -257,19 +257,20 @@ public actor StreamResolver {
         let revision = sessionRevision
         let started = now()
         var checks = MediaChecks()
+        var pending = InnerTubeStreamExtractor.Pending()
         var skip: Set<String> = []
         // Whether any client offered the container at all, as distinct from whether one could be
         // turned into a working URL. Only the second is worth "try again".
         var offered = false
         var warmingUp: ExtractedStream?
-        for _ in 0..<max(1, configuration.catalog.count) {
+        clients: for _ in 0..<max(1, configuration.catalog.count) {
             try Task.checkCancellation()
             switch await extractor.extract(
                 videoId: videoId,
                 selection: selection,
                 skip: skip,
                 preferAuthenticated: configuration.preferAuthenticatedClients(),
-                probe: probe, signedInDenied: checks.signedInDenied
+                probe: probe, signedInDenied: checks.signedInDenied, pending: &pending
             ) {
             case .found(let found):
                 offered = true
@@ -294,9 +295,6 @@ public actor StreamResolver {
                 skip.insert(found.profileId)
             case .exhausted(let permanent, let anyOffered, let detail):
                 if anyOffered { offered = true }
-                if let warmingUp, let stream = await waitOut(warmingUp, videoId: videoId, started: started) {
-                    return stream
-                }
                 try Task.checkCancellation()
                 if let permanent, checks.supports(permanent, offered: offered) {
                     let reason = await restrictionMessage(permanent)
@@ -309,11 +307,33 @@ public actor StreamResolver {
                     throw StreamResolutionError.permanentlyUnplayable(reason: reason)
                 }
                 streamLog.warning("no downloadable copy of \(videoId, privacy: .public): \(detail, privacy: .public)")
-                return try downloadFailure(offered: offered)
+                if permanent != nil { checks.retryProfile = nil }
+                break clients
             }
         }
+        try Task.checkCancellation()
         if let warmingUp, let stream = await waitOut(warmingUp, videoId: videoId, started: started) {
             return stream
+        }
+        try Task.checkCancellation()
+        // A playable response can carry a temporarily unusable media URL. Give one
+        // affected client a fresh lookup, without repeating the full catalog or
+        // counting a second refusal against its cross-track cooldown.
+        if let profile = checks.retryProfile, revision == sessionRevision {
+            TrackLog.d(Self.logCategory, "YouTube download: refreshing \(profile) once after media HTTP 403", about: videoId)
+            try await Task.sleep(for: .seconds(2))
+            guard revision == sessionRevision, unplayableReason(videoId) == nil else {
+                return try downloadFailure(offered: offered)
+            }
+            let others = Set(configuration.catalog.map(\.id)).subtracting([profile])
+            let retry = await extractor.extract(videoId: videoId, selection: selection, skip: others, probe: probe)
+            try Task.checkCancellation()
+            if case .found(let fresh) = retry, revision == sessionRevision,
+               try await verify(fresh, recording: &checks) == .ok, revision == sessionRevision {
+                await extractor.noteProbe(profileId: profile, ok: true)
+                TrackLog.d(Self.logCategory, "YouTube download: refreshed \(profile) itag \(fresh.itag) passed", about: videoId)
+                return fresh.resolved
+            }
         }
         return try downloadFailure(offered: offered)
     }
@@ -330,6 +350,7 @@ public actor StreamResolver {
     private struct MediaChecks {
         private var denied = false
         private var otherFailure = false
+        var retryProfile: String?
         var signedInDenied: Bool { denied && !otherFailure }
 
         mutating func record(_ check: StreamURLProbe.Check, for stream: ExtractedStream) {
@@ -337,6 +358,10 @@ public actor StreamResolver {
                 denied = true
             } else if check.verdict != .ok {
                 otherFailure = true
+                if retryProfile == nil, check.statusCode == 403, stream.url.isGoogleVideo,
+                   stream.profileId != StreamClientProfile.webEmbedded.id {
+                    retryProfile = stream.profileId
+                }
             }
         }
 
@@ -419,6 +444,7 @@ public actor StreamResolver {
         )
         var skip: Set<String> = []
         var checks = MediaChecks()
+        var pending = InnerTubeStreamExtractor.Pending()
         var sawStream = false
         // The embedded player's URL, refused at first: waited out only if no other client can play
         // the track (see `waitOut`).
@@ -430,7 +456,7 @@ public actor StreamResolver {
                 selection: selection,
                 skip: skip,
                 preferAuthenticated: configuration.preferAuthenticatedClients(),
-                probe: probe, signedInDenied: checks.signedInDenied
+                probe: probe, signedInDenied: checks.signedInDenied, pending: &pending
             ) {
             case .found(let found):
                 sawStream = true

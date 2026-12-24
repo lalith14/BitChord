@@ -521,6 +521,10 @@ public final class AppSettings {
         didSet { write(.fullBleedArtwork, fullBleedArtwork) }
     }
 
+    public var portraitCoverArt: Bool = false {
+        didSet { write(.portraitCoverArt, portraitCoverArt) }
+    }
+
     /// Extend album and playlist covers to the page edges in tall windows.
     public var fullBleedDetailArtwork: Bool = false {
         didSet { write(.fullBleedDetailArtwork, fullBleedDetailArtwork) }
@@ -1414,6 +1418,7 @@ public final class AppSettings {
         hideHomeMoods = readBool(.hideHomeMoods, default: false)
         squareVideoThumbnails = readBool(.squareVideoThumbnails, default: true)
         fullBleedArtwork = readBool(.fullBleedArtwork, default: true)
+        portraitCoverArt = readBool(.portraitCoverArt, default: false)
         fullBleedDetailArtwork = readBool(.fullBleedDetailArtwork, default: false)
         showTotalDuration = readBool(.showTotalDuration, default: false)
         appFont = readEnum(.appFont, default: .default)

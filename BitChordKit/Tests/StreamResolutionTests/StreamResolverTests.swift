@@ -6,21 +6,22 @@ import XCTest
 final class StreamResolverTests: XCTestCase {
     private let video = "dQw4w9WgXcQ"
 
-    func testResolvesToAProbedAACStreamWithItsHeaders() async throws {
+    func testAutoResolvesToAProbedOpusStreamWithItsHeaders() async throws {
         let youtube = FakeYouTube()
         let stream = try await youtube.resolver().resolve(video)
         XCTAssertEqual(stream.profileId, "visionos")
-        XCTAssertEqual(stream.itag, 140)
-        XCTAssertTrue(stream.isAVPlayerCompatible)
+        XCTAssertEqual(stream.itag, 251)
+        XCTAssertEqual(stream.downloadExtension, "webm")
+        XCTAssertFalse(stream.isAVPlayerCompatible, "Raw WebM needs remuxing before playback")
         XCTAssertEqual(stream.mediaHeaders["User-Agent"], StreamPlayerClient.visionOSUserAgent)
         let probe = try XCTUnwrap(youtube.mediaRequests.first)
         XCTAssertEqual(probe.header("Range"), "bytes=1048576-2097151", "probed past the first megabyte")
         XCTAssertEqual(probe.header("User-Agent"), StreamPlayerClient.visionOSUserAgent)
     }
 
-    func testLowCeilingResolvesTheSmallAACRung() async throws {
+    func testLowCeilingResolvesTheSmallOpusRungOnAuto() async throws {
         let stream = try await FakeYouTube().resolver(ceiling: StreamAudioQuality.low.maxKbps).resolve(video)
-        XCTAssertEqual(stream.itag, 139)
+        XCTAssertEqual(stream.itag, 250)
     }
 
     func testInvalidIdsAreRejectedWithoutARequest() async {
@@ -140,7 +141,7 @@ final class StreamResolverTests: XCTestCase {
     func testContentLengthIsExposed() async throws {
         let resolver = FakeYouTube().resolver()
         let length = try await resolver.contentLength(for: video)
-        XCTAssertEqual(length, 3_449_447)
+        XCTAssertEqual(length, 3_433_755)
     }
 
     // MARK: Permanent verdicts
@@ -375,7 +376,7 @@ final class StreamResolverTests: XCTestCase {
             _ = try await none.resolver(catalog: [.visionOS, .androidVR]).resolveForDownload(video, maxKbps: .max)
             XCTFail()
         } catch {
-            XCTAssertEqual(error as? StreamResolutionError, .downloadUnavailable(message: "No downloadable audio for this track"))
+            XCTAssertEqual(error as? StreamResolutionError, .permanentlyUnplayable(reason: PermanentReason.ageRestricted.message(signedIn: false)))
         }
     }
 

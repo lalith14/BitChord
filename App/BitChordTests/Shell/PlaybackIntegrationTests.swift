@@ -1341,7 +1341,7 @@ final class QualityUpgradeWiringTests: XCTestCase {
     /// it, and the same second look must run.
     func testAFullyCachedTrackIsAdoptedAndLookedAtOnceTheDecoderReportsIt() async throws {
         let cache = try makeTestCache(in: makeTemporaryDirectory(self))
-        let harness = PlayerHarness(test: self, cache: cache)
+        let harness = PlayerHarness(test: self, cache: cache, youtubeCodec: .aac)
         let search = FakeUpgradeSearch()
         let upgrades = controller(harness, search: search)
         let song = try harness.song("cachedTrk01", seconds: 8)
@@ -1369,7 +1369,7 @@ final class QualityUpgradeWiringTests: XCTestCase {
     /// copy can swap in over YouTube's 128; asked against no floor, only lossless passed.
     func testAPressOnACachedRowWeighsALossyCopyAgainstItsMeasuredFloor() async throws {
         let cache = try makeTestCache(in: makeTemporaryDirectory(self))
-        let harness = PlayerHarness(test: self, cache: cache)
+        let harness = PlayerHarness(test: self, cache: cache, youtubeCodec: .aac)
         let search = FakeUpgradeSearch()
         let upgrades = controller(harness, search: search)
         let song = try harness.song("pressCached", seconds: 10)
@@ -1395,7 +1395,7 @@ final class QualityUpgradeWiringTests: XCTestCase {
     /// resolver either, and the adoption must happen from the progress sample or the track change.
     func testAFullyCachedTrackReachedByAdvancingIsAdopted() async throws {
         let cache = try makeTestCache(in: makeTemporaryDirectory(self))
-        let harness = PlayerHarness(test: self, cache: cache)
+        let harness = PlayerHarness(test: self, cache: cache, youtubeCodec: .aac)
         let search = FakeUpgradeSearch()
         let upgrades = controller(harness, search: search)
         let first = try harness.song("advanceCach1", seconds: 8)
@@ -1418,7 +1418,7 @@ final class QualityUpgradeWiringTests: XCTestCase {
     /// line is the only way a correct verdict can be told from one reached on the wrong track.
     func testAFullyCachedLosslessTrackGetsNoSecondLook() async throws {
         let cache = try makeTestCache(in: makeTemporaryDirectory(self))
-        let harness = PlayerHarness(test: self, cache: cache)
+        let harness = PlayerHarness(test: self, cache: cache, youtubeCodec: .aac)
         let search = FakeUpgradeSearch()
         let upgrades = controller(harness, search: search)
         let song = try harness.song("cachedFlac1", seconds: 6)
@@ -1449,7 +1449,7 @@ final class QualityUpgradeWiringTests: XCTestCase {
     /// stream row, so the refusal is the download guard and not the path being asleep.
     func testADownloadedTrackGetsNoSecondLook() async throws {
         let cache = try makeTestCache(in: makeTemporaryDirectory(self))
-        let harness = PlayerHarness(test: self, cache: cache)
+        let harness = PlayerHarness(test: self, cache: cache, youtubeCodec: .aac)
         let search = FakeUpgradeSearch()
         let upgrades = controller(harness, search: search)
         let downloaded = try harness.song("downloadRow", seconds: 8)
@@ -2465,7 +2465,7 @@ private func blockThread(seconds: TimeInterval) {
 /// Answers the audio cache's range reads for a local file, so read-ahead can be driven in a test
 /// with no network. `HTTPAudioSource` fetches through `URLSession`, which won't open a `file://`
 /// URL unless a protocol class claims it.
-final class FileRangeProtocol: URLProtocol, @unchecked Sendable {
+final class FileRangeProtocol: URLProtocol {
     /// Local files standing behind `http` URLs: an upgrade rendition is remote in production and
     /// the cache only warms it over HTTP, so its stub must be a URL the cache will fetch rather
     /// than a file it would never cache.
@@ -2508,10 +2508,11 @@ final class FileRangeProtocol: URLProtocol, @unchecked Sendable {
     override func startLoading() {
         let delay = request.url.map { url in Self.lock.withLock { Self.delays[url.absoluteString] ?? 0 } } ?? 0
         guard delay > 0 else { return answer() }
-        DispatchQueue.global().asyncAfter(deadline: .now() + delay) { [weak self] in
+        let answer = DispatchWorkItem { [weak self] in
             guard let self, !self.stateLock.withLock({ self.stopped }) else { return }
             self.answer()
         }
+        DispatchQueue.global().asyncAfter(deadline: .now() + delay, execute: answer)
     }
 
     private func answer() {
@@ -2584,7 +2585,8 @@ final class FileRangeProtocol: URLProtocol, @unchecked Sendable {
 @MainActor
 final class ReadAheadWiringTests: XCTestCase {
     private func makeHarness(cache: AudioStreamCache) -> PlayerHarness {
-        PlayerHarness(test: self, cache: cache, session: FileRangeProtocol.session(), canSubstitute: { _ in false })
+        // These read-ahead fixtures serve M4A and check the untagged AAC cache entry.
+        PlayerHarness(test: self, cache: cache, session: FileRangeProtocol.session(), canSubstitute: { _ in false }, youtubeCodec: .aac)
     }
 
     private func waitForFullCache(_ cache: AudioStreamCache, _ key: AudioCacheKey, timeout: TimeInterval = 15) async -> Bool {
@@ -3090,7 +3092,7 @@ final class ReadAheadWiringTests: XCTestCase {
             let addons = FakeStreamResolver()
             addons.serve(song.videoId, from: URL(string: "https://addon.test/\(song.videoId).flac")!, format: StreamFormat(codec: "flac"))
             let factory = PlaybackSourceFactory(resolver: addons, youTube: FakeStreamResolver(), cache: cache, facts: StreamFactsBook(),
-                                                request: { .playback(.lossless, directSource: mode) }, atmosAllowed: { true })
+                                                request: { .playback(.lossless, directSource: mode) }, atmosAllowed: { true }, youtubeAudioCodec: { .aac })
             factory.isPinnedToOriginal = { _ in false }
             factory.streamChoice = StreamChoice()
             if refused { factory.streamChoice.refuseSubstitutes(for: song.videoId) }
@@ -3118,7 +3120,7 @@ final class ReadAheadWiringTests: XCTestCase {
         let addons = FakeStreamResolver()
         addons.serve(song.videoId, from: URL(string: "https://addon.test/\(song.videoId).flac")!, format: StreamFormat(codec: "flac"))
         let factory = PlaybackSourceFactory(resolver: addons, youTube: FakeStreamResolver(), cache: cache, facts: StreamFactsBook(),
-                                            request: { .playback(.lossless, directSource: .always) }, atmosAllowed: { true })
+                                            request: { .playback(.lossless, directSource: .always) }, atmosAllowed: { true }, youtubeAudioCodec: { .aac })
         factory.isPinnedToOriginal = { _ in false }
         factory.streamChoice = StreamChoice()
 
@@ -3137,7 +3139,7 @@ final class ReadAheadWiringTests: XCTestCase {
         let addons = FakeStreamResolver()
         addons.serve(song.videoId, from: URL(string: "https://addon.test/staleFacts01.flac")!, format: StreamFormat(codec: "flac"))
         let factory = PlaybackSourceFactory(resolver: addons, youTube: FakeStreamResolver(), cache: cache, facts: StreamFactsBook(),
-                                            request: { .playback(.lossless) }, atmosAllowed: { true })
+                                            request: { .playback(.lossless) }, atmosAllowed: { true }, youtubeAudioCodec: { .aac })
         factory.isPinnedToOriginal = { _ in false }
         factory.streamChoice = StreamChoice()
         guard case .resolvedAsset(let resolve) = factory.item(for: song).source else { return XCTFail("a streamed row opens an asset") }
@@ -3169,7 +3171,7 @@ final class ReadAheadWiringTests: XCTestCase {
                      format: StreamFormat(codec: "eac3-joc", kbps: 768, channels: 6))
         let facts = StreamFactsBook()
         let factory = PlaybackSourceFactory(resolver: addons, youTube: FakeStreamResolver(), cache: cache, facts: facts,
-                                            request: { .playback(.lossless) }, atmosAllowed: { true })
+                                            request: { .playback(.lossless) }, atmosAllowed: { true }, youtubeAudioCodec: { .aac })
         factory.isPinnedToOriginal = { _ in false }
         factory.streamChoice = StreamChoice()
         guard case .resolvedAsset(let resolve) = factory.item(for: song).source else { return XCTFail("a streamed row opens an asset") }
@@ -3211,7 +3213,7 @@ final class ReadAheadWiringTests: XCTestCase {
         do {
             // Not lossless: the add-on's copy this play leaves on disk would be picked over YouTube's.
             let first = PlayerHarness(test: self, lastPlayed: LastPlayedStore(store: store), cache: cache,
-                                      request: { .playback(.high) }, facts: facts)
+                                      request: { .playback(.high) }, facts: facts, youtubeCodec: .aac)
             song = try first.song("diskSource01", seconds: 8, streamFormat: StreamFormat(codec: "flac", sampleRateHz: 96_000, bitDepth: 24))
             first.player.play([song])
             await waitUntil("the add-on's stream is current") { first.player.currentStream?.origin == .addon }
@@ -3223,7 +3225,7 @@ final class ReadAheadWiringTests: XCTestCase {
 
         // Relaunched: the same row comes back and opens again, now off the disk.
         let harness = PlayerHarness(test: self, lastPlayed: LastPlayedStore(store: store), cache: cache,
-                                    request: { .playback(.high) }, facts: facts)
+                                    request: { .playback(.high) }, facts: facts, youtubeCodec: .aac)
         XCTAssertTrue(harness.player.restore())
         harness.player.play()
         await waitUntil("the replay is measured") {
@@ -3335,7 +3337,7 @@ final class ReadAheadWiringTests: XCTestCase {
         return await heldBytes(cache, key)
     }
 
-    private static let queueOnly = StreamRequest.playback(.lossless, directSource: .queueOnly)
+    nonisolated private static let queueOnly = StreamRequest.playback(.lossless, directSource: .queueOnly)
 
     private func queueOnlyFactory(_ resolver: StreamResolving) -> PlaybackSourceFactory {
         let factory = PlaybackSourceFactory(resolver: resolver, youTube: nil, cache: try? makeTestCache(in: makeTemporaryDirectory(self)),
@@ -3431,7 +3433,7 @@ final class ReadAheadWiringTests: XCTestCase {
         // With a source outranking YouTube, read-ahead must warm the stream URL only: fetching
         // bytes would write them into an entry a substitute is about to fill from another server.
         let cache = try makeTestCache(in: makeTemporaryDirectory(self), prefetchDelay: .zero)
-        let harness = PlayerHarness(test: self, cache: cache, session: FileRangeProtocol.session(), canSubstitute: { _ in true })
+        let harness = PlayerHarness(test: self, cache: cache, session: FileRangeProtocol.session(), canSubstitute: { _ in true }, youtubeCodec: .aac)
         let first = try harness.song("warmOnly01", seconds: 30, origin: .youtube)
         let next = try harness.song("warmOnly02", seconds: 30, origin: .youtube)
 

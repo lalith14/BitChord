@@ -138,10 +138,51 @@ public final class SourceRegistry {
         publish(configs.map { $0.id == tidied.id ? tidied : $0 })
     }
 
+    /// The editor's draft shares the same lease across Test, Save and the first playback.
+    /// Keep the manually entered URL as the stable identity, even when it has already expired.
+    public nonisolated func probeRenewing(_ url: String, original: SourceConfig,
+                                         renewal: AddonRenewal) async throws -> (SourceConfig, SourceHealth) {
+        guard original.kind == .addon, AddonClient.normalizeBase(url).nonBlank != nil else {
+            throw AddonAddress.Failure.invalid
+        }
+        if let error = AddonAddress.issue(for: URL(string: url)) { throw error }
+        var candidate = original
+        candidate.baseUrl = AddonClient.normalizeBase(url)
+        let source = AddonSource(config: candidate, environment: environment, renewal: renewal)
+        let health = await source.health()
+        if case .ok(let name) = health { candidate.label = name ?? "" }
+        return (candidate, health)
+    }
+
+    public func saveAddon(_ candidate: SourceConfig, renewal: AddonRenewal?) throws {
+        let previous = config(candidate.id)
+        guard storeIsReadable, candidate.kind == .addon, previous == nil || previous?.kind == .addon,
+              duplicateOf(candidate.baseUrl, exceptId: candidate.id) == nil else {
+            throw AddonError.rejected("Couldn’t save the addon. Check your sources and try again.")
+        }
+        var saved = Self.tidied(candidate)
+        saved.renewalID = try renewal?.save()
+        let next = previous == nil ? configs + [saved] : configs.map { $0.id == saved.id ? saved : $0 }
+        guard store?.save(.init(sources: next, jioSaavnOptInV1: true)) != false else {
+            if let id = saved.renewalID { AddonRenewal.remove(id) }
+            throw AddonError.unavailable("Couldn’t save the addon on this device.")
+        }
+        let prepared = renewal.map { AddonSource(config: saved, environment: environment, renewal: $0) }
+        publish(next, persist: false, prepared: prepared)
+        if let old = previous?.renewalID, old != saved.renewalID { AddonRenewal.remove(old) }
+    }
+
     /// Removes a user-added source. The built-in kinds can't be removed.
     public func remove(_ configId: String) {
         guard let target = configs.first(where: { $0.id == configId }), !Self.builtInKinds.contains(target.kind) else { return }
-        publish(configs.filter { $0.id != configId })
+        let next = configs.filter { $0.id != configId }
+        if let id = target.renewalID {
+            guard storeIsReadable, store?.save(.init(sources: next, jioSaavnOptInV1: true)) != false else { return }
+            publish(next, persist: false)
+            AddonRenewal.remove(id)
+        } else {
+            publish(next)
+        }
         if target.kind == .addon {
             do { try AddonProxyStore.shared.save(AddonProxy(mode: .inherit), for: configId) }
             catch { SourcesLog.w("Could not remove addon proxy settings") }
@@ -191,13 +232,15 @@ public final class SourceRegistry {
         publish(configs, persist: false, reloadAddons: true)
     }
 
-    private func publish(_ next: [SourceConfig], persist: Bool = true, reloadAddons: Bool = false) {
+    private func publish(_ next: [SourceConfig], persist: Bool = true, reloadAddons: Bool = false, prepared: AddonSource? = nil) {
         configs = next
         // Rebuilt against the previous map so an untouched source keeps its warm instance.
         let previous = snapshot.value.instances
         var instances: [String: MusicSource] = [:]
         for config in next {
-            if !(reloadAddons && config.kind == .addon), let existing = previous[config.id], existing.config == config {
+            if let prepared, prepared.config == config {
+                instances[config.id] = prepared
+            } else if !(reloadAddons && config.kind == .addon), let existing = previous[config.id], existing.config == config {
                 instances[config.id] = existing
             } else {
                 instances[config.id] = factory(config, environment)
@@ -233,6 +276,7 @@ public final class SourceRegistry {
         case .addon(let manifest, let baseUrl):
             var config = existing ?? SourceConfig(id: id, kind: .addon)
             config.kind = .addon
+            config.renewalID = nil
             config.baseUrl = baseUrl
             config.label = manifest.displayName
             return config
@@ -281,8 +325,8 @@ public final class SourceRegistry {
     }
 
     /// Test and Save ask the same question: identify, refuse a duplicate, then probe. `save` stores
-    /// a success — even when the probe was unhappy, since a server that is asleep is still worth
-    /// keeping, while a URL nothing can be made of is not.
+    /// a recognised server even during an outage. A confirmed app verification challenge
+    /// or a blocked address leaves the current configuration intact.
     public func check(_ url: String, editing existing: SourceConfig? = nil, save: Bool) async -> SourceCheck {
         let found: SourceConfig
         do {
@@ -298,6 +342,8 @@ public final class SourceRegistry {
         switch health {
         case .ok(let detail): message = (["Connected", found.kind.label] + [detail].compactMap { $0 }).joined(separator: " · ")
         case .rejected(let reason), .unreachable(let reason): message = reason
+        case .verificationRequired:
+            return SourceCheck(config: found, health: health, message: AddonClient.bitChordAuthUnsupportedReason, isGood: false, saved: false)
         case .addressBlocked(let failure):
             return SourceCheck(config: found, health: health, message: failure.localizedDescription, isGood: false, saved: false)
         }
@@ -315,6 +361,7 @@ public final class SourceRegistry {
             guard let source = instance(config.id) else { continue }
             results[config.id] = await source.health()
             if case .addressBlocked = results[config.id] { continue }
+            if config.renewalID != nil, results[config.id]?.isOk != true { continue }
             if let addon = source as? AddonSource, let named = await addon.manifestName(),
                let current = self.configs.first(where: { $0.id == config.id }), named != current.label {
                 var renamed = current
@@ -433,7 +480,8 @@ public struct SourceConfigStore: Sendable {
         try store.load(Contents.self, from: Self.fileName)
     }
 
-    public func save(_ contents: Contents) {
+    @discardableResult
+    public func save(_ contents: Contents) -> Bool {
         do {
             let data = try JSONFileStore.makeEncoder().encode(contents)
             try FileManager.default.createDirectory(at: store.directory, withIntermediateDirectories: true)
@@ -442,8 +490,10 @@ public struct SourceConfigStore: Sendable {
             options.insert(.completeFileProtectionUntilFirstUserAuthentication)
             #endif
             try data.write(to: store.url(for: Self.fileName), options: options)
+            return true
         } catch {
             SourcesLog.e("could not save sources", error: error)
+            return false
         }
     }
 }

@@ -19,6 +19,7 @@ struct RootTabView: View {
     @Environment(\.layoutDirection) private var layoutDirection
     @Environment(\.colorScheme) private var systemColorScheme
     @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
+    @State private var searchAfterPlayer = false
     @State private var downloadsReady = false
     @State private var activeBrowseItem: BrowseItem?
     @State private var activeBrowseAnchor: CGRect?
@@ -39,6 +40,17 @@ struct RootTabView: View {
     var body: some View {
         @Bindable var router = router
         tabShell
+        .modifier(PlayerShortcuts(
+            enabled: !router.nowPlaying.isPresented && router.sheet == nil &&
+                activeBrowseItem == nil && activeSongItem == nil && !activeProfileOverlay,
+            search: { router.select(.search) },
+            lyrics: {
+                settings.lastPlayerScreen = .lyrics
+                router.nowPlaying.open()
+            },
+            escape: router.selectedTab == .search && router.path(for: .search).isEmpty
+                ? { router.leaveSearch() } : nil
+        ))
         .overlay(alignment: .bottom) {
             if #available(iOS 26.1, *), !router.nowPlaying.isPresented {
                 VStack(spacing: 8) {
@@ -99,10 +111,18 @@ struct RootTabView: View {
         .sheet(item: modalSheetBinding) { sheet in
             presented(SheetDestination(sheet: sheet))
         }
-        .fullScreenCover(isPresented: router.nowPlaying.presentation) {
+        .fullScreenCover(isPresented: router.nowPlaying.presentation, onDismiss: {
+            // Search can only take keyboard focus once the player releases the window.
+            guard searchAfterPlayer else { return }
+            searchAfterPlayer = false
+            router.select(.search)
+        }) {
             // Not themed: the player is always dark, and a forced Light theme from here would
             // compete with its own `.preferredColorScheme(.dark)`.
-            presented(NowPlayingScreen(), themed: false)
+            presented(NowPlayingScreen(onSearch: {
+                searchAfterPlayer = true
+                router.nowPlaying.close()
+            }), themed: false)
                 // The tabs stay drawn under the player, so pulling it down shows them.
                 .presentationBackground(.clear)
         }

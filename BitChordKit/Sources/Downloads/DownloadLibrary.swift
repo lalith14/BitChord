@@ -548,6 +548,18 @@ public final class DownloadLibrary {
         requested[browseId, default: []].formUnion(videoIds)
     }
 
+    /// Repair a restored request in place without moving a track already present in the playlist.
+    func replacePlaceholder(_ oldID: String, with videoID: String, in collectionID: String?) {
+        guard let collectionID, var collection = collections[collectionID],
+              collection.videoIds.contains(oldID) else { return }
+        var seen = Set<String>()
+        collection.videoIds = collection.videoIds.map { $0 == oldID ? videoID : $0 }.filter { seen.insert($0).inserted }
+        collections[collectionID] = collection
+        requested[collectionID]?.remove(oldID)
+        requested[collectionID, default: []].insert(videoID)
+        persist()
+    }
+
     /// Remember that `songs` were asked for as one release rather than one at a time.
     ///
     /// A batch download used to be indistinguishable from forty separate ones the moment it

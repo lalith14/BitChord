@@ -258,6 +258,7 @@ struct SettingsScreen: View {
     private var visibility: SettingsVisibility {
         SettingsVisibility(automix: settings.smartFadeEnabled,
                            fullScreenCoverArt: UIDevice.current.userInterfaceIdiom != .pad || playerFillsWindow,
+                           fullBleedArtwork: settings.fullBleedArtwork,
                            animatedCanvas: settings.animatedCanvas,
                            artistSignatures: settings.signatureAPIEnabled,
                            syncedLyrics: settings.syncedLyrics,
@@ -621,6 +622,9 @@ struct SettingsScreen: View {
         case .fullScreenCoverArt:
             SettingsToggleRow(symbol: "arrow.up.left.and.arrow.down.right", title: L10n.fullScreenCoverArt,
                               subtitle: L10n.fullScreenCoverArtSubtitle, isOn: $settings.fullBleedArtwork)
+        case .portraitCoverArt:
+            SettingsSubToggleRow(title: SettingsWords.portraitCoverTitle, subtitle: SettingsWords.portraitCoverSubtitle,
+                                 isOn: $settings.portraitCoverArt)
         case .fullScreenDetailCover:
             SettingsToggleRow(symbol: "arrow.up.left.and.arrow.down.right", title: L10n.fullScreenDetailCover,
                               subtitle: L10n.fullScreenDetailCoverSubtitle, titleLineLimit: 2, isOn: $settings.fullBleedDetailArtwork)

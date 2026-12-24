@@ -502,6 +502,10 @@ public final class YTMusicRepository: Sendable {
     /// A runaway feed can't hold a background load open forever.
     public static let maxPages = 10
 
+    // Full sync can exceed the preview limit. Bound even feeds that issue a fresh
+    // token on every page, without passing a partial playlist to offline sync.
+    private static let maxListingPages = 250
+
     /// The whole library in one shot — requires a signed-in session.
     ///
     /// YouTube Music has no single "my library" feed: Liked Music is the `LM` auto-playlist, library
@@ -709,6 +713,10 @@ public final class YTMusicRepository: Sendable {
             var ids = Set(listing.songs.map(\.videoId))
             while let token = listing.continuation {
                 try Task.checkCancellation()
+                // The first page did not require a continuation token.
+                guard seen.count + 1 < Self.maxListingPages else {
+                    throw InnerTubeError.missingData("This playlist is too long to load in full.")
+                }
                 guard !token.isEmpty, seen.insert(token).inserted else {
                     throw InnerTubeError.missingData("Couldn't load the rest of the tracks. Please try again.")
                 }

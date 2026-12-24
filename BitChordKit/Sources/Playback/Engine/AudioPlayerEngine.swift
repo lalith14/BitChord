@@ -141,7 +141,10 @@ public final class AudioPlayerEngine {
     public var automixEnabled = false {
         didSet {
             guard automixEnabled != oldValue else { return }
-            if !automixEnabled { transitionWindow = nil }
+            if !automixEnabled {
+                transitionWindow = nil
+                smartFadePair = nil
+            }
             updateAdvancePolicy()
             syncBackgroundLoops()
         }
@@ -223,6 +226,14 @@ public final class AudioPlayerEngine {
 
     @ObservationIgnored let configuration: Configuration
     @ObservationIgnored let clock: PlaybackClock
+    /// Session-only mute, independent of system volume and the crossfade/sleep gains.
+    public var isMuted = false {
+        didSet {
+            deckA.player.isMuted = isMuted
+            deckB.player.isMuted = isMuted
+        }
+    }
+
     @ObservationIgnored var deckA: PlaybackDeck
     @ObservationIgnored var deckB: PlaybackDeck
     @ObservationIgnored var active: PlaybackDeck
@@ -348,6 +359,7 @@ public final class AudioPlayerEngine {
     }
 
     func wire(_ deck: PlaybackDeck) {
+        deck.player.isMuted = isMuted
         deck.onEvent = { [weak self] deck, event in self?.handle(event, from: deck) }
         deck.observePeriodically(every: configuration.positionUpdateInterval) { [weak self] deck in
             self?.positionTick(deck)
@@ -729,15 +741,32 @@ public final class AudioPlayerEngine {
         publishNowPlaying()
     }
 
-    /// The session deck may advance on its own unless the sleep timer or crossfade owns the boundary.
+    /// The planner can decline a pair (for example, spoken audio or a short track).
+    /// Only reserve an actual mix, without tying it to the optional scrubber marker.
+    private struct FadePair: Equatable {
+        let current: String
+        let next: String
+    }
+    @ObservationIgnored private var smartFadePair: FadePair?
+
+    func smartFadePlanned(_ planned: Bool) {
+        guard let currentItem, let upcomingItem else { return }
+        let pair = planned ? FadePair(current: currentItem.id, next: upcomingItem.id) : nil
+        guard smartFadePair != pair else { return }
+        smartFadePair = pair
+        updateAdvancePolicy()
+    }
+
+    /// Keep the queued copy for currentEnded if the standby misses its cue. Never
+    /// transfer the outgoing pair's hold onto the new active deck at handoff.
     func updateAdvancePolicy() {
-        // Changing AVQueuePlayer from advance to pause at handoff can interrupt the
-        // still-audible tail. Set pause before queuing the fallback copy instead.
-        // Automix can decline a transition, so it keeps its gapless queue policy.
-        // A temporary quality swap leaves the policy for the next song intact.
-        let standardFade = crossfadeDuration > 0 && !automixEnabled && !storedTransitionsSuspended
+        if smartFadePair?.current != active.current?.item.id || smartFadePair?.next != upcomingItem?.id {
+            smartFadePair = nil
+        }
+        let ownsBoundary = automixEnabled ? smartFadePair != nil : crossfadeDuration > 0
+        let fading = ownsBoundary && !storedTransitionsSuspended
             && upcomingItem != nil && upcomingItem?.id != currentItem?.id
-        active.advancesAutomatically = sleepTimer?.afterTrack != true && !standardFade
+        active.advancesAutomatically = sleepTimer?.afterTrack != true && !fading
     }
 
     func setPlayWhenReady(_ value: Bool) {

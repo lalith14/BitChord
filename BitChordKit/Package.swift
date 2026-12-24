@@ -92,7 +92,11 @@ let package = Package(
         // Always optimized, as the Android CMake build does: at -O0 every std::complex
         // multiply is an out-of-line call and one track's analysis takes ten times longer.
         // Never -ffast-math: the analyzer is tuned against exact IEEE behaviour.
-        .target(name: "AutomixAnalyzer", cxxSettings: [.unsafeFlags(["-O3"])]),
+        .target(
+            name: "AutomixAnalyzer",
+            cxxSettings: [.unsafeFlags(["-O3"])],
+            linkerSettings: [.linkedFramework("Accelerate")]
+        ),
         // Shared test helpers (URLProtocol stubs, in-memory stores, fixture loading).
         // Only test targets depend on it; it never ships in the app.
         .target(name: "BitChordTestSupport", dependencies: [core]),

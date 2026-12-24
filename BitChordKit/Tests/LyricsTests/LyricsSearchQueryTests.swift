@@ -46,7 +46,7 @@ final class LyricsSearchQueryTests: XCTestCase {
 final class LyricsSourceSettingsTests: XCTestCase {
 
     func testTheDefaultOrderIsTheDeclarationOrder() {
-        XCTAssertEqual(LyricsSource.allCases.first, .biniLyrics)
+        XCTAssertEqual(LyricsSource.allCases.first, .lrcRed)
         XCTAssertEqual(LyricsSource.allCases.last, .genius)
         XCTAssertEqual(LyricsSource.sourceOrder(stored: nil), LyricsSource.allCases)
         XCTAssertEqual(LyricsSource.enabledSources(stored: nil, seen: nil), Set(LyricsSource.allCases))
@@ -96,6 +96,7 @@ final class LyricsSourceSettingsTests: XCTestCase {
             XCTAssertFalse(source.detail.isEmpty)
         }
         XCTAssertTrue(LyricsSource.biniLyrics.wordSynced)
-        XCTAssertFalse(LyricsSource.lrcLib.wordSynced)
+        XCTAssertTrue(LyricsSource.lrcLib.wordSynced)
+        XCTAssertFalse(LyricsSource.genius.wordSynced)
     }
 }

@@ -175,7 +175,7 @@ Core features come first. Each item has: what the user can do, the source files,
   - Done: a known track shows word-by-word highlighting in time with the music.
   - Tests: BitChordTests/SyncedLyricsPanelTests.testAKnownTrackHighlightsWordByWordInTimeWithTheMusic, BitChordTests/SyncedLyricsPanelTests.testInstrumentalBreaksDuetSidesAndBackingVocals, BitChordTests/SyncedLyricsPanelTests.testUnfocusedLinesFallAwayAndBlurUnlessBrowsingOrSwitchedOff, LyricsTests/WordSyncTests.testLaysADuetOutOnAlternatingSides
 - [x] **Lyrics providers**
-  - 16 providers that the user can turn on or off and reorder, plus a picker to choose a provider for the current track.
+  - iOS has 14 providers that the user can turn on or off and reorder. The current track's picker also lets the user retry a provider that missed.
   - Files: `data/lyrics/LyricsSource.kt`, `LyricsRepository.kt`, `ui/components/LyricsSourcesDialog.kt`, `ui/player/LyricsProviderSheet.kt`
   - Done: turning off the top provider makes lyrics load from the next one.
   - Tests: BitChordTests/LyricsProviderUITests.testTurningOffTheTopProviderLoadsFromTheNextOne, BitChordTests/LyricsProviderUITests.testTheLastSourceStandingCantBeUntickedAndOrderIsIndependent, BitChordTests/LyricsProviderUITests.testPickingAFoundProviderSwitchesTheLyrics, LyricsTests/LyricsProviderPriorityTests.testTurningOffTheTopProviderLoadsFromTheNextOne
@@ -313,7 +313,10 @@ Core features come first. Each item has: what the user can do, the source files,
 ### 2.8 Sources
 
 - [x] **Add-on sources (lossless)**
-  - User adds HTTP add-on URLs, tests them, and drags to reorder.
+  - Users add and test add-on URLs and tap Edit to reorder them. Public add-ons require HTTPS.
+  - iOS optionally renews an add-on URL on demand. The original URL and source ID remain stable. The private renewal link lives in Keychain and the issued URL stays in memory. Disabling renewal or removing the source deletes its renewal credential.
+  - A provider must accept a direct HTTPS GET and return JSON with an HTTPS `manifestUrl`, `addonUrl` or `baseUrl` using a path-based token. The renewal link may include a query. The issued address may not. Optional `expiresIn` is seconds and `expiresAt` accepts Unix seconds, milliseconds or ISO 8601. Without expiry, BitChord reuses the address until rejection or the source reloads.
+  - An ordinary 401, 403 or 410 from the add-on permits one refresh and retry. A BitChord verification challenge or a missing track does not trigger renewal. Providers that require interactive challenges or device verification need separate iOS support.
   - Files: `data/sources/AddonSource.kt`, `data/sources/addon/*`, `ui/screens/SourcesScreen.kt`
   - Done: with a working add-on, stats for nerds shows FLAC.
   - Tests: BitChordTests/SourcesScreenModelTests.testAddingAnAddonTestsItThenSavesItUnderItsOwnName, SourcesTests/AddonSourceTests.testCheckIdentifiesProbesAndSavesAnAddon, SourcesTests/AddonSourceTests.testTheRoutingFieldsBecomeTheFormatThePlayerIsToldAbout, SourcesTests/AddonOrderTests.testReorderingPutsTheAddonsInTheOrderGiven

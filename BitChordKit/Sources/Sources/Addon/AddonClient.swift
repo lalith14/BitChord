@@ -7,6 +7,8 @@ import BitChordCore
 /// something retrying won't fix, unavailability is a server having a bad minute, and not-found is
 /// the protocol's way of saying "I don't hold that" — a miss, not a fault.
 public enum AddonError: LocalizedError, Hashable, Sendable {
+    /// The server explicitly challenged the app with WWW-Authenticate: BitChord.
+    case verificationRequired
     /// Android `AddonException`: the addon or its URL is wrong in a way retrying won't fix.
     case rejected(String)
     /// Android `AddonUnavailable`: down, overloaded, rate limiting. Worth asking again next track.
@@ -16,6 +18,7 @@ public enum AddonError: LocalizedError, Hashable, Sendable {
 
     public var errorDescription: String? {
         switch self {
+        case .verificationRequired: return AddonClient.bitChordAuthUnsupportedReason
         case .rejected(let reason), .unavailable(let reason): return reason
         case .notFound: return "Not held by this addon"
         }
@@ -32,6 +35,7 @@ final class AddonClient: @unchecked Sendable {
     /// Where this addon lives, with `/manifest.json` and trailing slashes off.
     let baseUrl: String
 
+    private let leased: Bool
     private let session: URLSession
     private let sourceID: String?
     private let atmosWanted: @Sendable () async -> Bool
@@ -49,26 +53,28 @@ final class AddonClient: @unchecked Sendable {
     private var downUntil: Date = .distantPast
     private var troubles = 0
     /// Learned when an endpoint rejects requests with `401` + `WWW-Authenticate: BitChord`.
-    private var authRejectionReason: String?
+    private var authRejected = false
     /// The derived request parameters, per tier, with when they were derived. See `settings(for:)`.
     private var settingsMemo: [String: (at: Date, params: [(String, String)])] = [:]
     /// Long enough to cover one resolve's burst of settings calls, short enough that a fresh
     /// manifest (new TTL) is picked up on the very next look.
     private static let settingsMemoLifetime: TimeInterval = 1
 
-    var learnedAuthRejection: String? {
-        quietLock.withLock { authRejectionReason }
+    var learnedAuthRejection: Bool {
+        quietLock.withLock { authRejected }
     }
 
     init(
         baseUrl rawBaseUrl: String,
         session: URLSession,
         sourceID: String? = nil,
+        leased: Bool = false,
         atmosWanted: @escaping @Sendable () async -> Bool
     ) {
         baseUrl = Self.normalizeBase(rawBaseUrl)
         self.session = session
         self.sourceID = sourceID
+        self.leased = leased
         self.atmosWanted = atmosWanted
         let log: @Sendable (String) -> Void = { SourcesLog.d($0) }
         manifests = SharedCalls(ttl: Self.manifestTTL, log: log)
@@ -374,6 +380,10 @@ final class AddonClient: @unchecked Sendable {
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         request.setValue(BitChordHTTP.UserAgent.addon, forHTTPHeaderField: "User-Agent")
         request.timeoutInterval = Self.callTimeout
+        if leased {
+            request.cachePolicy = .reloadIgnoringLocalCacheData
+            request.setValue("no-store", forHTTPHeaderField: "Cache-Control")
+        }
         // During initial discovery SourceFormats already received the editor's routed session.
         let session = try sourceID.flatMap { try AddonProxyStore.shared.session(for: $0) } ?? self.session
         let data: Data
@@ -414,8 +424,10 @@ final class AddonClient: @unchecked Sendable {
             throw AddonError.unavailable("This addon is rate limiting BitChord")
         default:
             let failure = Self.httpError(status: status, response: response as? HTTPURLResponse)
-            if case .rejected(let reason) = failure, reason == Self.bitChordAuthUnsupportedReason {
-                quietLock.withLock { authRejectionReason = reason }
+            if failure == .verificationRequired {
+                quietLock.withLock { authRejected = true }
+            } else if leased, [401, 403, 410].contains(status) {
+                throw AddonRenewal.Refusal(reason: failure)
             }
             throw failure
         }
@@ -439,14 +451,14 @@ final class AddonClient: @unchecked Sendable {
             quietUntil = .distantPast
             downUntil = .distantPast
             troubles = 0
-            authRejectionReason = nil
+            authRejected = false
             settingsMemo = [:]
         }
     }
 
     /// Clears any recorded HTTP 401 BitChord verification rejection so the next probe or lookup asks live.
     func clearAuthRejection() {
-        quietLock.withLock { authRejectionReason = nil }
+        quietLock.withLock { authRejected = false }
     }
 
     /// Makes the next catalogue and stream lookups real requests without disturbing one in flight —
@@ -460,7 +472,7 @@ final class AddonClient: @unchecked Sendable {
     // MARK: Constants and URL helpers
 
     static let bitChordAuthUnsupportedReason =
-        "Requires BitChord app verification (not supported on iOS builds)"
+        "This addon requires app verification that BitChord for iOS can’t provide."
 
     /// Translates an unexpected non-2xx HTTP status into a specific ``AddonError``.
     static func httpError(status: Int, response: HTTPURLResponse?) -> AddonError {
@@ -468,8 +480,8 @@ final class AddonClient: @unchecked Sendable {
             let challenge = response?.value(forHTTPHeaderField: "WWW-Authenticate")?
                 .trimmingCharacters(in: .whitespacesAndNewlines)
                 .lowercased()
-            if challenge?.hasPrefix("bitchord") == true {
-                return .rejected(bitChordAuthUnsupportedReason)
+            if challenge?.prefix(while: { !$0.isWhitespace && $0 != "," }) == "bitchord" {
+                return .verificationRequired
             }
             return .rejected("HTTP 401 — Unauthorized")
         }

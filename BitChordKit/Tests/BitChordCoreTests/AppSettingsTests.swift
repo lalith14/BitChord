@@ -327,7 +327,7 @@ final class AppSettingsTests: XCTestCase {
         XCTAssertEqual(defaults.string(forKey: "audio_quality_cellular"), "MEDIUM")
         XCTAssertEqual(defaults.integer(forKey: "repeat_mode"), 1)
         XCTAssertEqual(defaults.string(forKey: "equalizer_bands"), "1.0,2.0,3.0,4.0,5.0,6.0,7.0")
-        XCTAssertEqual(defaults.string(forKey: "lyrics_source_order")?.hasPrefix("BINI_LYRICS,BETTER_LYRICS,"), true)
+        XCTAssertEqual(defaults.string(forKey: "lyrics_source_order")?.hasPrefix("LRC_RED,BINI_LYRICS,BETTER_LYRICS,"), true)
     }
 
     func testCredentialsGoToTheCredentialStoreNotUserDefaults() {
@@ -393,8 +393,11 @@ final class AppSettingsTests: XCTestCase {
         XCTAssertEqual(s.equalizerBalance, 1)
         s.audioCacheLimitBytes = 1
         XCTAssertEqual(s.audioCacheLimitBytes, AppSettings.defaultAudioCacheLimitBytes, "the floor is the default, not zero")
-        s.audioCacheLimitBytes = .max
+        s.audioCacheLimitBytes = AppSettings.maxAudioCacheLimitBytes + 1
         XCTAssertEqual(s.audioCacheLimitBytes, AppSettings.maxAudioCacheLimitBytes)
+        s.audioCacheLimitBytes = .max
+        XCTAssertEqual(s.audioCacheLimitBytes, AppSettings.unlimitedAudioCacheLimitBytes)
+        XCTAssertEqual(makeSettings().audioCacheLimitBytes, Int64.max)
         XCTAssertEqual(makeSettings().lyricsOffsetMs, -5_000, "the clamped value is what persisted")
     }
 

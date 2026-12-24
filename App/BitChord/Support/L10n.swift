@@ -644,6 +644,8 @@ enum L10n {
     /// French
     static var french: String { tr("french") }
     /// Full-screen cover art
+    static var portraitCoverArt: String { tr("portrait_cover_art") }
+
     static var fullScreenCoverArt: String { tr("full_screen_cover_art") }
     /// Fills the player and offers a portrait cover for the Lock Screen on supported iPhones
     static var fullScreenCoverArtSubtitle: String { tr("full_screen_cover_art_subtitle") }
@@ -1127,7 +1129,7 @@ enum L10n {
     static var lyricsRomanizationUnavailable: String { tr("lyrics_romanization_unavailable") }
     /// Romanized pronunciation
     static var lyricsRomanized: String { tr("lyrics_romanized") }
-    /// Lyrics saved with this download
+    /// Lyrics from this file
     static var lyricsSavedWithDownload: String { tr("lyrics_saved_with_download") }
     /// Share lyrics
     static var lyricsShareTitle: String { tr("lyrics_share_title") }

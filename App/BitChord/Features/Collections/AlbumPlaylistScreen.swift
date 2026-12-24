@@ -73,7 +73,7 @@ struct AlbumPlaylistScreen: View {
         .modifier(DetailBar(state: bar, title: page.title, showsSystemBackground: false))
         .navigationBarTitleDisplayMode(.inline)
         .onChange(of: page.thumbnailUrl) { failedCover = nil }
-        .onChange(of: SpotifyBrowse.playlistId(from: browseId) == nil ? nil : model.spotifyAccount.sessionID) {
+        .onChange(of: SpotifyBrowse.playlistId(from: browseId) == nil ? nil : model.spotifyConnection) {
             dismiss()
         }
         .onDisappear {

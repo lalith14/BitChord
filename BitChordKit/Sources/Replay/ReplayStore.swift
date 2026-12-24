@@ -36,6 +36,7 @@ public struct ReplayTrackEntry: Codable, Hashable, Sendable {
     public var ms: Int64
     public var plays: Int
     public var last: Int64
+    public var podcast = false
     public var days: [String: ReplayDayStats]
 
     public init(
@@ -68,11 +69,13 @@ public struct ReplayTrackEntry: Codable, Hashable, Sendable {
         ms = try c.decodeIfPresent(Int64.self, forKey: .ms) ?? 0
         plays = try c.decodeIfPresent(Int.self, forKey: .plays) ?? 0
         last = try c.decodeIfPresent(Int64.self, forKey: .last) ?? 0
+        podcast = try c.decodeIfPresent(Bool.self, forKey: .podcast) ?? false
         days = try c.decodeIfPresent([String: ReplayDayStats].self, forKey: .days) ?? [:]
     }
 
     /// Folds `other` into this entry. Missing metadata fills in from whoever has it; totals add.
     public mutating func absorb(_ other: ReplayTrackEntry) {
+        podcast = podcast || other.podcast
         ms += other.ms
         plays += other.plays
         last = max(last, other.last)

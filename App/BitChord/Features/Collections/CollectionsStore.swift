@@ -933,6 +933,8 @@ final class CollectionsStore {
     /// The album, artist and playlist pages that are open, by browse id.
     private(set) var pages: [String: DetailPage] = [:]
     @ObservationIgnored private var pageGeneration: [String: Int] = [:]
+    @ObservationIgnored private var spotifyFetchTasks: [String: Task<Void, Never>] = [:]
+    @ObservationIgnored private var spotifyDownloadRequests: Set<String> = []
     @ObservationIgnored private var spotifyMatchTasks: [String: Task<Void, Never>] = [:]
     private(set) var loadingPages: Set<String> = []
     /// Remains set after an interrupted continuation, even when the loading task has finished.
@@ -951,6 +953,7 @@ final class CollectionsStore {
     /// Opens a page: drawn at once from what the card or row knew, then filled in (MainViewModel's
     /// `openDetail`), and a long track list followed to its end behind the reader (`fillIn`).
     func openPage(_ browseId: String, seed: BrowseItem?, type fallback: BrowseType) async {
+        spotifyFetchTasks.removeValue(forKey: browseId)?.cancel()
         spotifyMatchTasks[browseId]?.cancel()
         spotifyMatchTasks[browseId] = nil
         let type = BrowseType.of(browseId: browseId, fallback: seed?.type ?? fallback)
@@ -980,7 +983,13 @@ final class CollectionsStore {
         } else if let downloaded = service.downloadedPlaylistSongs(browseId) {
             loaded.songs = downloaded.isEmpty ? .error(L10n.downloadedPlaylistEmpty) : .success(downloaded)
         } else if let spotifyPlaylistId = SpotifyBrowse.playlistId(from: browseId) {
-            await openSpotifyPlaylist(browseId: browseId, playlistId: spotifyPlaylistId, generation: generation)
+            // A download requested while the first page is visible must also wait for later pages.
+            let fetch = Task {
+                await self.openSpotifyPlaylist(browseId: browseId, playlistId: spotifyPlaylistId, generation: generation)
+            }
+            spotifyFetchTasks[browseId] = fetch
+            await fetch.value
+            if pageGeneration[browseId] == generation { spotifyFetchTasks[browseId] = nil }
             return
         } else if type == .artist {
             do {
@@ -1430,6 +1439,41 @@ final class CollectionsStore {
             switch self {
             case .message(let text): return text
             }
+        }
+    }
+
+    /// A Spotify menu snapshot can contain only the first page and a mix of resolved
+    /// rows and temporary IDs. Join the existing work, then read the final page once.
+    func downloadSpotifyPlaylist(_ item: BrowseItem, sort: SongSort, sessionIsCurrent: () -> Bool) async {
+        let id = item.browseId
+        guard sessionIsCurrent(), spotifyDownloadRequests.insert(id).inserted else { return }
+        defer { spotifyDownloadRequests.remove(id) }
+        let listener = service.listenerKey
+        if spotifyFetchTasks[id] != nil || pages[id]?.songs.value?.contains(where: SpotifySongMarker.isPending) != false {
+            notify(L10n.spotifyMatchingTracks, AppSymbol.clock)
+        }
+        if pages[id]?.songs.value == nil, spotifyFetchTasks[id] == nil {
+            await openPage(id, seed: item, type: .playlist)
+        }
+        let generation = pageGeneration[id]
+        await spotifyFetchTasks[id]?.value
+        guard !Task.isCancelled, pageGeneration[id] == generation else { return }
+        await spotifyMatchTasks[id]?.value
+        guard !Task.isCancelled, sessionIsCurrent(), listener == service.listenerKey,
+              pageGeneration[id] == generation else { return }
+        guard let rows = pages[id]?.songs.value, !rows.contains(where: SpotifySongMarker.isPending) else {
+            notify(L10n.tr("spotify_retry"), AppSymbol.error)
+            return
+        }
+        let playable = SpotifySongMarker.playableSongs(in: rows)
+        if !playable.isEmpty {
+            switch await songs(for: item, known: playable.sortedForDetail(sort)) {
+            case .success(let tracks): downloadAll(tracks, item: item)
+            case .failure(let error): notify(error.text, AppSymbol.error)
+            }
+        }
+        if rows.count > playable.count {
+            notify(L10n.spotifyImportUnmatched(rows.count - playable.count), AppSymbol.error)
         }
     }
 

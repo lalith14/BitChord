@@ -17,19 +17,10 @@ struct SpotifyLibraryScreen: View {
     @State private var showingSpdcSetup = false
     @State private var needsSignIn = false
     @State private var loadID = UUID()
-    @State private var loadedConnection: Connection?
-
-    private enum Connection: Equatable {
-        case oauth(Int)
-        case saved(Int)
-    }
+    @State private var loadedConnection: AppModel.SpotifyConnection?
 
     private var store: CollectionsStore { CollectionsStore.shared(for: model) }
-    private var connection: Connection? {
-        if let id = model.spotifyAccount.sessionID { return .oauth(id) }
-        let saved = settings.spotifySpdcToken.trimmingCharacters(in: .whitespacesAndNewlines)
-        return saved.isEmpty ? nil : .saved(saved.hashValue)
-    }
+    private var connection: AppModel.SpotifyConnection? { model.spotifyConnection }
 
     var body: some View {
         Group {

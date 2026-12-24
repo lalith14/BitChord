@@ -103,12 +103,14 @@ public final class YouTubeAccountManager {
     /// the answer is usually in hand before the first request needs it.
     public func restore() async {
         let restored = store.activeSession
-        if let restored, store.activeAccountId == nil {
+        // Older builds could replace a placeholder in the session but leave
+        // the separate selection key pointing at the removed profile.
+        if let restored, store.activeAccountId != restored.accountId || store.activeProfileId != restored.activeProfileId {
             store.select(accountId: restored.accountId, profileId: restored.activeProfileId)
         }
         accounts = store.sessions
         activeAccountId = restored?.accountId
-        activeProfileId = store.activeProfileId
+        activeProfileId = restored?.activeProfileId
         isSignedIn = store.isSignedIn
         selectedChannelKey = restored?.activeProfileId
         selectedChannelName = restored?.activeProfile?.name
@@ -226,13 +228,19 @@ public final class YouTubeAccountManager {
         guard let source = accounts.first(where: { $0.accountId == accountId }),
               let profile = supplied ?? source.profiles.first(where: { $0.profileId == profileId }) else { return }
         if accountId == activeAccountId && profile.profileId == activeProfileId { return }
-        let switchedAccount = accountId != activeAccountId
         var updated = source
-        // In place, so the selector order stays put (see YouTubeAuthStore.upsertSession).
         updated.profiles = source.profiles.replacingOrAppending(profile, by: \.profileId)
+        await activateProfile(profile, in: updated)
+    }
+
+    /// Manual selection and placeholder replacement must install the same
+    /// identity in the registry, the switcher and the request client.
+    private func activateProfile(_ profile: YouTubeProfile, in session: GoogleAccountSession) async {
+        let accountId = session.accountId
+        let switchedAccount = accountId != activeAccountId
+        var updated = session
         updated.activeProfileId = profile.profileId
         store.upsertSession(updated)
-        store.select(accountId: accountId, profileId: profile.profileId)
         accounts = store.sessions
         activeAccountId = accountId
         activeProfileId = profile.profileId
@@ -241,6 +249,7 @@ public final class YouTubeAccountManager {
         account = nil
         if switchedAccount { channels = [] }
         await client.activate(cookie: updated.cookie, profile: profile)
+        guard activeAccountId == accountId, activeProfileId == profile.profileId else { return }
         onIdentityChange?(.profileSelected(YouTubeProfileRef(accountId: accountId, profileId: profile.profileId)))
     }
 
@@ -319,7 +328,7 @@ public final class YouTubeAccountManager {
         let identity = listenerKey
         guard let listed = try? await repository.accountChannels(), identity == listenerKey else { return }
         channels = listed
-        persistDetectedProfiles(listed)
+        await persistDetectedProfiles(listed)
     }
 
     /// Merges listed channels into the active login's profiles.
@@ -328,8 +337,8 @@ public final class YouTubeAccountManager {
     /// the pageId/dataSyncId Google reports once the channel is live. When Google reports channels,
     /// that placeholder is stale and dropped. An empty response (no channel yet, or a transient miss)
     /// must never drop it — nor erase the active selection.
-    func persistDetectedProfiles(_ listed: [AccountChannel]) {
-        guard let accountId = activeAccountId,
+    func persistDetectedProfiles(_ listed: [AccountChannel]) async {
+        guard !listed.isEmpty, let accountId = activeAccountId,
               let current = store.sessions.first(where: { $0.accountId == accountId }) else { return }
         let detected = listed.map { channel in
             YouTubeProfile(
@@ -342,9 +351,7 @@ public final class YouTubeAccountManager {
                 isBrandAccount: channel.pageId != nil
             )
         }
-        let stalePlaceholders: Set<String> = detected.isEmpty
-            ? []
-            : Set(current.profiles.filter(\.isPlaceholder).map(\.profileId))
+        let stalePlaceholders = Set(current.profiles.filter(\.isPlaceholder).map(\.profileId))
         // The same set of profiles Android keeps, merged in place rather than re-appended so the
         // selector order stays put. A listed channel carries no jar entry; the one captured for it
         // (if any) still applies — the list only ever names channels of this same login.
@@ -355,19 +362,25 @@ public final class YouTubeAccountManager {
             }
             profiles = profiles.replacingOrAppending(channel, by: \.profileId)
         }
-        let selected: String?
-        if let active = current.activeProfileId, !stalePlaceholders.contains(active) {
-            selected = active
-        } else if let active = current.activeProfileId, stalePlaceholders.contains(active) {
-            selected = detected.count == 1 ? detected[0].profileId : nil
-        } else {
-            selected = nil
-        }
         var updated = current
         updated.profiles = profiles
-        updated.activeProfileId = selected ?? profiles.first?.profileId
-        store.upsertSession(updated, activate: false)
-        accounts = store.sessions
+        if let active = current.activeProfileId, !stalePlaceholders.contains(active) {
+            // An incomplete listing must not switch an existing listener.
+            store.upsertSession(updated, activate: false)
+            accounts = store.sessions
+            return
+        }
+
+        // With no surviving choice, prefer the channel marked active by Google
+        // or the sole listed channel. Otherwise keep the stable selector order.
+        let preferred = listed.firstIndex(where: \.activeOnWeb).map { detected[$0].profileId }
+            ?? (detected.count == 1 ? detected.first?.profileId : nil)
+        guard let index = profiles.firstIndex(where: { $0.profileId == preferred }) ?? profiles.indices.first else { return }
+        // The placeholder may be our only record of the login's cookie jar slot.
+        if updated.profiles[index].authUser == nil {
+            updated.profiles[index].authUser = current.activeProfile?.authUser
+        }
+        await activateProfile(updated.profiles[index], in: updated)
     }
 
     /// Fetches the active identity's profile, and names the chosen channel with it.

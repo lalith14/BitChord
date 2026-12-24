@@ -83,7 +83,9 @@ enum LyricsDemo {
     static func repository(topAnswers: Bool = true) -> LyricsRepository {
         var overrides: [LyricsSource: any LyricsProvider] = [:]
         for source in LyricsSource.allCases { overrides[source] = Provider(lines: nil) }
-        overrides[.biniLyrics] = Provider(lines: topAnswers ? wordSynced : nil, delay: .milliseconds(80))
+        // Let the runner-up answer first so the fixture exercises priority over speed.
+        overrides[.lrcRed] = Provider(lines: topAnswers ? wordSynced : nil, delay: .milliseconds(80))
+        overrides[.biniLyrics] = Provider(lines: wordSynced, delay: .milliseconds(20))
         overrides[.betterLyrics] = Provider(lines: wordSynced, delay: .milliseconds(20))
         overrides[.lrcLib] = Provider(lines: wordSynced.map { LyricLine(timeMs: $0.timeMs, text: $0.text) }, delay: .milliseconds(10))
         overrides[.simpMusic] = Provider(lines: wordSynced, delay: .seconds(120))

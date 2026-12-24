@@ -19,7 +19,7 @@ protocol ReplayDataSource: Sendable {
 struct LiveReplayDataSource: ReplayDataSource {
     let stats: ReplayListeningStats
     /// Runs once a summary is built, which queues the artists on the page for lookup.
-    var onSummary: @MainActor () -> Void = {}
+    var onSummary: @MainActor @Sendable () -> Void = {}
 
     func summary(for period: ReplayPeriod) async -> ReplaySummary {
         // Merging the month files is disk work: off the main thread.
@@ -271,15 +271,10 @@ enum ReplayText {
         return lines
     }
 
-    /// Whether a genre chart can be drawn at all on this build and these settings (Android's
-    /// `ArtistFacts.genresAvailable`): the setting is on and there is a Last.fm key to ask with.
-    @MainActor static func genresAvailable(settings: AppSettings, bundle: Bundle = .main) -> Bool {
-        let bundled = (bundle.object(forInfoDictionaryKey: "LASTFM_API_KEY") as? String ?? "")
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-        let overrideKey = settings.lastfmApiKey.trimmingCharacters(in: .whitespacesAndNewlines)
-        let effectiveKey = overrideKey.isEmpty ? bundled : overrideKey
-        return settings.replayGenres && !effectiveKey.isEmpty
+    @MainActor static func genresAvailable(settings: AppSettings) -> Bool {
+        settings.replayGenres
     }
+
 }
 
 /// How far down each chart the page goes: a top five is a result, a top ten is a list.

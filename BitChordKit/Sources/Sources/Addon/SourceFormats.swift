@@ -61,6 +61,7 @@ public enum SourceFormats {
             SourcesLog.d("identify(\(AddonClient.redact(base))) — no manifest, but /search answered")
             return .addon(manifest: synthesised(base), baseUrl: base)
         case .failure(let failure as AddonAddress.Failure): throw failure
+        case .failure(AddonError.verificationRequired): throw AddonError.verificationRequired
         case .failure: break
         }
         // What was actually found beats the transport error from a URL the user never typed.

@@ -90,6 +90,7 @@ extension AppSettings {
         case hideHomeMoods = "hide_home_moods"
         case squareVideoThumbnails = "square_video_thumbnails"
         case fullBleedArtwork = "full_bleed_artwork"
+        case portraitCoverArt = "portrait_cover_art"
         case fullBleedDetailArtwork = "full_bleed_detail_artwork"
         case showTotalDuration = "show_total_duration"
         case legacyMeshGradient = "legacy_mesh_gradient"

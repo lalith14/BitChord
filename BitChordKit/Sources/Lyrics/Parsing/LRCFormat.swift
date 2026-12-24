@@ -20,6 +20,7 @@ public enum LRCFormat {
                 timeMs: row.timeMs,
                 text: EnhancedLRC.decodeEntities(wordStamp.replacing(in: row.body, with: "")).kTrimmed,
                 words: wordRuns(row.body),
+                background: row.background,
                 alignment: row.alignment
             )
         }
@@ -45,12 +46,43 @@ public enum LRCFormat {
         let body: String
         let singer: String?
         var alignment: LyricAlignment
+        var background: LyricLine?
+
+        mutating func appendBacking(_ text: String, words: [LyricWord]) {
+            let start = words.first?.startMs ?? timeMs
+            if let earlier = background {
+                // A partial word list would highlight the wrong characters in the combined text.
+                background = LyricLine(timeMs: min(earlier.timeMs, start),
+                                       text: earlier.text + " " + text,
+                                       words: earlier.isWordSynced && !words.isEmpty ? earlier.words + words : [])
+            } else {
+                background = LyricLine(timeMs: start, text: text, words: words)
+            }
+        }
     }
 
     /// Both readers assign sides in playback order, including repeated chorus stamps.
     static func rows(in lrc: String) -> [Row] {
         var rows = [Row]()
+        var leadStart = 0
         for line in lrc.kLines {
+            // Attach before sorting, while repeated stamps from one source row are contiguous.
+            if let tag = backgroundTag.matchEntire(line.kTrimmed) {
+                let body = tag.groupValues[1]
+                let text = EnhancedLRC.decodeEntities(wordStamp.replacing(in: body, with: "")).kTrimmed
+                guard leadStart < rows.count, !text.isEmpty else { continue }
+                let words = wordRuns(body)
+                let leads = leadStart..<rows.count
+                if let start = words.first?.startMs {
+                    // Absolute timing belongs to just one occurrence of a repeated chorus.
+                    let owner = leads.filter { rows[$0].timeMs <= start }
+                        .max { rows[$0].timeMs < rows[$1].timeMs } ?? leadStart
+                    rows[owner].appendBacking(text, words: words)
+                } else {
+                    for index in leads { rows[index].appendBacking(text, words: []) }
+                }
+                continue
+            }
             guard let first = stamp.firstMatch(in: line) else { continue }
             var stamps = [first]
             var end = first.end
@@ -66,6 +98,7 @@ public enum LRCFormat {
             let voice = voiceTag.firstMatch(in: body)
             let singer = voice?.groupValues[1].lowercased()
             if let voice { body = body.kSubstring(from: voice.end).kTrimmedStart }
+            leadStart = rows.count
             for match in stamps {
                 let time = milliseconds(match.groupValues[1], match.groupValues[2], match.groupValues[3])
                 rows.append(Row(timeMs: time, body: body, singer: singer, alignment: right ? .end : .start))
@@ -99,14 +132,14 @@ public enum LRCFormat {
                 EnhancedLRC.decodeEntities(body.kSubstring(mark.end, until))
             )
         }
-        return runs.enumerated().compactMap { index, run in
+        let timed = runs.enumerated().map { index, run in
             let (startMs, text) = run
-            if text.kIsBlank { return nil }
             // The next run's stamp is this word's end — including when that run is the
             // closing terminator, which is the only thing that gives the last word an end.
             let endMs = runs.kGet(index + 1)?.0 ?? startMs
-            return LyricWord(startMs: startMs, endMs: max(endMs, startMs), text: text.kTrimmed)
+            return LyricWord(startMs: startMs, endMs: max(endMs, startMs), text: text)
         }
+        return LyricWord.mergedRuns(timed)
     }
 
     /// Two digits mean centiseconds, three mean milliseconds.
@@ -122,6 +155,7 @@ public enum LRCFormat {
     // Three minute digits, not two: `stampText` writes `[100:00.00]` for a line past 99 minutes
     // rather than wrapping it, and a reader that couldn't take that back would lose the line.
     private static let stamp = LyricsRegex(#"\[([0-9]{1,3}):([0-9]{2})[.:]([0-9]{2,3})\]"#)
+    private static let backgroundTag = LyricsRegex(#"\[bg:(.*)\]"#, caseInsensitive: true)
     private static let voiceTag = LyricsRegex(#"^([vV][0-9]+):"#)
     private static let wordStamp = LyricsRegex(#"<([0-9]{1,3}):([0-9]{2})[.:]([0-9]{2,3})>"#)
 

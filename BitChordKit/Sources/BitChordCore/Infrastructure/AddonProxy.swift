@@ -92,6 +92,7 @@ public struct AddonProxy: Equatable, Sendable {
 /// A nil ID denotes the default for addons. Each override is keyed by the stable source ID,
 /// never a URL, since independent sources can return links to the very same CDN.
 public final class AddonProxyStore: @unchecked Sendable {
+    public enum SaveResult: Sendable { case saved, sessionOnly }
     public static let shared = AddonProxyStore(isNetwork: false)
     public static let network = AddonProxyStore(isNetwork: true)
     private let isNetwork: Bool
@@ -99,6 +100,7 @@ public final class AddonProxyStore: @unchecked Sendable {
     private let keychain = KeychainStore()
     private let defaults = UserDefaults.standard
     private var sessions: [String: URLSession] = [:]
+    private var temporaryCredentials: [UUID: Credentials] = [:]
 
     private struct Record: Codable {
         let mode: AddonProxy.Mode
@@ -106,6 +108,7 @@ public final class AddonProxyStore: @unchecked Sendable {
         let host: String
         let port: String
         let credentialID: UUID?
+        let sessionOnly: Bool?
     }
 
     private struct Credentials: Codable {
@@ -138,10 +141,24 @@ public final class AddonProxyStore: @unchecked Sendable {
         result.host = record.host
         result.port = record.port
         if includeCredentials, let token = record.credentialID {
-            guard let data = try keychain.data(forKey: "addonProxy." + token.uuidString) else {
-                throw AddonProxy.Failure.credentials
+            let pair: Credentials
+            if record.sessionOnly == true {
+                // The route must remain mandatory after restart, even though
+                // the user has to supply its credentials again.
+                guard let temporary = temporaryCredentials[token] else { throw AddonProxy.Failure.credentials }
+                pair = temporary
+            } else {
+                do {
+                    guard let data = try keychain.data(forKey: "addonProxy." + token.uuidString) else {
+                        throw AddonProxy.Failure.credentials
+                    }
+                    pair = try JSONDecoder().decode(Credentials.self, from: data)
+                } catch let error as KeychainError where error.isUnavailable {
+                    // Keep the saved route intact. The editor can offer re-entry
+                    // without resetting the proxy or allowing direct traffic.
+                    throw AddonProxy.Failure.credentials
+                }
             }
-            let pair = try JSONDecoder().decode(Credentials.self, from: data)
             result.username = pair.username
             result.password = pair.password
         }
@@ -152,34 +169,45 @@ public final class AddonProxyStore: @unchecked Sendable {
         try lock.withLock { try read(id, includeCredentials: includeCredentials) }
     }
 
-    public func save(_ draft: AddonProxy, for id: String?) throws {
+    @discardableResult
+    public func save(_ draft: AddonProxy, for id: String?) throws -> SaveResult {
         guard !isNetwork || (id == nil && draft.mode != .inherit) else { throw AddonProxy.Failure.unavailable }
         try draft.validate()
-        let stale: URLSession? = try lock.withLock {
+        let (stale, result) = try lock.withLock { () throws -> (URLSession?, SaveResult) in
             // Only an explicit save can replace a damaged record. Requests must still fail closed.
-            let old = try? record(id)?.credentialID
+            let old = try? record(id)
             let name = key(id)
             let credentialID = draft.mode == .custom && !draft.username.isEmpty ? UUID() : nil
+            var result = SaveResult.saved
             if draft.mode == (isNetwork ? .direct : .inherit) {
                 defaults.removeObject(forKey: name)
             } else {
-                let route = Record(mode: draft.mode, transport: draft.transport,
-                                   host: draft.mode == .custom ? draft.host.trimmingCharacters(in: .whitespacesAndNewlines) : "",
-                                   port: draft.mode == .custom ? draft.port : "", credentialID: credentialID)
-                let encoded = try JSONEncoder().encode(route)
                 if let credentialID {
                     let pair = Credentials(username: draft.username, password: draft.password)
-                    try keychain.setData(JSONEncoder().encode(pair), forKey: "addonProxy." + credentialID.uuidString)
+                    let data = try JSONEncoder().encode(pair)
+                    if try !keychain.setDataIfAvailable(data, forKey: "addonProxy." + credentialID.uuidString) {
+                        temporaryCredentials[credentialID] = pair
+                        result = .sessionOnly
+                    }
                 }
-                defaults.set(encoded, forKey: name)
+                let route = Record(mode: draft.mode, transport: draft.transport,
+                                   host: draft.mode == .custom ? draft.host.trimmingCharacters(in: .whitespacesAndNewlines) : "",
+                                   port: draft.mode == .custom ? draft.port : "", credentialID: credentialID,
+                                   sessionOnly: result == .sessionOnly ? true : nil)
+                defaults.set(try JSONEncoder().encode(route), forKey: name)
             }
-            if let old {
-                do { try keychain.removeValue(forKey: "addonProxy." + old.uuidString) }
-                catch { DebugLog.w("AddonProxy", "Could not remove a retired proxy credential") }
+            if let token = old?.credentialID {
+                if old?.sessionOnly == true {
+                    temporaryCredentials.removeValue(forKey: token)
+                } else {
+                    do { try keychain.removeValue(forKey: "addonProxy." + token.uuidString) }
+                    catch { DebugLog.w("AddonProxy", "Could not remove a retired proxy credential") }
+                }
             }
-            return sessions.removeValue(forKey: name)
+            return (sessions.removeValue(forKey: name), result)
         }
         stale?.invalidateAndCancel()
+        return result
     }
 
     /// Nil is an intentional direct route. An unreadable or invalid route always throws.

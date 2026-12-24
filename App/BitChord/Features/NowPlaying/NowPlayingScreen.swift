@@ -19,6 +19,7 @@ import Theming
 ///
 /// Swipe the artwork sideways to skip, down to close, up to open the queue.
 struct NowPlayingScreen: View {
+    var onSearch: () -> Void = {}
     @Environment(PlayerController.self) private var player
     @Environment(AppRouter.self) private var router
     @Environment(AppModel.self) private var app
@@ -83,6 +84,18 @@ struct NowPlayingScreen: View {
         // A container: without this the screen identifier lands on every child and hides theirs.
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("screen.nowPlaying")
+        .modifier(PlayerShortcuts(
+            enabled: model.sheet == nil && !lyricsShare.picking,
+            search: onSearch,
+            lyrics: { withAnimation(NowPlayingMotion.collapse) { model.panes.toggleLyrics() } },
+            escape: {
+                if model.panes.panelOpen {
+                    withAnimation(NowPlayingMotion.collapse) { model.panes.showMain() }
+                } else {
+                    router.nowPlaying.close()
+                }
+            }
+        ))
         .accessibilityAction(.escape) {
             if model.sheet == .songActions {
                 model.sheet = nil
@@ -388,26 +401,37 @@ private struct PortraitPlayer: View {
         let moving = router.nowPlaying.isMoving
         let hero = fillsWindow && router.nowPlaying.isBanner(live: heroMode)
         let bannerHeight = sleeveFrame == .zero ? 0 : sleeveFrame.maxY + NowPlayingLayout.artTitleGap / 2
+        // Android labels this 4:3 but draws a portrait frame, four units high for three wide.
+        // Keep the deck anchored to the original sleeve and wait for a clip's decoded aspect.
+        let portrait = hero && settings.fullBleedArtwork && settings.portraitCoverArt && !song.isVideo &&
+            (model.canvas.canvas == nil || (model.canvas.aspect > 0 && model.canvas.aspect < 1))
+        let heroHeight = portrait ? max(bannerHeight, min(size.height, size.width * 4 / 3)) : bannerHeight
+        let resize: Animation? = reduceAnimation ? nil : .timingCurve(0.4, 0, 0.2, 1, duration: 0.42)
         let spread = self.spread
         let deckShown = model.panes.deckShown(picking: lyricsShare?.picking ?? false)
         ZStack(alignment: .top) {
-            backdrop(main: main, seam: hero ? bannerHeight : 0)
+            backdrop(main: main, seam: hero ? heroHeight : 0)
+                .animation(resize, value: portrait)
                 .dockFade()
             if hero, bannerHeight > 0 {
                 PlayerHeroBanner(
                     image: artworkImage,
+                    extendsBehindTitle: heroHeight > bannerHeight,
                     canvas: main ? model.canvas.canvas : nil,
                     // Intent, not the audio's every stall: read here, those flips re-ran the whole
                     // layout's body while a song loaded.
                     isPlaying: player.playWhenReady,
                     pausedForTransition: moving || model.sheet != nil,
                     onCanvasRendered: { model.canvas.rendered = $0 },
+                    onCanvasAspect: { model.canvas.aspect = $0 },
                     onCanvasFrame: canvasFrameHandler(main: main)
                 )
                 .docked(
-                    open: CGRect(x: 0, y: 0, width: size.width, height: bannerHeight),
-                    shape: ArtworkShape(corner: 0, castsShadow: false, dissolves: true)
+                    open: CGRect(x: 0, y: 0, width: size.width, height: heroHeight),
+                    shape: ArtworkShape(corner: 0, castsShadow: false, dissolves: true,
+                                        fadeFraction: NowPlayingLayout.heroFadeFraction * bannerHeight / heroHeight)
                 )
+                .animation(resize, value: portrait)
                 .opacity(main ? 1 : 0)
                 .animation(NowPlayingMotion.collapse, value: main)
                 // Under the handle and the scrim until the player has faded out, then over it: raised
@@ -762,7 +786,8 @@ private struct PortraitPlayer: View {
             let towardsNext = PlayerSkipSwipe.outcome(translation: model.swipeTranslation > 0 ? PlayerSkipSwipe.threshold : -PlayerSkipSwipe.threshold,
                                                 controlsLocked: false, rightToLeft: layoutDirection == .rightToLeft) == .next
             let enabled = towardsNext ? player.hasNext : player.hasPrevious
-            Image(systemName: towardsNext ? "forward.fill" : "backward.fill")
+            Image(systemName: towardsNext ? AppSymbol.next : AppSymbol.previous)
+                .flipsForRightToLeftLayoutDirection(true)
                 .font(.footnote)
                 .foregroundStyle(.white)
                 .opacity(min(travel / PlayerSkipSwipe.threshold, 1) * (enabled ? 0.85 : 0.3))
