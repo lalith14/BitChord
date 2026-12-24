@@ -15,13 +15,23 @@
       "localizedDescription": "Listen on iPhone and iPad with synced lyrics, offline downloads and Listen Together rooms. Import local tracks from Files or connect to your SMB and WebDAV music libraries.",
       "iconURL": "https://raw.githubusercontent.com/lalith14/BitChord/main/docs/assets/bitchord-icon-192.png",
       "version": "1.8.0",
-      "versionDate": "2026-12-24T04:31:39Z",
-      "versionDescription": "What's new in this build:\n• When YouTube refuses a song, the app now gets a new visitor ID and tries again straight away\n• Fixed a backup way of asking YouTube that never worked\n• If YouTube refuses everything, the app tries again after 1 minute instead of 10, or as soon as you switch between Wi-Fi and mobile\n• Smaller app: leftover test code and two unused files are gone\n\nVersion 1.8.0 (40), the same number as the original BitChord 1.8.0, so Feather won't show it as an update over that one: install it from this source to get these changes.\n\nInstall: in Feather, sign it with the same certificate as your installed BitChord and install it over the existing app (don't delete the old one, or your downloads and settings go with it).",
-      "downloadURL": "https://github.com/lalith14/BitChord/releases/download/lalith-1.8.0-40-9fc9c8c/BitChord-1.8.0-40-9fc9c8c.ipa",
-      "size": 45387611,
-      "sha256": "a03da5b758f352c24828319dfb5909ccfa865cb53090ba2589da727ae8d89c47",
+      "versionDate": "2026-12-24T09:17:33Z",
+      "versionDescription": "What's new in this build:\n• With \"Always\", songs start in lossless when your add-on has them ready within 2 seconds. If not, YouTube plays straight away\n• Your add-on is asked for the exact song, without searching first, so it answers sooner\n• Switching to lossless no longer stops the music, and lossless copies are no longer turned down for not saying how long they are\n• The next songs in your queue are found in lossless ahead of time, on mobile data too\n• A music video whose song version won't play goes back to the video instead of being skipped\n• YouTube is asked the way that works first\n• If YouTube refuses a new visitor ID as well, the app tries another after 1 minute instead of 10\n• A lossless file of the wrong length is no longer played, even when your add-on lists it as the right song\n• If a song freezes while lossless is getting ready, the app drops the switch and keeps the song going\n• Fixed songs failing one after another with \"Audio unavailable\" after YouTube didn't have one song\n• Your add-on is asked far less often, so its daily limit should last longer\n• When your add-on says it has reached its daily limit, the app stops asking it and goes straight to YouTube\n\nVersion 1.8.0 (43), the same number as the original BitChord 1.8.0, so Feather won't show it as an update over that one: install it from this source to get these changes.\n\nInstall: in Feather, sign it with the same certificate as your installed BitChord and install it over the existing app (don't delete the old one, or your downloads and settings go with it).",
+      "downloadURL": "https://github.com/lalith14/BitChord/releases/download/lalith-1.8.0-43-bb7152d/BitChord-1.8.0-43-bb7152d.ipa",
+      "size": 45440919,
+      "sha256": "a83a76c0dbf6937d5e26f3a48b0e8185b1eb6473fc7ec7a9ff0023a9fca5c101",
       "minOSVersion": "17.0",
       "versions": [
+        {
+          "version": "1.8.0",
+          "buildVersion": "43",
+          "date": "2026-12-24T09:17:33Z",
+          "localizedDescription": "What's new in this build:\n• With \"Always\", songs start in lossless when your add-on has them ready within 2 seconds. If not, YouTube plays straight away\n• Your add-on is asked for the exact song, without searching first, so it answers sooner\n• Switching to lossless no longer stops the music, and lossless copies are no longer turned down for not saying how long they are\n• The next songs in your queue are found in lossless ahead of time, on mobile data too\n• A music video whose song version won't play goes back to the video instead of being skipped\n• YouTube is asked the way that works first\n• If YouTube refuses a new visitor ID as well, the app tries another after 1 minute instead of 10\n• A lossless file of the wrong length is no longer played, even when your add-on lists it as the right song\n• If a song freezes while lossless is getting ready, the app drops the switch and keeps the song going\n• Fixed songs failing one after another with \"Audio unavailable\" after YouTube didn't have one song\n• Your add-on is asked far less often, so its daily limit should last longer\n• When your add-on says it has reached its daily limit, the app stops asking it and goes straight to YouTube\n\nVersion 1.8.0 (43), the same number as the original BitChord 1.8.0, so Feather won't show it as an update over that one: install it from this source to get these changes.\n\nInstall: in Feather, sign it with the same certificate as your installed BitChord and install it over the existing app (don't delete the old one, or your downloads and settings go with it).",
+          "downloadURL": "https://github.com/lalith14/BitChord/releases/download/lalith-1.8.0-43-bb7152d/BitChord-1.8.0-43-bb7152d.ipa",
+          "size": 45440919,
+          "sha256": "a83a76c0dbf6937d5e26f3a48b0e8185b1eb6473fc7ec7a9ff0023a9fca5c101",
+          "minOSVersion": "17.0"
+        },
         {
           "version": "1.8.0",
           "buildVersion": "40",
@@ -110,16 +120,6 @@
           "downloadURL": "https://github.com/lalith14/BitChord/releases/download/lalith-1.6.0-32-9aef8b7/BitChord-1.6.0-32-9aef8b7.ipa",
           "size": 54417039,
           "sha256": "68f2a1831ab84797a89c52071eea6190f86914a6ef84182198795a0d86314836",
-          "minOSVersion": "17.0"
-        },
-        {
-          "version": "1.5.0",
-          "buildVersion": "31",
-          "date": "2026-12-18T15:41:44Z",
-          "localizedDescription": "What's new in this build:\n• Fixed the Dynamic Island player cutting off its buttons: everything now fits, still close to iOS's own player size.\n• From the original developer: playlists over 50 songs save completely, bulk actions and offline sync see the whole playlist, a failed playlist delete is reported and the playlist kept, imported playlist changes are saved first, download folders show their full length, and clearer errors for backup and download files.\n• Settings is redesigned like the iPhone's own Settings: your account at the top, then 15 clear pages in 5 groups, each showing its current setting. Every option is still there, just easier to find, and search shows which page each result is on.\n• Every setting now has a clearer name and a one-line description in plain English, so it's easier to tell what each one does.\n\nVersion 1.5.0 (31), the same number as the original BitChord 1.5.0, so Feather won't show it as an update over that one: install it from this source to get these changes.\n\nInstall: in Feather, sign it with the same certificate as your installed BitChord and install it over the existing app (don't delete the old one, or your downloads and settings go with it).",
-          "downloadURL": "https://github.com/lalith14/BitChord/releases/download/lalith-1.5.0-31-f999a9d/BitChord-1.5.0-31-f999a9d.ipa",
-          "size": 54240696,
-          "sha256": "4a71d6d5d6ed03dc59fe036748fe042d3765247775507e4f0e83f7e1e049c597",
           "minOSVersion": "17.0"
         }
       ],
