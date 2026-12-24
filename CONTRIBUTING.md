@@ -123,6 +123,6 @@ A maintainer reviews and approves every pull request before it merges. Review lo
 
 BitChord for iOS is licensed under GPL-3.0. Everything you contribute, and every dependency, must be compatible with it. Files ported from Orchard keep their AGPL-3.0 headers; do not remove or weaken a licence header or a credit to another project.
 
-The app links AMSMB2 (including libsmb2) and ONNX Runtime. The latter enables local Automix analysis and Karaoke inference. It adds native code to the app. The separate 26.8 MB Karaoke model downloads on demand. Add a dependency only when the change requires it. A new dependency needs a reason in the pull request covering why it is necessary, its effect on app size, and its licence, and an entry in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
+The app links AMSMB2 (including libsmb2) and uses a local stub for ONNX Runtime. Add a dependency only when the change requires it. A new dependency needs a reason in the pull request covering why it is necessary, its effect on app size, and its licence, and an entry in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
 
 The app bundles the root `LICENSE`, `LICENSES/` and `THIRD-PARTY-NOTICES.md` directly. When adding a component, preserve its original notices and include any required licence texts. Check that the documents are readable offline in **Settings → About & Developer → Credits & Licenses** and that the release links to the corresponding source.

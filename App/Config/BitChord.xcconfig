@@ -11,7 +11,4 @@ SPOTIFY_CALLBACK_SCHEME = com.music.bitchord.spotify
 GOOGLE_DRIVE_CALLBACK_SCHEME = $(PRODUCT_BUNDLE_IDENTIFIER).drive
 // Supply BITCHORD_ANALYTICS_HOST in Local.xcconfig for builds that offer usage sharing.
 // Set LASTFM_RELAY_HOST in Local.xcconfig for BitChord-managed Last.fm browser login.
-// Pinned Android SCNet asset. Override these build settings for a mirror of the same weights.
-KARAOKE_MODEL_HOST = github.com
-KARAOKE_MODEL_PATH = /kushagrasinghx/BitChord/releases/download/v1.11.1/model_stems_scnet_q8.onnx
 #include? "../../Local.xcconfig"

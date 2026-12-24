@@ -369,16 +369,6 @@ final class AppModel {
     /// from its state by themselves.
     @ObservationIgnored private(set) lazy var listenTogether = ListenTogetherSession(client: party, sync: partySync, player: player)
 
-    /// No download or inference at launch. The Karaoke control owns prepare and release.
-    @ObservationIgnored private(set) lazy var karaokeModel: KaraokeModel = {
-        let info = Bundle.main.infoDictionary
-        var components = URLComponents()
-        components.scheme = "https"
-        components.host = info?["KARAOKE_MODEL_HOST"] as? String
-        components.path = info?["KARAOKE_MODEL_PATH"] as? String ?? ""
-        return KaraokeModel(source: components.url)
-    }()
-
     // MARK: Automix, versions, upgrades
 
     /// The playback cache's renditions as files Automix can decode (nil without a cache).

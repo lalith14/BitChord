@@ -147,7 +147,7 @@ open BitChord.xcworkspace
 Select the `BitChord` scheme, choose your device or simulator, and build (⌘B). Sign in with your Apple account in Xcode if prompted — a free account is enough.
 
 > [!NOTE]
-> Swift Package Manager downloads the pinned ONNX Runtime dependencies during the first build. Allow about 72 MB for these two archives.
+> The project uses a local ONNX Runtime stub so the build works without the upstream Swift package. No extra steps needed.
 
 <details>
 <summary><b>Google Drive sign-in and release packaging</b></summary>
@@ -214,7 +214,7 @@ The app does not ship with a hosted Listen Together service. Enter a compatible 
 
 <br>
 
-The app bundles Beat This! and Open-Unmix ONNX files. Automix runs both models locally with ONNX Runtime and falls back to signal processing if a model is unavailable.
+The app bundles Beat This! and Open-Unmix ONNX files. The local runtime stub disables ONNX inference, so Automix uses its built-in tempo and audio processing fallbacks.
 
 </details>
 
@@ -248,7 +248,7 @@ BitChord is an independent, unofficial third-party music player and client. It i
 
 YouTube stream extraction uses [InnerTubeX](https://github.com/MetrolistGroup/innertubex). Some analyzer code was ported from [Orchard](https://github.com/SFG5453/Orchard) by SFG545 through BitChord's Android implementation; those files retain their AGPLv3 terms. The upstream README credits [binimum/am-lyrics](https://github.com/binimum/am-lyrics) for the Apple-like lyrics animation; that credit is preserved here.
 
-[AMSMB2](https://github.com/amosavian/AMSMB2) and libsmb2 provide SMB access under LGPL v2.1. Automix bundles the Beat This! (CPJKU) and Open-Unmix (Inria/SigSep) models. Microsoft’s ONNX Runtime is included under the MIT licence.
+[AMSMB2](https://github.com/amosavian/AMSMB2) and libsmb2 provide SMB access under LGPL v2.1. Automix bundles the Beat This! (CPJKU) and Open-Unmix (Inria/SigSep) models. The current build uses a local stub in place of Microsoft's ONNX Runtime.
 
 ## License
 

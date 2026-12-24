@@ -40,10 +40,6 @@
 	</array>
 	<key>SPOTIFY_ACCOUNTS_HOST</key>
 	<string>$(SPOTIFY_ACCOUNTS_HOST)</string>
-	<key>KARAOKE_MODEL_HOST</key>
-	<string>$(KARAOKE_MODEL_HOST)</string>
-	<key>KARAOKE_MODEL_PATH</key>
-	<string>$(KARAOKE_MODEL_PATH)</string>
 	<key>SPOTIFY_API_HOST</key>
 	<string>$(SPOTIFY_API_HOST)</string>
 	<key>SPOTIFY_CALLBACK_SCHEME</key>

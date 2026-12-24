@@ -43,7 +43,7 @@ A licence is given only where a licence file or a licence statement was found. W
 
 ## Models in this repository
 
-Both bundled files match the [Android v1.7 assets](https://github.com/kushagrasinghx/BitChord/tree/v1.7/app/src/main/assets).
+Both bundled files match the [Android v1.7 assets](https://github.com/kushagrasinghx/BitChord/tree/v1.7/app/src/main/assets). The current iOS build includes these resources but uses a local stub in place of ONNX Runtime, so ONNX inference is disabled.
 
 **Beat This! beat and downbeat tracker, int8**
 
@@ -81,33 +81,7 @@ You may modify the libraries and debug those modifications. To rebuild against a
 
 ### ONNX Runtime integration
 
-Automix and Karaoke use Microsoft's ONNX Runtime 1.24.2. The Swift package mirror at `watchwrist/onnxruntime-swift-package-manager` preserves the original Objective-C bindings and both archive checksums. It changes the download locations.
-
-Karaoke uses the SCNet model from the Android BitChord v1.11.1 release, based on the demixr/scnet-executorch v0.1.2 export. The app downloads these weights separately on request.
-
-```
-MIT License
-
-Copyright (c) Microsoft Corporation
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-```
+The Automix integration targets Microsoft's [ONNX Runtime](https://github.com/microsoft/onnxruntime-swift-package-manager) (MIT). The current package depends on the local `onnxruntime-stub` target. Microsoft's runtime and bindings are absent from this build.
 
 ## Code whose logic is ported or followed
 
