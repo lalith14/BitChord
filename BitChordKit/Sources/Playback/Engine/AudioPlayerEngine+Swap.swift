@@ -24,6 +24,8 @@ extension AudioPlayerEngine {
     /// in step, hides no more of the music.
     static let swapFade: TimeInterval = 0.2
     static let swapFadeSteps = 20
+    /// How long the playing song may stand still before the copy being got ready is let go.
+    static let swapStuck: TimeInterval = 1.5
     /// How late past its cue the copy may still start: the two then sound this far apart for the
     /// crossover, where any more would be heard as a repeat.
     static let swapSlack: TimeInterval = 0.05
@@ -94,6 +96,7 @@ extension AudioPlayerEngine {
                 PlaybackLog.warning("\(item.id) wasn't ready to swap in after \(TrackLog.ms(since: started))ms; "
                     + "\(replacing) plays on rather than cut over mid-song", about: item.trackID)
                 self.abandonedSwap = item.id
+                self.wakeIfStuck(after: replacing)
                 return
             }
             PlaybackLog.warning("\(item.id) wasn't ready to swap in after \(TrackLog.ms(since: started))ms; cutting over", about: item.trackID)
@@ -116,12 +119,21 @@ extension AudioPlayerEngine {
     /// `replacing` (a skip, a stop) on the way.
     private func crossOver(to item: PlayableItem, on deck: PlaybackDeck, replacing: String, offset: TimeInterval) async -> Bool {
         let deadline = ContinuousClock.now + Self.swapDeadline
+        let pulse = SwapPulse(active.position)
+        // The song itself has stopped moving: whatever the copy is doing to it, it ends here.
+        let songStopped: () -> Bool = { [weak self] in
+            guard let self, self.playWhenReady, self.currentItem?.id == replacing else { return false }
+            guard pulse.stoodStill(at: self.active.position) >= Self.swapStuck else { return false }
+            PlaybackLog.warning("the song stopped moving at \(String(format: "%.2f", self.active.position))s while \(item.id) was being "
+                + "got ready; the copy is let go", about: item.trackID)
+            return true
+        }
         deck.retire(rate: rate)
         deck.volume = 0
         // Precisely timed: the copy is cued mid-song, and the two have to meet on the same moment.
         // The open counts against the deadline: a stalled source must not hold the standby deck, and
         // every transition with it, for as long as its server takes to give up.
-        let opened = await openWithin(deadline) { [weak self] in
+        let opened = await openWithin(deadline, givingUpWhen: songStopped) { [weak self] in
             try await self?.makeEntry(for: item, on: deck, preciselyTimed: true)
         }
         guard let entry = opened else { return false }
@@ -131,7 +143,7 @@ extension AudioPlayerEngine {
             guard !Task.isCancelled, currentItem?.id == replacing, deck === standby else { return false }
             // Paused (nothing to hear: the cut is as good), or the copy failed to load: no point
             // waiting out the deadline.
-            if !playWhenReady || (cue != nil && deck.isIdle) { return false }
+            if !playWhenReady || (cue != nil && deck.isIdle) || songStopped() { return false }
             let session = active
             let at = session.position
             // A deck told to play is heard this long after, in the track's own seconds; and no less
@@ -169,10 +181,35 @@ extension AudioPlayerEngine {
         return false
     }
 
+    /// After a copy was let go: whether the song is still moving, said in the log, and a nudge (a
+    /// seek to where it is) if it isn't. In the owner's log of 2026-12-24 the song stood still for 6
+    /// and 11 seconds while a Hi-Res copy opened, with minutes of it buffered.
+    private func wakeIfStuck(after itemID: String) {
+        let pulse = SwapPulse(active.position)
+        let from = active.position
+        Task { [weak self] in
+            try? await Task.sleep(for: .seconds(1))
+            guard let self, self.playWhenReady, self.swapTask == nil, !self.isLoadingItem, self.currentItem?.id == itemID,
+                  self.active.current?.item.id == itemID else { return }
+            let at = self.active.position
+            // Waiting for its own bytes, it starts again by itself, and a seek would throw some away.
+            guard !self.active.isWaiting else { return }
+            guard pulse.stoodStill(at: at) >= 0.9 else {
+                PlaybackLog.info("the song kept moving after the copy was let go (\(String(format: "%.2f", at - from))s in a second)",
+                                 about: self.currentItem?.trackID)
+                return
+            }
+            PlaybackLog.warning("the song is standing still at \(String(format: "%.2f", at))s after the copy was let go; starting it again there",
+                                about: self.currentItem?.trackID)
+            self.active.seek(to: at)
+            self.active.play()
+        }
+    }
+
     /// `open`'s entry; nil if it failed or hadn't finished by `deadline`. Returns at the deadline even
     /// when the open ignores cancellation (an AVFoundation load can): the open is cancelled and
     /// whatever it hands back later is dropped (maanya145/BitChord-iOS 1.3).
-    private func openWithin(_ deadline: ContinuousClock.Instant,
+    private func openWithin(_ deadline: ContinuousClock.Instant, givingUpWhen songStopped: () -> Bool,
                             _ open: @escaping @MainActor () async throws -> DeckEntry?) async -> DeckEntry? {
         let result = SwapOpen()
         let opening = Task { @MainActor in
@@ -180,7 +217,7 @@ extension AudioPlayerEngine {
             result.done = true
         }
         while !result.done {
-            guard ContinuousClock.now < deadline, (try? await Task.sleep(for: .milliseconds(10))) != nil else {
+            guard ContinuousClock.now < deadline, !songStopped(), (try? await Task.sleep(for: .milliseconds(10))) != nil else {
                 opening.cancel()
                 return nil
             }
@@ -260,6 +297,23 @@ extension AudioPlayerEngine {
         recovery.itemBecameAudible(entry.item.id)
         entryBecameCurrent(entry)
         return true
+    }
+}
+
+/// How long the playing song has stood at one place.
+@MainActor
+private final class SwapPulse {
+    private var last: TimeInterval
+    private var movedAt = ContinuousClock.now
+
+    init(_ position: TimeInterval) { last = position }
+
+    func stoodStill(at position: TimeInterval) -> TimeInterval {
+        if abs(position - last) > 0.01 {
+            last = position
+            movedAt = .now
+        }
+        return Double(TrackLog.ms(since: movedAt)) / 1_000
     }
 }
 

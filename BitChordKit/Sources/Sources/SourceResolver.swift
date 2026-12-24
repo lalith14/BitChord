@@ -1092,14 +1092,17 @@ public final class SourceResolver: StreamResolving, @unchecked Sendable {
     }
 
     /// `found` once its opening is known: with the length the file itself states, or nil when that
-    /// says it is another version of the song. A copy filed under the song's own id isn't doubted.
+    /// says it is another version of the song. A copy filed under the song's own id is given more
+    /// room, but not every length: Muzo Data sent a 3:14 file under the id of a 2:29 song.
     private func checked(_ found: ResolvedStream, opening: Opening, from source: MusicSource, _ target: TrackMatcher.Target) -> ResolvedStream? {
         guard let seconds = opening.seconds else { return found }
         var stream = found
         stream.durationSeconds = seconds
-        if !found.matchedById, !target.isVideo, let wanted = target.durationSec, abs(seconds - wanted) > Self.startDriftSec {
+        let room = found.matchedById ? Self.trustedDriftSec : Self.startDriftSec
+        if !target.isVideo, let wanted = target.durationSec, abs(seconds - wanted) > room {
             SourcesLog.d("\(source.displayName)'s copy of '\(target.title)' runs \(TrackMatcher.durationText(seconds)), not "
-                + "\(TrackMatcher.durationText(wanted)): another version, passed over")
+                + "\(TrackMatcher.durationText(wanted)): another version, passed over"
+                + (found.matchedById ? " though it is filed under the song's own id" : ""))
             return nil
         }
         return stream
@@ -1263,6 +1266,8 @@ public final class SourceResolver: StreamResolving, @unchecked Sendable {
     /// away a 3:30 row whose add-on copies run 3:25. The other versions 5 s off sit on rows with a nearer copy the matcher prefers;
     /// from 6 s up what comes in is mostly tributes, covers and other versions.
     static let startDriftSec = 5
+    /// The same for a copy filed under the song's own YouTube id.
+    static let trustedDriftSec = 10
     /// How close two runtimes have to be to be the same cut of a song.
     static let sameRecordingSec = 3
     /// The top of YouTube's AAC ladder (itag 141 at 256 kbps signed in).

@@ -229,6 +229,12 @@ final class StreamResolverTests: XCTestCase {
         XCTAssertEqual(stream.profileId, "visionos")
     }
 
+    /// Another new visitor id comes a minute after one that didn't help, then less and less often.
+    func testNewVisitorIdsComeSoonAtFirstAndSeldomAfter() {
+        let waits = (1...6).map { InnerTubeStreamExtractor.identityWait(afterTries: $0) }
+        XCTAssertEqual(waits, [60, 120, 240, 480, 600, 600])
+    }
+
     /// The visitor id belonged to the session that left; the next walk mints a new one.
     func testSessionChangeTakesAFreshVisitorId() async throws {
         let youtube = FakeYouTube()

@@ -744,6 +744,35 @@ final class SourceResolverTests: XCTestCase {
         XCTAssertFalse(lookups.asksDirectly("addon"))
     }
 
+    /// Filed under the song's own id, but the file is 45 s longer than the song: another version.
+    @MainActor
+    func testACopyFiledUnderTheRightIdWithAnotherLengthIsPassedOver() async throws {
+        for (seconds, taken) in [(128, true), (165, false)] {
+            let addon = FakeSource("addon", after: 0, format: StreamFormat(codec: "flac"), kind: .addon)
+            let lookups = DirectLookups(defaults: nil)
+            lookups.noteKeyed("addon")
+            let opening = flacOpening(seconds: seconds)
+            media.register(host: "addon") { _ in .data(opening, status: 206) }
+            let (resolver, registry) = resolver([addon], directLookups: lookups)
+            seed(registry, [addon])
+            let target = TrackMatcher.Target("Paniyon Sa", "Atif Aslam", durationSec: 120, youTubeId: "abcdefghijk")
+            let stream = try await resolver.substituteForYouTube(target, request: .playback(.lossless))
+            XCTAssertEqual(stream != nil, taken, "\(seconds) s against 120 s")
+        }
+    }
+
+    /// The first bytes of a 44.1 kHz, 16-bit stereo FLAC of `seconds`.
+    private func flacOpening(seconds: Int) -> Data {
+        var packed: UInt64 = UInt64(44_100) << 44
+        packed |= UInt64(1) << 41
+        packed |= UInt64(15) << 36
+        packed |= UInt64(seconds * 44_100)
+        var head: [UInt8] = [0x66, 0x4C, 0x61, 0x43, 0x80, 0, 0, 34]
+        head += [UInt8](repeating: 0, count: 10)
+        for byte in 0..<8 { head.append(UInt8(truncatingIfNeeded: packed >> UInt64(56 - 8 * byte))) }
+        return Data(head)
+    }
+
     /// An add-on's lossy link of unstated quality is no better than YouTube's own, and mostly dead.
     @MainActor
     func testAnUnstatedLossyAddonCopyIsNotTakenForLossless() async throws {
@@ -757,10 +786,7 @@ final class SourceResolverTests: XCTestCase {
     /// A FLAC says how long it is in its first bytes: that length is what a copy found by name is
     /// held to, and what the swap has to go on where the add-on states none.
     func testAFlacsOpeningStatesItsLength() {
-        // 44.1 kHz, two channels, 16 bits, 177 s.
-        let packed = UInt64(44_100) << 44 | UInt64(1) << 41 | UInt64(15) << 36 | UInt64(177 * 44_100)
-        let head: [UInt8] = [0x66, 0x4C, 0x61, 0x43, 0x80, 0, 0, 34] + [UInt8](repeating: 0, count: 10)
-            + (0..<8).map { UInt8(truncatingIfNeeded: packed >> UInt64(56 - 8 * $0)) }
+        let head = [UInt8](flacOpening(seconds: 177))
         XCTAssertEqual(head.count, FlacOpening.length)
         XCTAssertEqual(FlacOpening.seconds(head), 177)
         XCTAssertNil(FlacOpening.seconds(Array(head.prefix(20))))

@@ -70,6 +70,8 @@ actor InnerTubeStreamExtractor {
     /// See `takeFreshIdentity`.
     private var identityTriedAt: Date?
     private var identityChangedAt: Date?
+    /// New visitor ids taken since YouTube last served a client that wears one.
+    private var identityTries = 0
     private var identityRefresh: Task<Bool, Never>?
     /// Pause only the priority boost. The account remains available for tracks that need it.
     private var musicPriorityPausedUntil: Date = .distantPast
@@ -83,9 +85,16 @@ actor InnerTubeStreamExtractor {
     /// The bench when no client is being served at all. Ten minutes of it left only the clients
     /// that never have the song, so every song failed long after YouTube had come round.
     static let everyoneRefusedBenchDuration: TimeInterval = 60
-    /// How seldom a refused URL may cost a new visitor id: a network googlevideo refuses whatever
-    /// the id costs one per this long, not one per song.
-    static let identityRefreshInterval: TimeInterval = 10 * 60
+    /// How soon a refused URL may cost another new visitor id: a minute after the first, then twice
+    /// as long each time nothing has been served since, up to the longest. A network googlevideo
+    /// refuses whatever the id then costs a few, not one per song. It was ten minutes flat: on
+    /// 2026-12-24 a new id was refused at once, the next was only allowed ten minutes later and was
+    /// served at once, and two songs had been skipped in between.
+    static let identityRefreshInterval: TimeInterval = 60
+    static let longestIdentityRefreshInterval: TimeInterval = 10 * 60
+    static func identityWait(afterTries tries: Int) -> TimeInterval {
+        min(identityRefreshInterval * pow(2, Double(max(tries - 1, 0))), longestIdentityRefreshInterval)
+    }
     /// Refusals in a row, across different tracks, before a client sits the walk out.
     static let benchAfterFailures = 3
     static let maxRemembered = 64
@@ -411,7 +420,7 @@ actor InnerTubeStreamExtractor {
     }
 
     /// googlevideo refused a URL this extractor made: take a new visitor id, so the same client can
-    /// be asked once more. At most once per ``identityRefreshInterval``.
+    /// be asked once more. How soon again: ``identityWait(afterTries:)``.
     ///
     /// Idea and measurement from tcvrf1266-cell/BitChord (7ea7b26e), 2026-12-17: with the saved id
     /// every client was refused, on home Wi-Fi and on mobile; with a new id the same request from
@@ -426,8 +435,9 @@ actor InnerTubeStreamExtractor {
         // Another song already brought a new id after this URL was made.
         if let changed = identityChangedAt, let minted = refused.mintedAt, changed > minted { return true }
         let current = now()
-        if let last = identityTriedAt, current.timeIntervalSince(last) < Self.identityRefreshInterval { return false }
+        if let last = identityTriedAt, current.timeIntervalSince(last) < Self.identityWait(afterTries: identityTries) { return false }
         identityTriedAt = current
+        identityTries += 1
         let videoId = refused.videoId
         let task = Task { await self.replaceIdentity(videoId: videoId) }
         identityRefresh = task
@@ -451,7 +461,8 @@ actor InnerTubeStreamExtractor {
         // Refusals judged the old id.
         clearBenches()
         excluded.removeAll()
-        TrackLog.w(StreamResolver.logCategory, "YouTube: link refused; new visitor id in \(ms)ms (old one: \(described))",
+        TrackLog.w(StreamResolver.logCategory, "YouTube: link refused; new visitor id in \(ms)ms (old one: \(described)); "
+                + "if this one is refused too, another in \(Int(Self.identityWait(afterTries: identityTries) / 60)) min",
                    about: videoId)
         return true
     }
@@ -512,6 +523,8 @@ actor InnerTubeStreamExtractor {
             benchedUntil[profileId] = nil
             refusedSince[profileId] = nil
             lastServed = now()
+            // The account's client wears the account's id: it serving says nothing of the other.
+            if profileId != StreamClientProfile.webRemix.id { identityTries = 0 }
             return
         }
         let since = refusedSince[profileId] ?? now()
