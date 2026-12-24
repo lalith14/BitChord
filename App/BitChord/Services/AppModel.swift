@@ -1049,6 +1049,7 @@ final class AppModel {
         player.engine.slowsClock = phase == .background
         if phase == .inactive { streamFacts.flushLoudness() }
         if phase == .active {
+            liveActivityController?.appBecameActive()
             offlineSync.catchUpIfDue()
             spotifyAccount.refreshIfNeeded()
             if downloadsInitialized {

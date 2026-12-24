@@ -23,7 +23,13 @@ struct PlaybackLiveActivity: Widget {
             let state = context.state
             let art = liveArt(for: state)
             let palette = LivePalette(art: art)
-            PlaybackLockScreenLiveActivityView(state: state, art: art, palette: palette)
+            Group {
+                if context.isStale {
+                    SongOverLockScreenView()
+                } else {
+                    PlaybackLockScreenLiveActivityView(state: state, art: art, palette: palette)
+                }
+            }
                 .widgetURL(SharedConstants.openPlayerURL)
                 // iOS's own player card on the Lock Screen: grey glass over the wallpaper, not a
                 // solid colour. A see-through tint lets iOS's blur show through.
@@ -33,7 +39,9 @@ struct PlaybackLiveActivity: Widget {
             let state = context.state
             let snapshot = state.asSnapshot()
             let face = WidgetFace(snapshot, at: state.updatedAt)
-            let art = liveArt(for: state)
+            // The song sent last has ended and iOS took no newer one (``SongOverLabels``).
+            let isOver = context.isStale
+            let art = isOver ? nil : liveArt(for: state)
             let palette = LivePalette(art: art)
             let subtitle = liveSubtitle(for: face)
 
@@ -46,35 +54,50 @@ struct PlaybackLiveActivity: Widget {
                 }
 
                 DynamicIslandExpandedRegion(.trailing) {
-                    LiveActivityWaveMark(quality: state.qualityLabel.map(shortQuality), tint: palette.accent)
+                    LiveActivityWaveMark(quality: isOver ? nil : state.qualityLabel.map(shortQuality), tint: palette.accent)
                         .padding(.trailing, 4)
                 }
 
                 DynamicIslandExpandedRegion(.center) {
-                    LiveActivityTrackLabels(
-                        face: face,
-                        subtitle: subtitle,
-                        alignment: .leading,
-                        titleSize: 17,
-                        subtitleOpacity: 0.6,
-                        subtitleSize: 16
-                    )
+                    Group {
+                        if isOver {
+                            SongOverLabels()
+                        } else {
+                            LiveActivityTrackLabels(
+                                face: face,
+                                subtitle: subtitle,
+                                alignment: .leading,
+                                titleSize: 17,
+                                subtitleOpacity: 0.6,
+                                subtitleSize: 16
+                            )
+                        }
+                    }
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
 
                 // Kept within about 160 points: the opened island cuts off what is below that.
                 DynamicIslandExpandedRegion(.bottom) {
-                    VStack(spacing: 2) {
-                        LiveActivityProgressRow(face: face, tint: palette.accent, track: .white.opacity(0.22),
-                                                secondary: .white.opacity(0.62), fontSize: 12, barHeight: 5)
-                        LiveActivityTransportRow(face: face, likeTint: palette.accent, large: true)
+                    if !isOver {
+                        VStack(spacing: 2) {
+                            LiveActivityProgressRow(face: face, tint: palette.accent, track: .white.opacity(0.22),
+                                                    secondary: .white.opacity(0.62), fontSize: 12, barHeight: 5)
+                            LiveActivityTransportRow(face: face, likeTint: palette.accent, large: true)
+                        }
+                        .padding(.horizontal, 4)
                     }
-                    .padding(.horizontal, 4)
                 }
             } compactLeading: {
                 LiveActivityArtworkView(art: art, revision: state.artworkRevision, size: 24, corner: 7)
             } compactTrailing: {
-                LiveActivityCompactStatus(face: face, tint: palette.accent)
+                if isOver {
+                    Image(systemName: "waveform")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(.white.opacity(0.75))
+                        .accessibilityLabel(SharedStrings.widgetOpenBitChord)
+                } else {
+                    LiveActivityCompactStatus(face: face, tint: palette.accent)
+                }
             } minimal: {
                 LiveActivityArtworkView(art: art, revision: state.artworkRevision, size: 22, corner: 6)
             }
@@ -158,6 +181,37 @@ private struct PlaybackLockScreenLiveActivityView: View {
                                     secondary: .white.opacity(0.72), fontSize: 12, barHeight: 5)
 
             LiveActivityTransportRow(face: face, likeTint: palette.accent, large: true)
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
+    }
+}
+
+/// Once the song it shows has ended: iOS refuses a newer one while the app plays in the background,
+/// so rather than name the wrong song the activity says whose it is. Tapping it opens the player, as
+/// always. No controls: whether it still plays isn't known here, and iOS's own player has them.
+@available(iOS 17.0, *)
+private struct SongOverLabels: View {
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(verbatim: "BitChord")
+                .font(.system(size: 17, weight: .bold))
+                .foregroundStyle(.white)
+            Text("Tap to open the player")
+                .font(.system(size: 16))
+                .foregroundStyle(.white.opacity(0.62))
+        }
+        .lineLimit(1)
+    }
+}
+
+@available(iOS 17.0, *)
+private struct SongOverLockScreenView: View {
+    var body: some View {
+        HStack(spacing: 14) {
+            LiveActivityArtworkView(art: nil, revision: 0, size: 44, corner: 10)
+            SongOverLabels()
+                .frame(maxWidth: .infinity, alignment: .leading)
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 12)

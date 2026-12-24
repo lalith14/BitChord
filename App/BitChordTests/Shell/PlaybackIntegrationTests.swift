@@ -2615,10 +2615,10 @@ final class ReadAheadWiringTests: XCTestCase {
             let songs = ids.map { Song(videoId: $0, title: "Title \($0)", artist: "Artist", durationText: "3:00") }
 
             let items = factory.prefetchItems(for: songs)
-            XCTAssertEqual(items.count, 2)
+            XCTAssertEqual(items.count, 1, "the next track and no further")
             for item in items { try await item.warmUp?() }
 
-            XCTAssertEqual(youTube.requestedIds, ids, "YouTube's URL is warmed (substitutable: \(substitutable))")
+            XCTAssertEqual(youTube.requestedIds, [ids[0]], "YouTube's URL is warmed (substitutable: \(substitutable))")
             XCTAssertEqual(addons.requestedIds, [], "no add-on is asked (substitutable: \(substitutable))")
         }
     }
@@ -2836,15 +2836,15 @@ final class ReadAheadWiringTests: XCTestCase {
     }
 
     /// Queue only: once its look ahead lands, the next track's add-on copy goes onto disk whole,
-    /// under the key the open reads, so a skip onto it starts from disk. The track after it gets
-    /// only its opening.
-    func testQueueOnlyPutsTheNextTracksCopyWholeOnDiskAndOnlyTheOpeningOfTheOneAfter() async throws {
+    /// under the key the open reads, so a skip onto it starts from disk. Nothing is asked for the
+    /// track after it.
+    func testQueueOnlyPutsTheNextTracksCopyWholeOnDiskAndNothingOfTheOneAfter() async throws {
         let (factory, cache, resolver, file) = try queueOnlyFactoryServingAFile("wholeAhead")
         let next = Song(videoId: "wholeNext", title: "Whole Next", artist: "Artist", durationText: "0:20")
         let after = Song(videoId: "openingAfter", title: "Opening After", artist: "Artist", durationText: "0:20")
 
         await cache.prefetch(factory.prefetchItems(for: [next, after]))
-        await waitUntil("both look aheads are running") { resolver.requests.count == 2 }
+        await waitUntil("the look ahead is running") { resolver.requests.count == 1 }
         resolver.answerSources()
 
         let nextKey = AudioCacheKey.substitute(videoId: next.videoId, atmosAllowed: true)
@@ -2856,12 +2856,10 @@ final class ReadAheadWiringTests: XCTestCase {
         XCTAssertEqual(onDisk, bytes, "and it is the add-on's file")
 
         let afterKey = AudioCacheKey.substitute(videoId: after.videoId, atmosAllowed: true)
-        let opening = await waitForBytes(cache, afterKey, atLeast: PlaybackSourceFactory.openingBytes)
-        XCTAssertEqual(opening, PlaybackSourceFactory.openingBytes, "the track after it has its opening")
         try await Task.sleep(for: .milliseconds(500))
         let held = await heldBytes(cache, afterKey)
-        XCTAssertEqual(held, PlaybackSourceFactory.openingBytes, "and only its opening")
-        XCTAssertEqual(resolver.requests.count, 2, "one lookup each")
+        XCTAssertEqual(held, 0, "nothing of the track after it")
+        XCTAssertEqual(resolver.requests.count, 1, "one lookup, for the next track")
         await cache.cancelPrefetch()
     }
 
@@ -2873,9 +2871,10 @@ final class ReadAheadWiringTests: XCTestCase {
         let second = Song(videoId: "nowNext", title: "Now Next", artist: "Artist", durationText: "0:20")
 
         await cache.prefetch(factory.prefetchItems(for: [first, second]))
-        await waitUntil("both look aheads are running") { resolver.requests.count == 2 }
+        await waitUntil("the look ahead is running") { resolver.requests.count == 1 }
         // Read-ahead retargets while the first track's whole-copy fetch waits on its look ahead.
         await cache.prefetch(factory.prefetchItems(for: [second]))
+        await waitUntil("the new next track is looked for") { resolver.requests.count == 2 }
         resolver.answerSources()
 
         let secondKey = AudioCacheKey.substitute(videoId: second.videoId, atmosAllowed: true)
@@ -2981,7 +2980,7 @@ final class ReadAheadWiringTests: XCTestCase {
         XCTAssertEqual(youTube.requestedIds, [], "nothing is resolved before the playing track sounds")
 
         sounding = true
-        await waitUntil("then the next track's bytes and the one after's URL") { Set(youTube.requestedIds) == Set(songs.map(\.videoId)) }
+        await waitUntil("then the next track's bytes") { youTube.requestedIds.first == songs[0].videoId }
         await cache.cancelPrefetch()
     }
 

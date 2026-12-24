@@ -3,14 +3,14 @@ import BitChordCore
 
 // Ports AudioCache.prefetchQueue / fetchWhole / cacheWholeOnce / fetch.
 
-/// Read-ahead: the next track's bytes, and the one after's stream URL.
+/// Read-ahead: the next track's bytes, and nothing for the tracks after it.
 ///
 /// The first item gets the full treatment: its opening onto disk first, so it can start the moment
 /// it's reached, then the rest of it, so seeking around it is a disk read from the first second it
 /// plays. Only that one track, and never bytes for anything further out: full-track bytes for
 /// tracks that may never be reached would spend real mobile data on nothing.
 ///
-/// The next ``queueLookahead`` items get a lighter treatment: only their ``AudioCachePrefetchItem/warmUp``
+/// Were ``queueLookahead`` above none, that many items after it would get a lighter treatment: only their ``AudioCachePrefetchItem/warmUp``
 /// (a stream URL minted into the resolver's own cache). That's the gap a fast run of skips falls
 /// into — the queue moving faster than a single-track read-ahead can follow — and a resolve costs a
 /// handful of small round trips, not a stream's worth of data.
@@ -26,10 +26,10 @@ import BitChordCore
 /// that the listener reverted to YouTube's original (which plays from its own `#original` entry),
 /// so read-ahead can't write bytes under a key playback won't read.
 actor AudioCacheReadAhead {
-    /// How many tracks past the next one get their stream URL warmed: a quick run of two or three
-    /// skips lands on a track whose URL is already minted. Still one at a time, staggered, so the
-    /// warm-ups never run concurrently (see above).
-    static let queueLookahead = 3
+    /// How many tracks past the next one get their stream URL warmed: none. The owner's rule is the
+    /// next song and no further. It was three, and each one ahead costs an add-on a request it may
+    /// charge for: on 2026-12-24, 63 of the 91 songs asked of Muzo Data were never played.
+    static let queueLookahead = 0
     /// URL warm-ups are a few small round trips, so they start almost at once; the next track's
     /// bytes wait out ``AudioStreamCache/Configuration/prefetchDelay``.
     static let warmUpDelay: Duration = .milliseconds(500)

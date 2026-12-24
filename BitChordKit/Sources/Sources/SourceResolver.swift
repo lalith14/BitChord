@@ -58,6 +58,10 @@ public final class SourceResolver: StreamResolving, @unchecked Sendable {
     }
 
     /// Resolve the queue row only. The normal pinned-source path still opens and validates audio.
+    ///
+    /// YouTube is asked first, and the add-ons only when it has no song version: its row is played
+    /// from the add-on by id all the same, and an add-on may charge for each search. On 2026-12-24
+    /// this was 34 of the 36 searches Muzo Data answered, mostly for songs YouTube has too.
     public func musicOnlyAudio(for video: Song, request: StreamRequest,
                                youtube: @escaping @Sendable () async -> Song?) async -> Song? {
         guard video.isVideo, !video.isPodcast, !Task.isCancelled else { return nil }
@@ -72,30 +76,37 @@ public final class SourceResolver: StreamResolving, @unchecked Sendable {
         }
         // A slow transport may ignore cancellation. Stop waiting at the deadline even then.
         let (answers, sink) = AsyncStream<Answer>.makeStream()
-        var workers = addons.map { addon in
-            Task { [self] in
-                var match: Song?
-                defer { sink.yield(.addon(match)) }
-                for query in queries {
-                    guard !Task.isCancelled else { return }
+        var workers: [Task<Void, Never>] = []
+        // One add-on at a time, as for playing: a backup copy of the same one is only asked when
+        // the first couldn't answer.
+        func askAddOns() {
+            SourcesLog.d("YouTube has no song version of '\(video.title)'; asking the add-ons")
+            workers.append(Task { [self] in
+                var hadNothing = Set<String>()
+                for addon in addons where addon.restingUntil == nil && !hadNothing.contains(Self.sameAddOnKey(addon)) {
                     do {
-                        let rows = try await addon.searchOutcome(query, limit: Self.matchCandidates,
-                            waitForAll: false, tier: request.tier, target: target).get()
-                        let audio = rows.filter { !$0.isVideo && !$0.isPodcast && $0.videoId != video.videoId }
-                        match = TrackMatcher.best(audio, target) ?? TrackMatcher.bestOfficialAudioForVideo(audio, target)
-                        if let row = match {
+                        for query in queries {
+                            guard !Task.isCancelled else { return }
+                            let rows = try await addon.searchOutcome(query, limit: Self.matchCandidates,
+                                waitForAll: false, tier: request.tier, target: target).get()
+                            let audio = rows.filter { !$0.isVideo && !$0.isPodcast && $0.videoId != video.videoId }
+                            guard let row = TrackMatcher.best(audio, target)
+                                ?? TrackMatcher.bestOfficialAudioForVideo(audio, target) else { continue }
                             // The queue row becomes this copy, so a dead link here was a song that
                             // never started and was skipped, where the video would have played.
-                            if await sendsAudio(row, from: addon, tier: request.tier) { return }
+                            if await sendsAudio(row, from: addon, tier: request.tier) {
+                                sink.yield(.addon(row))
+                                return
+                            }
                             SourcesLog.d("\(addon.displayName) has a song version of '\(video.title)' but its link sends no usable audio; not used")
-                            match = nil
                         }
+                        hadNothing.insert(Self.sameAddOnKey(addon))
                     } catch {
                         if !Task.isCancelled { SourcesLog.w("\(addon.displayName) music-only search: \(error.localizedDescription)") }
-                        return
                     }
                 }
-            }
+                sink.yield(.addon(nil))
+            })
         }
         workers.append(Task { sink.yield(.youtube(await youtube())) })
         func deadline(_ delay: Duration) -> Task<Void, Never> {
@@ -111,24 +122,17 @@ public final class SourceResolver: StreamResolving, @unchecked Sendable {
             sink.finish()
             workers.forEach { $0.cancel() }
         }
-        var remaining = addons.count
-        var youtubeFinished = false
-        var fallback: Song?
         for await answer in answers {
             guard !Task.isCancelled else { return nil }
             switch answer {
-            case .addon(let row):
-                if let row { return row }
-                remaining -= 1
             case .youtube(let row):
-                youtubeFinished = true
-                fallback = row
-                // Android allows a close add-on match 400 ms after YouTube answers.
-                if row != nil && remaining > 0 { workers.append(deadline(.milliseconds(400))) }
+                if let row { return row }
+                askAddOns()
+            case .addon(let row):
+                return row
             case .deadline:
-                return fallback
+                return nil
             }
-            if youtubeFinished && remaining == 0 { return fallback }
         }
         return nil
     }
