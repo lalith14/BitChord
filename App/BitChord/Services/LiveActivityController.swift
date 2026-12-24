@@ -233,6 +233,21 @@ final class LiveActivityController {
         #endif
     }
 
+    /// The app is open again, so iOS takes updates again: sends what it refused meanwhile. Nothing
+    /// else would before the next change of song, and the card went on showing the old one.
+    func appBecameActive() {
+        #if canImport(ActivityKit)
+        guard #available(iOS 17.0, *), settings.liveActivityEnabled, desiredUpdate == nil,
+              let state = lastPushedState, let activity = currentActivity,
+              activity.activityState == .active || activity.activityState == .stale else { return }
+        let held = activity.content.state
+        guard held != state || activity.activityState == .stale else { return }
+        TrackLog.i("LiveActivity", "app open again: iOS had kept '\(held.title)' (\(activity.activityState)); "
+            + "sending '\(state.title)' again", about: state.videoId)
+        schedule(.active(state))
+        #endif
+    }
+
     /// Immediately ends any running Live Activity (for example when turned off in Settings).
     func end() {
         #if canImport(ActivityKit)
@@ -427,11 +442,16 @@ final class LiveActivityController {
                 : "; island ring still at \(face.remainingText) left"), about: state.videoId)
     }
 
+    /// When the song sent is over. iOS doesn't let an app that plays audio change its Live Activity
+    /// from the background (its log, as developers quote it in Apple's forums: "only playing
+    /// background media so is forbidden to update activity"; on 2026-12-24, 36 of the 51 songs sent
+    /// that way didn't take). It does redraw it by itself at this moment, and the widget then shows
+    /// the app's name in place of a song that has ended.
     @available(iOS 17.0, *)
     private func staleDeadline(for state: PlaybackLiveActivityAttributes.ContentState) -> Date? {
         if state.isPlaying, state.durationMs > 0 {
             let remaining = max(0, Double(state.durationMs - state.positionMs) / 1_000)
-            return state.updatedAt.addingTimeInterval(max(60, remaining + 30))
+            return state.updatedAt.addingTimeInterval(remaining + 3)
         }
         return nil
     }

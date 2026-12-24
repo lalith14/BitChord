@@ -13,7 +13,7 @@ final class ReadAheadTests: XCTestCase {
         var all: [String] { lock.withLock { names } }
     }
 
-    func testNextTrackIsCachedWholeAndTheOneAfterOnlyWarmed() async throws {
+    func testNextTrackIsCachedWholeAndNothingIsAskedForTheOnesAfter() async throws {
         let server = RangeServer()
         let body = patternData(count: 5_000_000)
         let url = googlevideoURL(client: "ANDROID_VR", length: body.count)
@@ -31,7 +31,7 @@ final class ReadAheadTests: XCTestCase {
         ])
 
         await eventually(timeout: 10) { await cache.isFullyCached(next) }
-        await eventually { calls.all == ["after", "beyond"] }
+        XCTAssertEqual(calls.all, [], "no further than the next track")
         let ranges = server.ranges().sorted { $0.lowerBound < $1.lowerBound }
         for (a, b) in zip(ranges, ranges.dropFirst()) {
             XCTAssertLessThanOrEqual(a.upperBound, b.lowerBound, "no byte fetched twice: \(a) and \(b)")
@@ -41,12 +41,12 @@ final class ReadAheadTests: XCTestCase {
         XCTAssertTrue(server.ranges().allSatisfy { $0.count <= 512 * 1_024 })
         let afterBytes = await cache.cachedPrefixBytes(of: after)
         XCTAssertEqual(afterBytes, 0, "only the next track gets bytes")
-        XCTAssertEqual(AudioStreamCache.queueDepth, 4)
+        XCTAssertEqual(AudioStreamCache.queueDepth, 1)
     }
 
-    /// A quick run of skips lands on a track whose URL is already minted: the warm-ups don't wait
-    /// out the delay that holds the next track's bytes back from the start of the one playing.
-    func testTheQueueAheadIsWarmedAtOnceWhileTheNextTracksBytesWait() async throws {
+    /// The next track's bytes wait out the delay that holds them back from the start of the one
+    /// playing, and the tracks after it are left alone.
+    func testTheNextTracksBytesWaitAndTheOnesAfterAreLeftAlone() async throws {
         let cache = try makeCache(prefetchDelay: .seconds(30))
         let calls = Calls()
         let next = AudioCacheKey.youtube(videoId: "next")
@@ -57,7 +57,8 @@ final class ReadAheadTests: XCTestCase {
             AudioCachePrefetchItem(key: .youtube(videoId: "fourth"), source: nil, warmUp: { calls.record("fourth") }),
         ])
 
-        await eventually(timeout: 3) { calls.all == ["second", "third", "fourth"] }
+        try await Task.sleep(for: .milliseconds(500))
+        XCTAssertEqual(calls.all, [])
         let nextBytes = await cache.cachedPrefixBytes(of: next)
         XCTAssertEqual(nextBytes, 0, "the next track's bytes still wait out the delay")
     }
@@ -98,7 +99,7 @@ final class ReadAheadTests: XCTestCase {
             AudioCachePrefetchItem(key: .youtube(videoId: "two"), source: nil, warmUp: { calls.record("two") }),
         ])
 
-        await eventually { calls.all == ["sub", "two"] }
+        await eventually { calls.all == ["sub"] }
         let usage = await cache.usage()
         XCTAssertEqual(usage.cachedBytes, 0, "no bytes under a key playback may fill from another source")
     }
@@ -158,16 +159,15 @@ final class ReadAheadTests: XCTestCase {
         let calls = Calls()
         let items = [
             AudioCachePrefetchItem(key: .youtube(videoId: "a"), source: nil, warmUp: { calls.record("a") }),
-            AudioCachePrefetchItem(key: .youtube(videoId: "b"), source: nil, warmUp: { calls.record("b") }),
         ]
         await cache.prefetch(items)
-        await eventually { calls.all == ["a", "b"] }
+        await eventually { calls.all == ["a"] }
 
         await cache.prefetch([])
         await cache.prefetch(items)
         try await Task.sleep(for: .milliseconds(300))
 
-        XCTAssertEqual(calls.all, ["a", "b"])
+        XCTAssertEqual(calls.all, ["a"])
     }
 
     func testAWarmUpThatFailedIsTriedAgain() async throws {

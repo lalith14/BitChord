@@ -52,6 +52,8 @@ final class AddonClient: @unchecked Sendable {
     /// many calls in a row have failed that way.
     private var downUntil: Date = .distantPast
     private var troubles = 0
+    /// What `/stream` answered, by the address asked, with when. Guarded by `quietLock`.
+    private var links: [URL: (stream: AddonStream, at: Date)] = [:]
     /// Learned when an endpoint rejects requests with `401` + `WWW-Authenticate: BitChord`.
     private var authRejected = false
     /// The derived request parameters, per tier, with when they were derived. See `settings(for:)`.
@@ -164,8 +166,52 @@ final class AddonClient: @unchecked Sendable {
             sharedCallKey(trackId, Self.describe(params)),
             describe: { "▶ addon stream(\(Self.redact(base))) id=\(trackId) tier=\(tier)" }
         ) { [self] in
-            await fetch(url, as: AddonStream.self)
+            if let kept = await stillPlaying(url, trackId) { return .success(kept) }
+            let answer = await fetch(url, as: AddonStream.self)
+            if case .success(let found) = answer { keep(found, for: url) }
+            return answer
         }
+    }
+
+    // MARK: Links found before
+
+    /// The answer `/stream` gave before for this same request, if its link still sends audio. Asking
+    /// again costs an add-on's daily limit; trying the link costs it nothing. A song found while the
+    /// one before it played, then reached six minutes later, was asked for twice.
+    private func stillPlaying(_ url: URL, _ trackId: String) async -> AddonStream? {
+        guard let kept = quietLock.withLock({ links[url] }) else { return nil }
+        let minutes = Int(Date().timeIntervalSince(kept.at) / 60)
+        guard minutes < Self.linkKeptMinutes, let link = URL(string: kept.stream.url), await sendsAudio(link) else {
+            quietLock.withLock { links[url] = nil }
+            return nil
+        }
+        SourcesLog.d("the link found \(minutes) min ago for \(trackId) still plays; the addon isn't asked again")
+        return kept.stream
+    }
+
+    private func keep(_ stream: AddonStream, for url: URL) {
+        // A playlist's own links may have run out though the playlist still opens.
+        guard stream.url.nonBlank != nil, stream.transport == nil else { return }
+        quietLock.withLock {
+            if links.count >= Self.linksKept, let oldest = links.min(by: { $0.value.at < $1.value.at }) { links[oldest.key] = nil }
+            links[url] = (stream, Date())
+        }
+    }
+
+    private func sendsAudio(_ link: URL) async -> Bool {
+        guard link.scheme == "https" || link.scheme == "http" else { return false }
+        var request = URLRequest(url: link)
+        request.setValue("bytes=0-1", forHTTPHeaderField: "Range")
+        request.cachePolicy = .reloadIgnoringLocalCacheData
+        let probe = request
+        guard let session = try? sourceID.flatMap({ try AddonProxyStore.shared.session(for: $0) }) ?? self.session else { return false }
+        let status: Int? = try? await withDeadline(Self.linkCheckTimeout) { () async throws -> Int? in
+            // The headers are enough, and a server that ignores the range would send the whole file.
+            let (bytes, response) = try await session.bytes(for: probe)
+            bytes.task.cancel()
+            return (response as? HTTPURLResponse)?.statusCode
+        }
+        return status.map { (200..<300).contains($0) } ?? false
     }
 
     // MARK: Settings passthrough
@@ -386,6 +432,7 @@ final class AddonClient: @unchecked Sendable {
         }
         // During initial discovery SourceFormats already received the editor's routed session.
         let session = try sourceID.flatMap { try AddonProxyStore.shared.session(for: $0) } ?? self.session
+        if let sourceID { AddonUsage.shared.note(endpoint(of: url), source: sourceID) }
         let data: Data
         let response: URLResponse
         do {
@@ -453,6 +500,7 @@ final class AddonClient: @unchecked Sendable {
             troubles = 0
             authRejected = false
             settingsMemo = [:]
+            links = [:]
         }
     }
 
@@ -465,6 +513,7 @@ final class AddonClient: @unchecked Sendable {
     /// the listener's explicit "Upgrade quality", which must recover from a cached empty answer.
     func clearCompletedTrackCalls() async {
         clearAuthRejection()
+        quietLock.withLock { links = [:] }
         await searches.clearCompleted()
         await streams.clearCompleted()
     }
@@ -514,6 +563,10 @@ final class AddonClient: @unchecked Sendable {
     /// Short, because a stream URL's expiry is not ours to set; covers the two candidates one match
     /// tries in turn and the second look moments later.
     static let streamTTL: TimeInterval = 5 * 60
+    /// Past ``streamTTL`` a link is tried before it is used again (``stillPlaying(_:_:)``).
+    static let linkKeptMinutes = 60
+    static let linksKept = 32
+    static let linkCheckTimeout: TimeInterval = 2
     /// How long an addon that answered 429 is left alone, unless its Retry-After asks for longer.
     static let restAfterRateLimit: TimeInterval = 3 * 60
     /// A daily limit says so in hours: asked every quarter of an hour, it held a song up over a

@@ -836,9 +836,9 @@ final class PlayerController {
         versionLookupOrder.removeAll { $0.request != nil }
     }
 
-    /// How many videos ahead the music-only preference converts: a quick skip through two or three
-    /// still lands on songs the engine could preload.
-    private static let musicOnlyLookahead = 3
+    /// How many videos ahead the music-only preference converts: the next one only, as with every
+    /// other look ahead (``AudioStreamCache/queueDepth``).
+    private static let musicOnlyLookahead = AudioStreamCache.queueDepth
     /// An automatic conversion this close to the start of a track starts the song from its top, so
     /// the two cuts aren't measured (seconds of fetching and decoding for nothing heard yet).
     private static let musicOnlyFromTheTopSeconds: TimeInterval = 3
