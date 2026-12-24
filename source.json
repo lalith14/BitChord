@@ -15,13 +15,23 @@
       "localizedDescription": "Listen on iPhone and iPad with synced lyrics, offline downloads and Listen Together rooms. Import local tracks from Files or connect to your SMB and WebDAV music libraries.",
       "iconURL": "https://raw.githubusercontent.com/lalith14/BitChord/main/docs/assets/bitchord-icon-192.png",
       "version": "1.8.0",
-      "versionDate": "2026-12-24T10:33:49Z",
-      "versionDescription": "What's new in this build:\n• Rebuilt with no visible changes\n\nVersion 1.8.0 (45), the same number as the original BitChord 1.8.0, so Feather won't show it as an update over that one: install it from this source to get these changes.\n\nInstall: in Feather, sign it with the same certificate as your installed BitChord and install it over the existing app (don't delete the old one, or your downloads and settings go with it).",
-      "downloadURL": "https://github.com/lalith14/BitChord/releases/download/lalith-1.8.0-45-c248d02/BitChord-1.8.0-45-c248d02.ipa",
-      "size": 45474014,
-      "sha256": "b133bedde292882f17226033bfb4abc3f5ed90599f9d9791232acf9d9be8ecc8",
+      "versionDate": "2026-12-24T12:54:41Z",
+      "versionDescription": "What's new in this build:\n• Your add-on's daily limit lasts longer: only the next song is looked up, not the next four\n• Music videos no longer use up your add-on's searches when YouTube already has the song\n• The Live Activity says \"BitChord, tap to open\" instead of showing a song that has ended\n\nVersion 1.8.0 (46), the same number as the original BitChord 1.8.0, so Feather won't show it as an update over that one: install it from this source to get these changes.\n\nInstall: in Feather, sign it with the same certificate as your installed BitChord and install it over the existing app (don't delete the old one, or your downloads and settings go with it).",
+      "downloadURL": "https://github.com/lalith14/BitChord/releases/download/lalith-1.8.0-46-ab2b614/BitChord-1.8.0-46-ab2b614.ipa",
+      "size": 45497824,
+      "sha256": "88fc91d04d5c748391596d37c1e09ed42b9742d3fb74b65a1273c428eeae6c8f",
       "minOSVersion": "17.0",
       "versions": [
+        {
+          "version": "1.8.0",
+          "buildVersion": "46",
+          "date": "2026-12-24T12:54:41Z",
+          "localizedDescription": "What's new in this build:\n• Your add-on's daily limit lasts longer: only the next song is looked up, not the next four\n• Music videos no longer use up your add-on's searches when YouTube already has the song\n• The Live Activity says \"BitChord, tap to open\" instead of showing a song that has ended\n\nVersion 1.8.0 (46), the same number as the original BitChord 1.8.0, so Feather won't show it as an update over that one: install it from this source to get these changes.\n\nInstall: in Feather, sign it with the same certificate as your installed BitChord and install it over the existing app (don't delete the old one, or your downloads and settings go with it).",
+          "downloadURL": "https://github.com/lalith14/BitChord/releases/download/lalith-1.8.0-46-ab2b614/BitChord-1.8.0-46-ab2b614.ipa",
+          "size": 45497824,
+          "sha256": "88fc91d04d5c748391596d37c1e09ed42b9742d3fb74b65a1273c428eeae6c8f",
+          "minOSVersion": "17.0"
+        },
         {
           "version": "1.8.0",
           "buildVersion": "45",
@@ -110,16 +120,6 @@
           "downloadURL": "https://github.com/lalith14/BitChord/releases/download/lalith-1.6.0-34-b08672a/BitChord-1.6.0-34-b08672a.ipa",
           "size": 54629242,
           "sha256": "400f0b8a068323727043a3cc6b7ee2cd63cdf74c66886029337d453800da2159",
-          "minOSVersion": "17.0"
-        },
-        {
-          "version": "1.6.0",
-          "buildVersion": "33",
-          "date": "2026-12-19T21:26:05Z",
-          "localizedDescription": "What's new in this build:\n• The player can now tell real hi-res from fake: lossless songs get a verdict on the stats line (\"True hi-res\", \"CD upscaled\", \"Maybe from MP3/AAC\").\n• Fake \"lossless\" copies that are really a short preview padded with silence are skipped automatically.\n• New \"Adapt to your connection\" switch (on): quality steps down on a slow connection instead of stuttering, and back up when it improves.\n• Downloaded and imported songs use their own ReplayGain volume tag, and a limiter stops the equaliser or spatial audio from crackling.\n• Songs with English and Tamil titles are matched to your add-ons more often.\n\nVersion 1.6.0 (33), the same number as the original BitChord 1.6.0, so Feather won't show it as an update over that one: install it from this source to get these changes.\n\nInstall: in Feather, sign it with the same certificate as your installed BitChord and install it over the existing app (don't delete the old one, or your downloads and settings go with it).",
-          "downloadURL": "https://github.com/lalith14/BitChord/releases/download/lalith-1.6.0-33-2cc5535/BitChord-1.6.0-33-2cc5535.ipa",
-          "size": 54509627,
-          "sha256": "db5561839f028f8e69f915d0529ea20f890ce00e16db7b92db6dc3ac6e0c2ad0",
           "minOSVersion": "17.0"
         }
       ],
