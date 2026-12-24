@@ -71,9 +71,10 @@ final class PlaybackSourceFactory {
     /// Lays a playlist stream (an add-on's lossless or Atmos) out as one file the cache can
     /// serve and keep; nil plays playlists the old way, uncached.
     var segmented: SegmentedSources?
-    /// Whether the connection is unmetered: the only one a played segmented copy's missing parts
-    /// are fetched on, so the track is whole for its next play and the offline backup.
-    var isUnmetered: () -> Bool = { false }
+    /// Whether the connection may load more than is being heard: the next track's whole copy, and a
+    /// played segmented copy's missing parts, so the track is whole for its next play and the offline
+    /// backup. Mobile data may; Low Data Mode may not.
+    var mayLoadWhole: () -> Bool = { false }
     /// Whether `videoId` is still the track playing.
     var isPlaying: (String) -> Bool = { _ in false }
     /// How long a segmented copy plays before its missing parts are fetched: past the start, and
@@ -89,7 +90,7 @@ final class PlaybackSourceFactory {
         Task { [weak self] in
             // Still this copy: an upgrade that swapped another in meanwhile leaves this one unread.
             guard (try? await Task.sleep(for: delay)) != nil,
-                  let self, self.isUnmetered(), self.isPlaying(videoId), self.playingKeys.key(for: videoId) == key.rawValue else { return }
+                  let self, self.mayLoadWhole(), self.isPlaying(videoId), self.playingKeys.key(for: videoId) == key.rawValue else { return }
             let whole = await cache.cacheCompletely(key, source: source)
             TrackLog.d(Self.logCategory, "segmented copy \(key) \(whole ? "is whole" : "is not whole yet")", about: videoId)
         }
@@ -137,11 +138,12 @@ final class PlaybackSourceFactory {
     /// `cacheKey(of:)`. Written from the asset factories, read from the analyzer's queue.
     let playingKeys = PlayingCacheKeys()
     /// The streams read-ahead's source race found for the tracks ahead (Direct source stream's
-    /// Queue only), played by the track each was found for.
+    /// Queue only and Always), played by the track each was found for.
     let readAheadStreams = ReadAheadStreams()
-    /// How long a row the queue has reached (a skip, an advance) waits for its look ahead,
-    /// counted from when the lookup started (Android `DirectSourceGate.LOOKUP_TIMEOUT_MS`).
-    var lookupJoinWait: Duration = .seconds(15)
+    /// How long a row the queue has reached (a skip, an advance) still waits for its look ahead,
+    /// counted from when it was reached: the couple of seconds a tapped song gives the sources
+    /// (`SourceResolver.directSourceWait`). Past it YouTube starts, and the sources' copy follows.
+    var lookupJoinWait: Duration = .seconds(2)
     /// The quick sources' copy of a track (Sources' `prefetchSubstitute`: JioSaavn), or nil when
     /// none ranks above YouTube or none has it. With Direct source stream Off it is asked for the
     /// row ahead, which then starts on that copy, and read-ahead puts the same copy's bytes on disk
@@ -515,6 +517,14 @@ final class PlaybackSourceFactory {
         return window
     }
 
+    /// Every byte of `range` of an upgrade's copy onto disk: the whole of a FLAC or an MP3 ahead of
+    /// its swap (see ``UpgradeWarm/Layout/isWalkedFromTheStart``). Bytes already there aren't
+    /// fetched again; cancelling the task stops the fetch.
+    func warmUpgradeRange(for song: Song, stream: ResolvedStream, tag: String, range: Range<Int64>) async {
+        guard let cache, let source = upgradeSource(for: stream) else { return }
+        await cache.warmRange(AudioCacheKey(trackID: song.videoId, rendition: tag), source: source, range: range)
+    }
+
     /// What an upgrade's warm-ups fetch through (the session read-ahead and playback use), or nil
     /// for a stream the cache never serves: a file on this device, HLS, or a playlist the source
     /// loader answers itself. No re-mint on refusal, as in ``forcedAssetFactory(for:stream:tag:silent:)``:
@@ -747,28 +757,29 @@ final class PlaybackSourceFactory {
                         let lookup = readAheadStreams.lookUp(song.videoId, request: wanted, atmosAllowed: atmos) {
                             var asked = wanted
                             asked.waitsForSources = true
+                            asked.looksAhead = true
                             return try await TrackLog.about(song.videoId) { try await resolver.resolveStream(for: song, request: asked) }
                         }
                         // As long as the lookup takes while nobody is listening yet; once the row is
-                        // playing, until `lookupJoinWait` after the lookup started.
+                        // playing, for `lookupJoinWait` more.
                         var found = await PlaybackSourceFactory.waitedFor(lookup.task, until: { await MainActor.run { factory?.isPlaying(song.videoId) ?? true } })
                         try Task.checkCancellation()
                         if found == nil {
-                            let left = lookupJoinWait - (ContinuousClock.now - lookup.startedAt)
-                            if left > .zero {
-                                let task = lookup.task
-                                found = await withDeadline(left) { try? await task.value }
-                            }
+                            let task = lookup.task
+                            found = await withDeadline(lookupJoinWait) { try? await task.value }
                             try Task.checkCancellation()
                         }
                         if let found, !found.belowRequest {
                             picked = found
                             refind = waitingRace
                         } else {
-                            // The sources had nothing, or not in time: it starts now, as a tapped
-                            // row does, and the upgrade can still swap their copy in.
+                            // The sources had nothing, or not in time: YouTube starts it now (no second
+                            // wait), and the upgrade can still swap their copy in.
                             TrackLog.d(PlaybackSourceFactory.logCategory, "'\(song.title)' starts without its sources' copy", about: song.videoId)
-                            picked = try await TrackLog.about(song.videoId) { try await resolver.resolveStream(for: song, request: wanted) }
+                            var atOnce = wanted
+                            atOnce.waitsForSources = false
+                            let asked = atOnce
+                            picked = try await TrackLog.about(song.videoId) { try await resolver.resolveStream(for: song, request: asked) }
                         }
                     } else if let quickFind, ahead {
                         // Off: the quick sources are asked first, until the row is reached. Their copy
@@ -901,24 +912,20 @@ final class PlaybackSourceFactory {
     /// - a downloaded or pinned-to-YouTube row plays a file (or a rendition read-ahead does not
     ///   fill);
     /// - the stream URL warmed is YouTube's, never an add-on's answer (see `warmer` below), except
-    ///   with Direct source stream's Queue only, where the whole race runs and waits for the ranked
+    ///   with Direct source stream's Queue only and Always, where the whole race runs and waits for the ranked
     ///   sources, and its answer is kept for the track to start on (its copy then goes onto disk:
-    ///   the next track's whole on an unmetered connection, otherwise only the opening);
+    ///   the next track's whole, or in Low Data Mode only its opening);
     /// - when a source outranks YouTube for this request, only the stream URL is warmed: read-ahead
     ///   resolving to YouTube on its own would write Opus into the entry a substitute is about to
     ///   fill from another server, under the same key. Except Off's next track, when a quick source
     ///   has it (``quickCopy``, Android's `prefetchSubstitute`): the track's open asks it first and
-    ///   starts on its answer, and read-ahead fetches that same copy whole;
-    /// - with Always and a source ranked above YouTube, nothing: the track's open asks the sources
-    ///   itself, and a YouTube URL warmed for it would go unused (Android switches ordinary
-    ///   read-ahead off in Direct mode).
+    ///   starts on its answer, and read-ahead fetches that same copy whole.
     ///
     /// A row whose copy above YouTube broke (``fallBackToYouTube(_:)``) only has YouTube's URL warmed.
     func prefetchItems(for songs: [Song]) -> [AudioCachePrefetchItem] {
         guard cache != nil else { return [] }
         let request = request()
         let needsSource = !canSubstitute(request)
-        if request.waitsForSources, !needsSource { return [] }
         let resolver = self.resolver
         // The URL warm-up goes to YouTube's own resolver, as Android's `prefetchQueue` does: through
         // `resolver` it would be the whole race, every add-on searched and asked for a stream of a
@@ -931,10 +938,10 @@ final class PlaybackSourceFactory {
         let cache = self.cache
         let segmented = self.segmented
         let soundingWait = self.soundingWait
-        let unmetered = isUnmetered()
-        // Queue only: an add-on's stream for a track ahead is the point, so the race waits for the
-        // ranked sources as Always does at play time; the track then starts on what it found.
-        let waiting = { var asked = request; asked.waitsForSources = true; return asked }()
+        let mayLoadWhole = self.mayLoadWhole()
+        // Queue only and Always: an add-on's stream for a track ahead is the point, so the race waits for the
+        // ranked sources, longer than Always does at play time; the track then starts on what it found.
+        let waiting = { var asked = request; asked.waitsForSources = true; asked.looksAhead = true; return asked }()
         // The sources' copy of a track ahead as the cache fetches it, or nil: YouTube's plays under
         // its own key, and a playlist the cache can't lay out isn't cached at all.
         let copySource: @Sendable (ResolvedStream) async -> (any AudioRangeDataSource)? = { stream in
@@ -993,9 +1000,8 @@ final class PlaybackSourceFactory {
                     await holdForStart()
                     _ = try await lookUp().value
                 }
-                // By design, the whole copy only on an unmetered connection; on cellular or in
-                // Low Data Mode the next track gets its opening, like the tracks after it.
-                if isNext, !needsSource, unmetered {
+                // In Low Data Mode the next track gets only its opening, like the tracks after it.
+                if isNext, !needsSource, mayLoadWhole {
                     // The next track: its whole copy onto disk, so a skip onto it starts from disk
                     // rather than on what a slow link delivers past the opening. Read-ahead's own
                     // pass for the next track fetches it (no byte twice, and it stops when the

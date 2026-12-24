@@ -212,10 +212,12 @@ struct PlayerSleeve: View {
 /// dissolve and corners are the dock's (`.docked`).
 struct PlayerHeroBanner: View {
     let image: UIImage?
+    var extendsBehindTitle = false
     var canvas: CanvasArtwork?
     var isPlaying = false
     var pausedForTransition = false
     var onCanvasRendered: (Bool) -> Void = { _ in }
+    var onCanvasAspect: (CGFloat) -> Void = { _ in }
     var onCanvasFrame: ((ArtworkPixels) -> Void)?
 
     var body: some View {
@@ -236,6 +238,7 @@ struct PlayerHeroBanner: View {
                         isPlaying: isPlaying,
                         pausedForTransition: pausedForTransition,
                         onRenderedChange: onCanvasRendered,
+                        onAspectChange: onCanvasAspect,
                         onFrame: onCanvasFrame
                     )
                     .dockClipFade()
@@ -245,8 +248,8 @@ struct PlayerHeroBanner: View {
                 LinearGradient(
                     stops: [
                         .init(color: .clear, location: 0),
-                        .init(color: .black.opacity(0.18), location: 0.48),
-                        .init(color: .black.opacity(0.46), location: 1),
+                        .init(color: .black.opacity(extendsBehindTitle ? 0.44 : 0.18), location: 0.48),
+                        .init(color: .black.opacity(extendsBehindTitle ? 0.62 : 0.46), location: 1),
                     ],
                     startPoint: .top,
                     endPoint: .bottom

@@ -55,6 +55,12 @@ protocol CrossfadeHost: AnyObject {
     func transitionStateChanged(isTransitioning: Bool)
     func mixInProgressChanged(_ inProgress: Bool)
     func transitionWindowChanged(_ window: TransitionWindow?)
+    func smartFadePlanned(_ planned: Bool)
+}
+
+extension CrossfadeHost {
+    // Hosts without an automatically advancing queue need no end-of-track reservation.
+    func smartFadePlanned(_ planned: Bool) {}
 }
 
 /// A real crossfade: two tracks audible at once, the outgoing one falling as the incoming one rises
@@ -157,6 +163,7 @@ final class CrossfadeController {
     /// Where the incoming deck stood when it was told to play: the spec's cue, or past it when the
     /// engine opened the track past a silent intro.
     private var fadeCue: TimeInterval = 0
+    private var fadeSpan: TimeInterval = 0
 
     /// How long a deck told to play takes to be *heard*, in seconds of wall time: the fade is started
     /// this much early so the incoming track sounds at the planned point rather than after it.
@@ -333,6 +340,10 @@ final class CrossfadeController {
             let fade = Self.fadeLength(configured: fallback, duration: end)
             planned = fade > 0 ? .crossfade(endingAt: end, overlap: fade) : nil
         }
+        // Reserve the end as soon as there is a real plan. Waiting until handoff to
+        // change AVQueuePlayer's end action can interrupt the still-audible outgoing item.
+        // A hidden marker (analysis still in progress) can still mean a normal fade.
+        host.smartFadePlanned((planned?.overlap ?? 0) > 0)
         guard let spec = planned else {
             host.transitionWindowChanged(nil)
             return
@@ -407,6 +418,7 @@ final class CrossfadeController {
         guard let into = incoming else { return bail() }
         into.volume = spec.incomingGain.gain(at: 0)
         fadeCue = into.position
+        fadeSpan = spec.overlap
         into.playWhenReady = true
         fadeStartedAt = host.now
         latencyMeasured = false
@@ -427,10 +439,19 @@ final class CrossfadeController {
         // Measured from the cue, not from zero: a track cued at 0:45 is not 45 s into its fade.
         let remainingIncoming = into.knownDuration.map { max($0 - fadeCue, 0) }
         let cap = remainingIncoming.map { $0 / 3 } ?? .infinity
-        let span = max(min(spec.overlap, cap), 0.001)
         let elapsed = max(into.position - fadeCue, 0)
+        if !latencyMeasured, elapsed > 0 {
+            measureStartLatency(contentElapsed: elapsed)
+            // A late start (slow preroll, Bluetooth latency, or seeking into the fade)
+            // leaves less audio to blend. Measure once when the incoming clock moves,
+            // converting the remaining outgoing seconds to the incoming deck's time.
+            if let end = out.knownDuration, end > 0 {
+                let available = elapsed + max(end - out.position, 0) * spec.incomingRate
+                fadeSpan = min(fadeSpan, available)
+            }
+        }
+        let span = max(min(fadeSpan, cap), 0.001)
         let progress = min(max(elapsed / span, 0), 1)
-        if !latencyMeasured, elapsed > 0 { measureStartLatency(contentElapsed: elapsed) }
 
         into.volume = spec.incomingGain.gain(at: progress)
         out.volume = spec.outgoingGain.gain(at: progress)

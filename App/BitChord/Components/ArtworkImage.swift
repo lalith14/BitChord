@@ -67,6 +67,17 @@ final class ArtworkImageCache: @unchecked Sendable {
     /// Covers ``diskImage(for:pixels:)`` found missing or unreadable, so a body pass that asks
     /// again costs nothing; cleared when a load puts the cover in memory. Guarded by `lock`.
     private var diskMisses: Set<NSString> = []
+    /// The covers drawn last, held for good. iOS empties an `NSCache` when it likes, a trip to
+    /// another app included, and Home then drew grey tiles and faded every cover back in.
+    /// Guarded by `lock`, as are the counters.
+    private var kept: [NSString: (image: UIImage, cost: Int, used: UInt64)] = [:]
+    private var keptBytes = 0
+    private var uses: UInt64 = 0
+    private var savedSinceLog = 0
+    /// About forty shelf covers with the list covers around them: Home's own screens.
+    static let keptLimitBytes = 40 * 1024 * 1024
+    /// A bigger picture (a page header, the player) is on its own page, not one come back to.
+    static let keptImageLimitBytes = 2 * 1024 * 1024
     private static let signposter = OSSignposter(subsystem: "com.music.bitchord", category: "Artwork")
 
     /// `Library/Caches/BitChord/Artwork`, where the shared cache keeps its files.
@@ -81,6 +92,10 @@ final class ArtworkImageCache: @unchecked Sendable {
         let budget = Self.memoryBudgetBytes(physicalMemory: ProcessInfo.processInfo.physicalMemory)
         memoryBudgetBytes = budget
         memory.totalCostLimit = budget
+        // The phone really is short of memory: the covers can be read again.
+        NotificationCenter.default.addObserver(forName: UIApplication.didReceiveMemoryWarningNotification, object: nil, queue: nil) { [weak self] _ in
+            self?.dropKept()
+        }
         try? FileManager.default.createDirectory(at: self.directory, withIntermediateDirectories: true)
         // A cache left over its disk budget — after a lowered limit, or a heavy session that ended
         // before the debounced trim ran — is reclaimed here too: trimming otherwise waits for the
@@ -100,7 +115,63 @@ final class ArtworkImageCache: @unchecked Sendable {
     /// The decoded image already in memory, if any. Cheap enough to call from a view body.
     /// `pixels` is the box it's drawn in, as passed to ``image(for:pixels:)``.
     func memoryImage(for url: URL, pixels: Int? = nil) -> UIImage? {
-        memory.object(forKey: Self.memoryKey(url, pixels))
+        let key = Self.memoryKey(url, pixels)
+        let hit = memory.object(forKey: key)
+        let (held, isFirst): (UIImage?, Bool) = lock.withLock {
+            guard let entry = kept[key] else { return (nil, false) }
+            uses += 1
+            kept[key]?.used = uses
+            guard hit == nil else { return (nil, false) }
+            savedSinceLog += 1
+            return (entry.image, savedSinceLog == 1)
+        }
+        if let hit { return hit }
+        guard let held else { return nil }
+        memory.setObject(held, forKey: key, cost: Self.cost(of: held))
+        if isFirst { logSaved() }
+        return held
+    }
+
+    /// One line for a screenful, once it has all drawn.
+    private func logSaved() {
+        Task.detached(priority: .utility) { [weak self] in
+            try? await Task.sleep(for: .seconds(2))
+            guard let self else { return }
+            let count = self.takeSavedCount()
+            TrackLog.d("Artwork", "covers had been emptied from memory; \(count) drawn at once from the ones kept, with no grey tile")
+        }
+    }
+
+    private func takeSavedCount() -> Int {
+        lock.withLock {
+            defer { savedSinceLog = 0 }
+            return savedSinceLog
+        }
+    }
+
+    private static func cost(of image: UIImage) -> Int {
+        Int(image.size.width * image.size.height * image.scale * image.scale * 4)
+    }
+
+    /// Holds `image` with the covers drawn last, letting go of the ones used longest ago.
+    private func keep(_ image: UIImage, cost: Int, forKey key: NSString) {
+        guard cost <= Self.keptImageLimitBytes else { return }
+        lock.withLock {
+            uses += 1
+            keptBytes += cost - (kept[key]?.cost ?? 0)
+            kept[key] = (image, cost, uses)
+            while keptBytes > Self.keptLimitBytes, let oldest = kept.min(by: { $0.value.used < $1.value.used }) {
+                keptBytes -= oldest.value.cost
+                kept[oldest.key] = nil
+            }
+        }
+    }
+
+    private func dropKept() {
+        lock.withLock {
+            kept.removeAll()
+            keptBytes = 0
+        }
     }
 
     /// The cover's disk copy decoded here and now, for the one frame that can't wait for a task:
@@ -119,8 +190,9 @@ final class ArtworkImageCache: @unchecked Sendable {
     }
 
     private func remember(_ image: UIImage, forKey key: NSString) {
-        let cost = Int(image.size.width * image.size.height * image.scale * image.scale * 4)
+        let cost = Self.cost(of: image)
         memory.setObject(image, forKey: key, cost: cost)
+        keep(image, cost: cost, forKey: key)
         _ = lock.withLock { diskMisses.remove(key) }
     }
 
@@ -312,6 +384,7 @@ final class ArtworkImageCache: @unchecked Sendable {
     func clear() -> Int64 {
         let freed = diskUsage()
         memory.removeAllObjects()
+        dropKept()
         try? FileManager.default.removeItem(at: directory)
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         return freed

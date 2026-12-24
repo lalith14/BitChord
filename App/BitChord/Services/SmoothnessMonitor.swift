@@ -5,7 +5,8 @@ import Foundation
 import QuartzCore
 import UIKit
 
-/// Watches how smoothly the app draws, and the phone's strain, while the diagnostic log is on.
+/// Watches the phone's strain while the diagnostic log is on, and how smoothly the app draws when
+/// "Log screen stutters" is on too.
 ///
 /// A display link counts frames while the app is in front. A gap of more than ``freezeGap``
 /// between two frames is logged as a freeze; a stretch of seconds below ``lowFPS`` is logged as
@@ -13,8 +14,8 @@ import UIKit
 /// (``context``): what playback was doing, and whether the player was open or moving. Low-memory
 /// warnings and changes of the phone's heat level are logged as they come.
 ///
-/// Off, nothing runs: no display link (which keeps the screen drawing at 60 frames a second), no
-/// observers. It follows the "Keep diagnostic log" setting.
+/// The display link keeps the screen drawing at 60 frames a second, which costs battery all the time
+/// the app is open, so it runs only when asked for. With the log off nothing runs, no observers either.
 @MainActor
 final class SmoothnessMonitor {
     /// Below this many frames a second, a second counts as a stutter.
@@ -35,8 +36,19 @@ final class SmoothnessMonitor {
     /// A stretch of low seconds still going: when it began, its seconds' rates.
     private var lowStretch: (began: Date, rates: [Int], context: String)?
 
-    func setEnabled(_ on: Bool) {
+    private var countsFrames = false
+
+    func setEnabled(_ on: Bool, frames: Bool) {
+        let framesChanged = countsFrames != (on && frames)
+        countsFrames = on && frames
         on ? start() : stop()
+        guard on, framesChanged else { return }
+        TrackLog.i("Device", frames ? "screen stutters are logged (uses more battery)" : "screen stutters are not logged")
+        if !frames {
+            stopLink()
+        } else if UIApplication.shared.applicationState == .active {
+            startLink()
+        }
     }
 
     private func start() {
@@ -61,8 +73,7 @@ final class SmoothnessMonitor {
                     + " (iOS slows apps down when serious or critical), while \(self.context())", about: self.currentTrack())
             }
         })
-        TrackLog.i("Device", "smoothness log on; the phone's heat level is \(Self.describe(ProcessInfo.processInfo.thermalState))")
-        if UIApplication.shared.applicationState == .active { startLink() }
+        TrackLog.i("Device", "the phone's heat level is \(Self.describe(ProcessInfo.processInfo.thermalState))")
     }
 
     private func stop() {
@@ -72,7 +83,7 @@ final class SmoothnessMonitor {
     }
 
     private func startLink() {
-        guard link == nil else { return }
+        guard countsFrames, link == nil else { return }
         let link = CADisplayLink(target: SmoothnessLinkTarget(self), selector: #selector(SmoothnessLinkTarget.step(_:)))
         link.add(to: .main, forMode: .common)
         self.link = link

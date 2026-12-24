@@ -19,6 +19,7 @@ struct RootTabView: View {
     @Environment(\.layoutDirection) private var layoutDirection
     @Environment(\.colorScheme) private var systemColorScheme
     @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
+    @State private var searchAfterPlayer = false
     @State private var downloadsReady = false
     @State private var activeBrowseItem: BrowseItem?
     @State private var activeBrowseAnchor: CGRect?
@@ -39,6 +40,17 @@ struct RootTabView: View {
     var body: some View {
         @Bindable var router = router
         tabShell
+        .modifier(PlayerShortcuts(
+            enabled: !router.nowPlaying.isPresented && router.sheet == nil &&
+                activeBrowseItem == nil && activeSongItem == nil && !activeProfileOverlay,
+            search: { router.select(.search) },
+            lyrics: {
+                settings.lastPlayerScreen = .lyrics
+                router.nowPlaying.open()
+            },
+            escape: router.selectedTab == .search && router.path(for: .search).isEmpty
+                ? { router.leaveSearch() } : nil
+        ))
         .overlay(alignment: .bottom) {
             if #available(iOS 26.1, *), !router.nowPlaying.isPresented {
                 VStack(spacing: 8) {
@@ -99,10 +111,18 @@ struct RootTabView: View {
         .sheet(item: modalSheetBinding) { sheet in
             presented(SheetDestination(sheet: sheet))
         }
-        .fullScreenCover(isPresented: router.nowPlaying.presentation) {
+        .fullScreenCover(isPresented: router.nowPlaying.presentation, onDismiss: {
+            // Search can only take keyboard focus once the player releases the window.
+            guard searchAfterPlayer else { return }
+            searchAfterPlayer = false
+            router.select(.search)
+        }) {
             // Not themed: the player is always dark, and a forced Light theme from here would
             // compete with its own `.preferredColorScheme(.dark)`.
-            presented(NowPlayingScreen(), themed: false)
+            presented(NowPlayingScreen(onSearch: {
+                searchAfterPlayer = true
+                router.nowPlaying.close()
+            }), themed: false)
                 // The tabs stay drawn under the player, so pulling it down shows them.
                 .presentationBackground(.clear)
         }
@@ -487,8 +507,8 @@ struct RootTabView: View {
     }
 }
 
-/// One tab: its root screen in a NavigationStack over the router's path for it, with an eased
-/// bottom fade scrim under the floating dock (and legacy inset accessory below iOS 26).
+/// One tab: its root screen in a NavigationStack over the router's path for it, running on to the
+/// foot of the screen behind the glass bars (with a bottom fade and the inset accessory below iOS 26).
 struct TabStack: View {
     let tab: AppTab
     var hostsLegacyAccessory: Bool = false
@@ -510,8 +530,11 @@ struct TabStack: View {
                         .appTopBar(TopBarPlacement(tab: tab, route: route, path: path))
                 }
         }
+        .modifier(ClearBottomBar(tab: tab, enabled: !hostsLegacyAccessory))
         .overlay(alignment: .bottom) {
-            if !usesArtworkWash {
+            // Only under the solid tab bar of iOS 17–25. Beneath the glass bars it dimmed the last
+            // rows of every page long before they reached the bar, and the owner wants them clear.
+            if hostsLegacyAccessory, !usesArtworkWash {
                 BottomFadeScrim(withMiniPlayer: player.currentSong != nil)
                     .ignoresSafeArea(edges: .bottom)
             }
@@ -531,6 +554,32 @@ struct TabStack: View {
         case .radio: MixesScreen()
         case .library: LibraryScreen()
         case .search: SearchScreen()
+        }
+    }
+}
+
+/// Nothing of the system's behind the floating tab bar and mini player: no tab bar background, and no
+/// scroll edge effect along the foot of any page in the tab. iOS draws that effect as a solid band
+/// with a hard top edge when Reduce Transparency is on, so covers were cut off in a straight line at
+/// the top of the bars. The bars' own glass is iOS's, and stays as the phone's settings have it.
+private struct ClearBottomBar: ViewModifier {
+    let tab: AppTab
+    let enabled: Bool
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if enabled, #available(iOS 26.0, *) {
+            content
+                .toolbarBackground(.hidden, for: .tabBar)
+                .scrollEdgeEffectHidden(true, for: .bottom)
+                .onChange(of: reduceTransparency, initial: true) { _, solid in
+                    guard tab == .home else { return }
+                    TrackLog.d("App", "bottom bar: no fade and no band behind it; Reduce Transparency is "
+                        + (solid ? "on, so iOS draws the bars solid" : "off, so the bars are glass"), about: nil)
+                }
+        } else {
+            content
         }
     }
 }

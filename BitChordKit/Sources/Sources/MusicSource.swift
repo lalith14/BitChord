@@ -15,6 +15,8 @@ public struct SourceConfig: Codable, Hashable, Sendable, Identifiable {
     /// What the user called it. Blank falls back to the server's host, or the kind's own label.
     public var label: String
     public var baseUrl: String
+    /// A reference to a provider link in Keychain. Nil keeps ordinary addon behaviour.
+    public internal(set) var renewalID: UUID?
     /// JioSaavn is opt-in because catalogue matches can select the wrong recording.
     public var enabled: Bool
 
@@ -47,7 +49,7 @@ public struct SourceConfig: Codable, Hashable, Sendable, Identifiable {
         !kind.needsServer || baseUrl.nonBlank != nil
     }
 
-    private enum CodingKeys: String, CodingKey { case id, kind, label, baseUrl, enabled }
+    private enum CodingKeys: String, CodingKey { case id, kind, label, baseUrl, enabled, renewalID }
 
     /// Android's `SourceConfig` defaults, so a stored entry missing a field still loads. A kind this
     /// build doesn't know is a decode failure; ``SourceConfigStore`` drops that one entry only.
@@ -61,6 +63,7 @@ public struct SourceConfig: Codable, Hashable, Sendable, Identifiable {
             baseUrl: try c.decodeIfPresent(String.self, forKey: .baseUrl) ?? "",
             enabled: try c.decodeIfPresent(Bool.self, forKey: .enabled)
         )
+        if kind == .addon { renewalID = try c.decodeIfPresent(UUID.self, forKey: .renewalID) }
     }
 }
 
@@ -74,6 +77,7 @@ public enum SourceHealth: Hashable, Sendable {
     case ok(detail: String? = nil)
     case unreachable(String)
     case rejected(String)
+    case verificationRequired
     case addressBlocked(AddonAddress.Failure)
 
     public var isOk: Bool {
@@ -86,6 +90,7 @@ public enum SourceHealth: Hashable, Sendable {
         switch self {
         case .ok(let detail): return detail
         case .unreachable(let reason), .rejected(let reason): return reason
+        case .verificationRequired: return AddonClient.bitChordAuthUnsupportedReason
         case .addressBlocked(let failure): return failure.localizedDescription
         }
     }
@@ -140,8 +145,11 @@ public protocol MusicSource: AnyObject, Sendable {
     /// opposed to answering that it doesn't have something. Nil when it hasn't, or doesn't track it.
     var lastFailure: Date? { get }
 
-    /// Until when this source asked to be left alone (a rate limit), or nil.
+    /// Until when this source is left alone (a rate limit, or it stopped answering), or nil.
     var restingUntil: Date? { get }
+
+    /// Ends a rest for not answering, so the next song asks again: the phone changed connection.
+    func forgetTrouble()
 }
 
 extension MusicSource {
@@ -151,6 +159,7 @@ extension MusicSource {
     public func clearCompletedTrackCalls() async {}
     public var lastFailure: Date? { nil }
     public var restingUntil: Date? { nil }
+    public func forgetTrouble() {}
 
     public func search(
         _ query: String,

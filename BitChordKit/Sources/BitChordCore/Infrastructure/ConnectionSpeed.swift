@@ -20,6 +20,8 @@ public final class ConnectionSpeed: @unchecked Sendable {
         public var kbps: Double
         public var cellular: Bool
         public var at: Date
+        /// The server it came from; nil when that isn't known.
+        public var host: String?
     }
 
     /// Smaller responses are mostly the connection's ramp-up, not its speed.
@@ -32,9 +34,12 @@ public final class ConnectionSpeed: @unchecked Sendable {
     public static let minimumSamples = 2
     /// The most samples held.
     static let kept = 16
+    /// How long a stall counts as a sign of a slow connection.
+    public static let stallWindow: TimeInterval = 5 * 60
 
     private let lock = NSLock()
     private var samples: [Sample] = []
+    private var stalledAt: Date?
     private var observers: [UUID: @Sendable () -> Void] = [:]
 
     public init() {}
@@ -45,14 +50,14 @@ public final class ConnectionSpeed: @unchecked Sendable {
             guard let start = transaction.responseStartDate, let end = transaction.responseEndDate,
                   !Self.isPacedHost(transaction.request.url?.host) else { continue }
             record(bytes: transaction.countOfResponseBodyBytesReceived, seconds: end.timeIntervalSince(start),
-                   cellular: transaction.isCellular, at: end)
+                   cellular: transaction.isCellular, at: end, host: transaction.request.url?.host?.lowercased())
         }
     }
 
     /// Records `bytes` that took `seconds` to arrive, if the transfer was large enough to say anything.
-    public func record(bytes: Int64, seconds: TimeInterval, cellular: Bool, at: Date = Date()) {
+    public func record(bytes: Int64, seconds: TimeInterval, cellular: Bool, at: Date = Date(), host: String? = nil) {
         guard bytes >= Self.minimumBytes, seconds >= Self.minimumSeconds else { return }
-        let sample = Sample(kbps: Double(bytes) * 8 / seconds / 1_000, cellular: cellular, at: at)
+        let sample = Sample(kbps: Double(bytes) * 8 / seconds / 1_000, cellular: cellular, at: at, host: host)
         let notify: [@Sendable () -> Void] = lock.withLock {
             samples.append(sample)
             if samples.count > Self.kept { samples.removeFirst(samples.count - Self.kept) }
@@ -71,6 +76,26 @@ public final class ConnectionSpeed: @unchecked Sendable {
         return recent.map(\.kbps).max()
     }
 
+    /// Notes that a song ran out of audio mid-play: with it, a slow reading is believed.
+    public func noteStall(at: Date = Date()) {
+        let notify: [@Sendable () -> Void] = lock.withLock {
+            stalledAt = at
+            return Array(observers.values)
+        }
+        notify.forEach { $0() }
+    }
+
+    /// Whether a slow reading says something about the connection and not just about one server: a
+    /// song has stalled lately, or more than one server was slow. A single add-on server that sends
+    /// at 2 Mbit/s looked like a slow connection, and held lossless off for minutes on fast Wi-Fi.
+    public func slownessIsConfirmed(cellular: Bool, now: Date = Date()) -> Bool {
+        lock.withLock {
+            if let stalledAt, now.timeIntervalSince(stalledAt) <= Self.stallWindow { return true }
+            let recent = samples.filter { $0.cellular == cellular && now.timeIntervalSince($0.at) <= Self.window }
+            return recent.contains { $0.host == nil } || Set(recent.compactMap(\.host)).count > 1
+        }
+    }
+
     /// Calls `onSample` after every sample recorded, on the recording thread, until
     /// ``stopObserving(_:)`` with the token returned.
     public func observe(_ onSample: @escaping @Sendable () -> Void) -> UUID {
@@ -85,7 +110,10 @@ public final class ConnectionSpeed: @unchecked Sendable {
 
     /// Forgets every sample.
     public func reset() {
-        lock.withLock { samples.removeAll() }
+        lock.withLock {
+            samples.removeAll()
+            stalledAt = nil
+        }
     }
 
     /// YouTube's media hosts, which pace what they send.

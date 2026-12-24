@@ -7,6 +7,7 @@
     }
   ],
   "defaultOptions": {
+    "codeCoverage": false,
     "targetForVariableExpansion": {
       "containerPath": "container:BitChord.xcodeproj",
       "identifier": "BC0000000000000000000011",

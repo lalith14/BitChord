@@ -5,6 +5,7 @@ extension AudioPlayerEngine {
     var silencePolicy: SkipSilencePolicy { configuration.skipSilencePolicy }
 
     func skipSilenceChanged() {
+        syncClockSpeed()
         if skipSilence {
             for entry in [active.current, active.queued, standby.current].compactMap({ $0 }) {
                 startSilenceScan(for: entry.item, asset: entry.asset)

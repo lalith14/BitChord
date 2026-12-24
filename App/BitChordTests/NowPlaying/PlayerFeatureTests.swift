@@ -255,27 +255,38 @@ final class QueuePanelTests: XCTestCase {
         let host = hostAndLayOut(QueuePanel().nowPlayingEnvironment(app: app, harness: harness),
                                  size: CGSize(width: 393, height: 420))
         let list = try XCTUnwrap(host.view.allSubviews.compactMap { $0 as? UICollectionView }.first, "the queue is a List")
+        // Now Playing lives above the list. With no history, the first section is just
+        // the scroll target. The manual and album sections each start with a heading.
+        guard list.numberOfSections >= 3 else { return XCTFail("Missing upcoming queue sections") }
+        XCTAssertEqual(list.numberOfItems(inSection: 0), 1)
+        let anchor = try XCTUnwrap(list.layoutAttributesForItem(at: IndexPath(item: 0, section: 0)))
+        XCTAssertEqual(anchor.frame.height, 0, "the scroll target must not take up space")
+        XCTAssertEqual(list.numberOfItems(inSection: 1), 1 + harness.player.sections.user.count)
+        XCTAssertEqual(list.numberOfItems(inSection: 2), 1 + harness.player.sections.context.count)
         assertNoPinnedHeadings(in: list)
-        // Each heading is a row of its own, first in its section (Android's heading items).
-        XCTAssertEqual(list.numberOfItems(inSection: 0), 2, "the Now playing heading, then the playing row")
-        XCTAssertEqual(list.numberOfItems(inSection: 1), 3, "the Next in queue heading, then two rows")
     }
 
     /// Scrolls `list` end to end a step at a time, turning the run loop so the List lays out at each
     /// offset: no section header stays pinned over the rows, and no two rows ever overlap. Split
     /// from the async test so the synchronous run loop is not read as a call from an async context.
     private func assertNoPinnedHeadings(in list: UICollectionView) {
-        for offset in stride(from: 0, through: 700, by: 35) {
+        var offset: CGFloat = 0
+        while true {
             let maxOffset = max(0, list.contentSize.height - list.bounds.height)
-            list.setContentOffset(CGPoint(x: 0, y: min(CGFloat(offset), maxOffset)), animated: false)
+            list.setContentOffset(CGPoint(x: 0, y: min(offset, maxOffset)), animated: false)
             list.layoutIfNeeded()
             RunLoop.main.run(until: Date().addingTimeInterval(0.02))
             XCTAssertTrue(list.visibleSupplementaryViews(ofKind: UICollectionView.elementKindSectionHeader).isEmpty,
                           "a pinned section header is showing at offset \(offset)")
-            let cells = list.visibleCells.map(\.frame).sorted { $0.minY < $1.minY }
+            // The zero-height target and the first heading share y = 0. UIKit returns
+            // them in either order. Only a nonempty frame can obscure another row.
+            let cells = list.visibleCells.map(\.frame).filter { !$0.isEmpty }.sorted { $0.minY < $1.minY }
+            XCTAssertFalse(cells.isEmpty, "no queue rows at offset \(offset)")
             for (above, below) in zip(cells, cells.dropFirst()) {
                 XCTAssertGreaterThanOrEqual(below.minY, above.maxY - 0.5, "rows overlap at offset \(offset)")
             }
+            if offset >= maxOffset { break }
+            offset += 35
         }
     }
 }
@@ -417,22 +428,24 @@ final class AudioPipelineDialogTests: XCTestCase {
         let altered = AudioPipeline.build(stats: lossless(), output: output,
                                           dsp: PlayerPipelineWording.dspSettings(settings, signalPath: .processed))
         XCTAssertTrue(altered.isSignalAltered)
-        let alteredMarks = await sheetMarks(altered)
+        let alteredMarks = await sheetMarks(altered, settings: settings)
         XCTAssertTrue(alteredMarks.contains("nowPlaying.pipelineSheet.altered"), "\(alteredMarks)")
 
         settings.equalizerEnabled = false
         let clean = AudioPipeline.build(stats: lossless(), output: output,
                                         dsp: PlayerPipelineWording.dspSettings(settings, signalPath: .bitTransparent))
         XCTAssertFalse(clean.isSignalAltered, clean.bitExactVerdict)
-        let cleanMarks = await sheetMarks(clean)
+        let cleanMarks = await sheetMarks(clean, settings: settings)
         XCTAssertTrue(cleanMarks.contains("nowPlaying.pipelineSheet"), "\(cleanMarks)")
         XCTAssertFalse(cleanMarks.contains("nowPlaying.pipelineSheet.altered"), "\(cleanMarks)")
     }
 
     /// The identifiers the sheet drew: it names itself altered or not, and the accessibility tree
     /// takes a few run-loop turns to report them.
-    private func sheetMarks(_ pipeline: AudioPipeline) async -> Set<String> {
-        let host = hostAndLayOut(AudioPipelineSheet(pipeline: pipeline, isPlaying: false).background(Color.black))
+    private func sheetMarks(_ pipeline: AudioPipeline, settings: AppSettings) async -> Set<String> {
+        let host = hostAndLayOut(AudioPipelineSheet(pipeline: pipeline, isPlaying: false)
+            .environment(settings)
+            .background(Color.black))
         defer { host.view.window?.isHidden = true }
         for _ in 0..<20 {
             let ids = host.view.renderedIdentifiers

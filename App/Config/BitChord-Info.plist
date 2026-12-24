@@ -54,6 +54,10 @@
 	<array>
 		<string>INMediaCategoryMusic</string>
 	</array>
+	<key>MUSICBRAINZ_CONTACT</key>
+	<string>$(MUSICBRAINZ_CONTACT)</string>
+	<key>MUSICBRAINZ_HOST</key>
+	<string>$(MUSICBRAINZ_HOST)</string>
 	<key>LASTFM_RELAY_HOST</key>
 	<string>$(LASTFM_RELAY_HOST)</string>
 	<key>LASTFM_API_KEY</key>

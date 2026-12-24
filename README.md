@@ -22,7 +22,7 @@ Or download the IPA from [Releases](https://github.com/lalith14/BitChord/release
 
 ## What's different
 
-Everything in Karthik's version (currently v1.7.0), plus:
+Everything in Karthik's version (currently v1.8.0), plus:
 
 ### Settings that make sense
 
@@ -37,7 +37,6 @@ Everything in Karthik's version (currently v1.7.0), plus:
 
 - **Songs start fast.** If an add-on is busy ("too many requests"), it's rested for a few minutes and the next one is used, so songs start in about 1 to 2 seconds instead of 12.
 - **Add-ons are asked one at a time, in your order.** Your backup copy really is a backup.
-- **Fake "lossless" copies are skipped.** A short preview padded with silence is spotted and passed over.
 - **Adapt to your connection** (on by default): quality steps down on a slow connection instead of stuttering, then back up.
 - **Tamil and English titles** match your add-ons on either half of a two-script title.
 - **Even volume and no crackle:** downloaded files use their own ReplayGain tag, and a limiter stops the equaliser and spatial audio from distorting.

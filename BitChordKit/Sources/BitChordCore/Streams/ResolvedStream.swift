@@ -76,6 +76,10 @@ public struct ResolvedStream: Codable, Hashable, Sendable {
     /// Which configured source instance answered, when a source did. Lets a second look during
     /// playback skip the source already serving the track.
     public var sourceConfigId: String?
+    /// The source files this copy under the very YouTube video id asked about (Muzo Data does), so it
+    /// is that recording by name, not by a guess from titles and lengths. Trusted as such: it needs
+    /// no stated length to start a track or to be swapped into one.
+    public var matchedById = false
 
     public init(
         url: URL,
@@ -166,9 +170,13 @@ public struct StreamRequest: Codable, Hashable, Sendable {
     /// YouTube starts the track at once and the quality upgrade follows. Playback only.
     public var waitsForSources: Bool
     /// Whether read-ahead asks the ranked sources for the tracks ahead, and a track it found a copy
-    /// for starts on that copy (Direct source stream's Queue only). The player's to act on; the
+    /// for starts on that copy (Direct source stream's Queue only and Always). The player's to act on; the
     /// resolver doesn't read it. Playback only.
     public var readsAheadFromSources: Bool
+    /// This request is itself a look ahead: nobody is waiting to hear the track, so the ranked
+    /// sources get as long as a slow catalogue needs instead of a start's couple of seconds. Set by
+    /// the player on the requests it makes for tracks coming up, never by a setting.
+    public var looksAhead = false
 
     public init(
         tier: Tier,
@@ -196,8 +204,9 @@ public struct StreamRequest: Codable, Hashable, Sendable {
 
     /// The request for streaming under `quality` (Android `SourceResolver.requestForNow`).
     /// Lossless → lossless tier; Medium/High → best; Low → capped. Sources filtered by
-    /// ``AudioQuality/permits(_:)``. `directSource` sets ``waitsForSources`` (Always) or
-    /// ``readsAheadFromSources`` (Queue only).
+    /// ``AudioQuality/permits(_:)``. `directSource` sets ``readsAheadFromSources`` (Queue only), and
+    /// ``waitsForSources`` with it (Always: the tracks coming up are looked for ahead of time as in
+    /// Queue only, and a tapped one gives the sources a moment before YouTube starts it).
     public static func playback(_ quality: AudioQuality, directSource: DirectSourceStream = .off) -> StreamRequest {
         let tier: Tier
         if quality == .lossless {
@@ -212,7 +221,7 @@ public struct StreamRequest: Codable, Hashable, Sendable {
             purpose: .playback,
             permittedSources: Set(SourceKind.allCases.filter(quality.permits)),
             waitsForSources: directSource == .always,
-            readsAheadFromSources: directSource == .queueOnly
+            readsAheadFromSources: directSource != .off
         )
     }
 

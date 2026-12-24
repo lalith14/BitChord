@@ -29,7 +29,6 @@ struct SearchScreen: View {
     @Environment(AppModel.self) private var model
     @Environment(AppSettings.self) private var settings
     @Environment(SearchHistory.self) private var history
-    @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
     @State private var search = SearchModel()
     @State private var pendingPlay: String?
     @State private var metered = false
@@ -38,10 +37,6 @@ struct SearchScreen: View {
 
     private static let addonSearchLimit = 20
     private static let addonSearchTimeout: Duration = .seconds(12)
-
-    private var reduceMotion: Bool {
-        systemReduceMotion || settings.reduceAnimation
-    }
 
     private var activeQualityCeiling: AudioQuality {
         metered ? settings.audioQualityCellular : settings.audioQualityWifi
@@ -75,17 +70,17 @@ struct SearchScreen: View {
                 }
                 .padding(.horizontal, BrowseMetrics.gutter)
                 .padding(.bottom, 6)
-                .transition(.opacity)
             }
 
             if search.showsFilters {
                 SearchFilterPills(filter: search.filter) { search.onFilterChange($0) }
-                    .transition(.opacity)
             }
         }
         .padding(.top, 4)
         .clipped()
-        .animation(reduceMotion ? nil : .easeInOut(duration: 0.18), value: search.query.isEmpty)
+        // The two rows of tabs swap at once. Fading one out as the other faded in drew their labels
+        // over each other in the same place.
+        .transaction(value: search.query.isEmpty) { $0.animation = nil }
         .zIndex(1)
     }
 

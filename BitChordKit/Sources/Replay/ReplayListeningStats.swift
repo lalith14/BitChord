@@ -72,6 +72,25 @@ public final class ReplayListeningStats: ReplayListeningSink, @unchecked Sendabl
         /// The file is read again, and these merged into it, before anything is written over it.
         var unread = false
 
+        // A track link can identify an episode after the first ticks were credited as music.
+        // Undo those credits once, without changing the listening clock or day totals.
+        func markPodcast(_ track: inout ReplayTrackEntry) {
+            guard !track.podcast else { return }
+            track.podcast = true
+            func subtract(_ key: String, from rows: inout [String: ReplayNameEntry]) {
+                guard var row = rows[key] else { return }
+                row.ms = max(0, row.ms - track.ms)
+                row.plays = max(0, row.plays - track.plays)
+                rows[key] = row.ms == 0 && row.plays == 0 ? nil : row
+            }
+            if let lead = replayLeadArtist(of: track.artist) {
+                subtract(lead.lowercased(), from: &artists)
+            }
+            if let album = track.album {
+                subtract(replayAlbumKey(name: album, artist: track.artist), from: &albums)
+            }
+        }
+
         init(key: String) { self.key = key }
 
         init(key: String, stored: ReplayStoredBucket) {
@@ -247,6 +266,7 @@ public final class ReplayListeningStats: ReplayListeningSink, @unchecked Sendabl
                 album: song.albumName, albumId: song.albumId, artistId: song.artistId,
                 art: song.thumbnailUrl
             )
+            if song.isPodcast { bucket.markPodcast(&track) }
             track.ms += playedMs
             track.last = Int64(at.timeIntervalSince1970 * 1000)
             // Filled in as it becomes known: a track queued from search reaches the player with no
@@ -268,7 +288,7 @@ public final class ReplayListeningStats: ReplayListeningSink, @unchecked Sendabl
             // is not a third artist who happens to share both their names; the *lead* rather than
             // everyone named, which is the reading the rest of the app already makes (a row's
             // artist id points at whoever its page opens).
-            if let lead = replayLeadArtist(of: song.artist) {
+            if !track.podcast, let lead = replayLeadArtist(of: song.artist) {
                 facts?.noteReplayArtist(lead)
                 let key = lead.lowercased()
                 var artist = bucket.artists[key] ?? ReplayNameEntry(name: lead, art: song.thumbnailUrl)
@@ -279,7 +299,7 @@ public final class ReplayListeningStats: ReplayListeningSink, @unchecked Sendabl
             }
 
             let albumName = song.albumName?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            if !albumName.isEmpty {
+            if !track.podcast, !albumName.isEmpty {
                 // Keyed on album *and* artist: "Greatest Hits" is not one release, and merging
                 // every one of them into a single row is how a compilation nobody owns tops the
                 // album chart.
@@ -313,6 +333,12 @@ public final class ReplayListeningStats: ReplayListeningSink, @unchecked Sendabl
             for key in monthsLocked() {
                 let bucket = bucketFor(key)
                 guard var track = bucket.tracks[song.videoId] else { continue }
+                if song.isPodcast { bucket.markPodcast(&track) }
+                if track.podcast {
+                    bucket.tracks[song.videoId] = track
+                    dirty.insert(bucket.key)
+                    continue
+                }
                 if track.album == nil, let album = song.albumName {
                     track.album = album
                     // The minutes were banked before the album was known; move them onto the
@@ -476,7 +502,7 @@ public final class ReplayListeningStats: ReplayListeningSink, @unchecked Sendabl
             let monthBuckets = bucketsByMonth[targetMonth] ?? []
             var perTrackMs: [String: Int64] = [:]
             for bucket in monthBuckets {
-                for track in bucket.tracks {
+                for track in bucket.tracks where !track.podcast {
                     let ms = track.days[busiestDay]?.ms ?? 0
                     if ms > 0 { perTrackMs[track.id, default: 0] += ms }
                 }

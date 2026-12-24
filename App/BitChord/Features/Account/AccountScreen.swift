@@ -197,13 +197,14 @@ private struct SpotifyAccountSection: View {
     private var status: String {
         if !account.connected && webConnected { return L10n.connected }
         if let failure = account.failure { return failure.message }
+        if account.isSessionOnly { return L10n.tr("credentials_session_only") }
         return account.connected ? L10n.connected : L10n.spotifyReadAccess
     }
 
     var body: some View {
         SettingsGroup(header: "Spotify") {
             if account.connected {
-                SettingsRow(symbol: account.failure == nil ? "checkmark.circle.fill" : "exclamationmark.triangle",
+                SettingsRow(symbol: account.failure == nil && !account.isSessionOnly ? "checkmark.circle.fill" : "exclamationmark.triangle",
                             title: webConnected ? L10n.spotifyBrowserSignIn : L10n.spotify, subtitle: status)
                 if account.failure != nil && account.failure != .storage {
                     Button(L10n.retry) { account.refreshIfNeeded() }
@@ -283,6 +284,7 @@ private struct SpotifySignInSheet: View {
     @State private var input = ""
     @State private var signingIn = false
     @State private var attempted = false
+    @State private var showStorageWarning = false
     @FocusState private var editing: Bool
 
     private var clientID: String? {
@@ -363,6 +365,11 @@ private struct SpotifySignInSheet: View {
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
         .presentationBackground(.ultraThinMaterial)
+        .alert(L10n.connected, isPresented: $showStorageWarning) {
+            Button(L10n.done) { dismiss() }
+        } message: {
+            Text(L10n.tr("credentials_session_only"))
+        }
         .task(id: signingIn) {
             guard signingIn, let clientID else { return }
             await account.signIn(clientID: clientID) { url, scheme in
@@ -378,7 +385,8 @@ private struct SpotifySignInSheet: View {
             }
             attempted = true
             signingIn = false
-            if account.connected { dismiss() }
+            if account.isSessionOnly { showStorageWarning = true }
+            else if account.connected { dismiss() }
         }
     }
 }

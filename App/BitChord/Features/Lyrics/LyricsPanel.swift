@@ -223,12 +223,22 @@ struct LyricsPanelContent: View {
     @State private var model = LyricsPanelModel()
 
     var body: some View {
+        // The deck animates the available height. Measure its proposal once,
+        // independently of scroll padding and row visibility.
+        GeometryReader { bounds in
+            panel(height: bounds.size.height)
+                .frame(width: bounds.size.width, height: bounds.size.height)
+        }
+    }
+
+    private func panel(height: CGFloat) -> some View {
         let picking = share?.picking ?? false
-        ZStack(alignment: .bottom) {
+        return ZStack(alignment: .bottom) {
             if lines.isEmpty {
                 emptyState
             } else {
                 LyricsList(
+                    viewportHeight: height,
                     model: model,
                     spicyCredit: spicyCredit,
                     subLines: subLines,
@@ -313,6 +323,7 @@ struct LyricsPanelContent: View {
 
 /// The scrolling stack of lines, its auto-follow, and the hand-scroll hand-over.
 private struct LyricsList: View {
+    let viewportHeight: CGFloat
     let model: LyricsPanelModel
     let spicyCredit: SpicyLyricsCredit?
     let subLines: [LyricLine]?
@@ -337,11 +348,9 @@ private struct LyricsList: View {
     let onSeek: (Int) -> Void
 
     @Environment(\.lyricsPanelChrome) private var chrome
-    @State private var viewportHeight: CGFloat = 0
     /// Keyed to the track, not the lines: toggling a translation replaces every line while the
     /// reader's place in the song is unchanged, and must not snap the page back to the top.
     @State private var placedTrack: String?
-    @State private var visibleRows: Set<Int> = []
     /// The page's journey to the playing line, for the rows that fan out behind it.
     @State private var fan = LyricFan()
     /// Where each row on screen sits in the list's frame. Plain storage, not state: it changes
@@ -352,6 +361,7 @@ private struct LyricsList: View {
     /// When a line that landed mid-move gets its follow, once that move is over. A `.task(id:)`
     /// waits on it, so the wait dies with the panel and a cancelled wait skips the follow.
     @State private var catchUpAt: Date?
+    @State private var scrollAnimating = false
     /// The instrumental row standing open: the one the page is on. It opens and closes inside the
     /// page's own move, so the rows around it travel with the page.
     @State private var openGap: Int?
@@ -403,9 +413,9 @@ private struct LyricsList: View {
                             ))
                             .id(index)
                             .onGeometryChange(for: CGFloat.self, of: { $0.frame(in: .named(Self.space)).minY }) { rowTops.tops[index] = $0 }
-                            .onAppear { visibleRows.insert(index) }
+                            .onAppear { rowTops.visibleRows.insert(index) }
                             .onDisappear {
-                                visibleRows.remove(index)
+                                rowTops.visibleRows.remove(index)
                                 rowTops.tops[index] = nil
                             }
                     }
@@ -438,8 +448,7 @@ private struct LyricsList: View {
             // letters, and knocked the platform-drawn lines off their frames.
             .mask(fadingEdges)
             .padding(.horizontal, -chrome.bleed)
-            .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { viewportHeight = $0 }
-            .modifier(ScrollInteractionTracking(model: model, onTravel: travel))
+            .modifier(ScrollInteractionTracking(model: model, onTravel: travel, animating: $scrollAnimating))
             .simultaneousGesture(SpatialTapGesture(coordinateSpace: .local).onEnded { value in
                 // With the controls away, the lower half of the page is the way to bring them back;
                 // a tap there reveals instead of seeking (LyricsControlsGesture.kt). A pick has the
@@ -451,9 +460,10 @@ private struct LyricsList: View {
             })
             .onChange(of: followKey, initial: true) { follow(proxy) }
             .onChange(of: model.isScrolling) { _, scrolling in chrome.onScrollingChange(scrolling) }
-            .task(id: catchUpAt) {
-                guard let wake = catchUpAt else { return }
+            .task(id: catchUpDeadline) {
+                guard let wake = catchUpDeadline else { return }
                 do { try await Task.sleep(for: .seconds(max(wake.timeIntervalSinceNow, 0))) } catch { return }
+                guard !Task.isCancelled, catchUpDeadline == wake else { return }
                 catchUpAt = nil
                 follow(proxy, catchingUp: true)
             }
@@ -493,7 +503,13 @@ private struct LyricsList: View {
                   active: chrome.active, track: trackKey, topInset: viewportHeight > 0 ? followTop : 0)
     }
 
-    private var activeOnScreen: Bool { visibleRows.contains(model.focusLine) }
+    // A busy frame can delay scrollTo. Give it until idle, but bound the extra
+    // wait to less than the shortest catch-up animation. A scroll to the current
+    // offset can report .animating without ever reporting .idle.
+    private var scrollGrace: TimeInterval { scrollAnimating ? 0.15 : 0 }
+    private var catchUpDeadline: Date? { catchUpAt?.addingTimeInterval(scrollGrace) }
+
+    private var activeOnScreen: Bool { rowTops.visibleRows.contains(model.focusLine) }
 
     /// Keeps the line being sung at the top of the page, arriving on the run-up's own duration
     /// and curve so the move ends as the words start.
@@ -510,8 +526,9 @@ private struct LyricsList: View {
         // the running scroll; here a line that lands mid-move follows once that move is over. Only
         // a move on this track counts: a new track's first placement has no running move to wait for.
         let now = Date()
-        if let left = followScroll.remaining(track: trackKey, now: now) {
-            // A frame past the move's end.
+        if let left = followScroll.remaining(track: trackKey, now: now, grace: scrollGrace) {
+            // Keep the nominal deadline so an idle transition can release the
+            // latest focus immediately. iOS 17 uses just this timer.
             if catchUpAt == nil { catchUpAt = now.addingTimeInterval(left + 0.02) }
             return
         }
@@ -524,14 +541,15 @@ private struct LyricsList: View {
         let motion = LyricMotion.follow(
             placed: placedTrack == trackKey,
             systemReduceMotion: systemReduceMotion,
-            rowOnScreen: visibleRows.contains(focus),
+            rowOnScreen: rowTops.visibleRows.contains(focus),
             leadMs: catchingUp
                 ? LyricMotion.catchUpMs(lineStartMs: model.lines[focus].timeMs, positionMs: clock.positionMs,
                                         runUpMs: settle, rate: clock.playbackRate)
                 : settle
         )
         placedTrack = trackKey
-        followScroll.began(track: trackKey, now: now, duration: Double(motion.durationMs) / 1_000)
+        // Start the fallback clock after submitting the move, including any layout work.
+        defer { followScroll.began(track: trackKey, now: Date(), duration: Double(motion.durationMs) / 1_000) }
         // Only a glide fans the rows. Any other move (a new track's first placement, a seek, a
         // staged or short-eased move) drops a fan still running, or its rows keep the old offsets
         // through the new move.
@@ -717,6 +735,7 @@ private struct LyricsList: View {
 private struct ScrollInteractionTracking: ViewModifier {
     let model: LyricsPanelModel
     let onTravel: (CGFloat) -> Void
+    @Binding var animating: Bool
 
     @State private var interacting = false
     @State private var lastOffset: CGFloat?
@@ -727,6 +746,7 @@ private struct ScrollInteractionTracking: ViewModifier {
         if #available(iOS 18.0, *) {
             content
                 .onScrollPhaseChange { _, phase in
+                    animating = phase == .animating
                     interacting = phase == .interacting
                     if phase == .interacting, !model.browsing { model.browsing = true }
                     let scrolling = phase == .interacting || phase == .decelerating
@@ -783,20 +803,23 @@ final class FollowScroll {
     private var busyUntil: Date?
     private var busyTrack: String?
 
-    /// Seconds until the page's move is over, or nil when it is free to take another. A move over
-    /// another track's lines says nothing about this one's.
-    func remaining(track: String, now: Date) -> TimeInterval? {
-        guard busyTrack == track, let busy = busyUntil, now < busy else { return nil }
-        return busy.timeIntervalSince(now)
+    /// Time left on this track's move. Zero means only the animation grace
+    /// period remains. Nil means the page can take another destination.
+    func remaining(track: String, now: Date, grace: TimeInterval = 0) -> TimeInterval? {
+        guard busyTrack == track, let busy = busyUntil, now < busy.addingTimeInterval(grace) else { return nil }
+        return max(0, busy.timeIntervalSince(now))
     }
 
     func began(track: String, now: Date, duration: TimeInterval) {
         busyTrack = track
-        busyUntil = now.addingTimeInterval(duration)
+        busyUntil = duration > 0 ? now.addingTimeInterval(duration) : nil
     }
 }
 
 private final class RowTops {
+    // Sample visibility when focus or browsing changes. Publishing every lazy
+    // row insertion/removal can keep invalidating the layout during a seek.
+    var visibleRows: Set<Int> = []
     var tops: [Int: CGFloat] = [:]
 }
 
@@ -944,6 +967,10 @@ private struct LyricRow: View {
         .blur(radius: blur)
         .animation(arrival ?? LyricMotion.easing(milliseconds: 400, reduceMotion: systemReduceMotion), value: alpha)
         .animation(arrival ?? LyricMotion.easing(milliseconds: 400, reduceMotion: systemReduceMotion), value: blur)
+        // Keep the row's position outside the temporary blur layer. When the
+        // blur reaches zero SwiftUI can remove that layer a frame before the
+        // hosted lyric view picks up its offset.
+        .compositingGroup()
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(accessibilityText)
         .accessibilityIdentifier("lyrics.line")

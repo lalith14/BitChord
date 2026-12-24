@@ -73,7 +73,7 @@ struct AlbumPlaylistScreen: View {
         .modifier(DetailBar(state: bar, title: page.title, showsSystemBackground: false))
         .navigationBarTitleDisplayMode(.inline)
         .onChange(of: page.thumbnailUrl) { failedCover = nil }
-        .onChange(of: SpotifyBrowse.playlistId(from: browseId) == nil ? nil : model.spotifyAccount.sessionID) {
+        .onChange(of: SpotifyBrowse.playlistId(from: browseId) == nil ? nil : model.spotifyConnection) {
             dismiss()
         }
         .onDisappear {
@@ -617,7 +617,9 @@ extension Song {
     }
 }
 
-private extension View {
+extension View {
+    /// No system scroll edge effect over a page whose artwork runs up under the bar: with Reduce
+    /// Transparency on it is a solid band that cuts the picture off in a straight line.
     @ViewBuilder
     func detailHideTopScrollEdge() -> some View {
         if #available(iOS 26.0, *) {

@@ -29,6 +29,7 @@ public final class SpotifyAccount {
     }
 
     private static let key = "spotify.oauth.session"
+    private static let pendingRemoval = key + ".pendingRemoval"
     private static let scopes = ["playlist-read-private", "playlist-read-collaborative", "user-library-read"]
     private let store = KeychainStore()
     private let librarySession = URLSession(configuration: .ephemeral)
@@ -37,8 +38,10 @@ public final class SpotifyAccount {
     public let callbackScheme: String
     public let configuredClientID: String?
     public private(set) var failure: Failure?
+    public private(set) var isSessionOnly = false
     public private(set) var authorizing = false
     private var session: Session?
+    @ObservationIgnored private var retryRestore = false
     @ObservationIgnored private var refreshTask: Task<String, Error>?
     @ObservationIgnored private var generation = 0
 
@@ -76,9 +79,19 @@ public final class SpotifyAccount {
 
     private func restore() {
         do {
-            guard let data = try store.data(forKey: Self.key) else { return }
-            session = try JSONDecoder().decode(Session.self, from: data)
+            retryRestore = false
+            // A sign-out or newer login may have superseded an inaccessible token.
+            // Never restore that older account when the device unlocks.
+            if UserDefaults.standard.bool(forKey: Self.pendingRemoval) {
+                try persist(nil)
+                return
+            }
+            let data = try store.data(forKey: Self.key)
+            session = try data.map { try JSONDecoder().decode(Session.self, from: $0) }
             failure = nil
+        } catch let error as KeychainError where error.isUnavailable {
+            retryRestore = true
+            DebugLog.w("SpotifyAccount", "Keychain unavailable, deferring account restore")
         } catch {
             failure = .storage
             DebugLog.w("SpotifyAccount", "Could not restore Spotify account from Keychain")
@@ -87,7 +100,16 @@ public final class SpotifyAccount {
 
     private func persist(_ value: Session?) throws {
         do {
-            try store.setData(try value.map { try JSONEncoder().encode($0) }, forKey: Self.key)
+            let data = try value.map { try JSONEncoder().encode($0) }
+            let stored = try store.setDataIfAvailable(data, forKey: Self.key)
+            if stored {
+                UserDefaults.standard.removeObject(forKey: Self.pendingRemoval)
+            } else {
+                // This marker contains no credentials. Tokens stay in the live session only.
+                UserDefaults.standard.set(true, forKey: Self.pendingRemoval)
+            }
+            retryRestore = false
+            isSessionOnly = value != nil && !stored
             session = value
             failure = nil
         } catch {
@@ -251,8 +273,15 @@ public final class SpotifyAccount {
     }
 
     public func refreshIfNeeded() {
-        if failure == .storage, !connected { restore() }
-        guard connected, refreshTask == nil else { return }
+        guard !authorizing, refreshTask == nil else { return }
+        if !connected, retryRestore || failure == .storage || UserDefaults.standard.bool(forKey: Self.pendingRemoval) {
+            restore()
+        }
+        guard let session else { return }
+        if isSessionOnly {
+            do { try persist(session) }
+            catch { DebugLog.w("SpotifyAccount", "Could not persist the current Spotify session") }
+        }
         Task {
             do {
                 _ = try await validAccessToken()

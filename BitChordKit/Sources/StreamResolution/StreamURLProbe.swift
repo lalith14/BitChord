@@ -15,6 +15,15 @@ import Foundation
 /// of the answer still have to actually arrive, so a response that stalls after its headers is
 /// a failure too. The headers are the ones the media fetch will really use.
 struct StreamURLProbe: Sendable {
+    /// Which kind of internet address a googlevideo URL was made for. Only the kind: the `ip` it
+    /// names is the listener's own address and never leaves this function.
+    static func addressType(madeFor url: URL) -> String { addressType(of: url.streamQueryValue("ip")) }
+
+    static func addressType(of address: String?) -> String {
+        guard let address, !address.isEmpty else { return "an unknown address type" }
+        return address.contains(":") ? "IPv6" : "IPv4"
+    }
+
     enum Verdict: Equatable, Sendable {
         /// Served media bytes; safe to play and to cache.
         case ok
@@ -90,7 +99,7 @@ struct StreamURLProbe: Sendable {
 
     private static func read(_ request: URLRequest, session: URLSession, videoId: String?) async -> Check {
         do {
-            let (bytes, response) = try await session.musicSession().bytes(for: request)
+            let (bytes, response) = try await session.musicSession().bytes(for: request, delegate: ProbeRouteLog(videoId: videoId))
             // Stop the multi-megabyte transfer once the sample has answered the check.
             defer { bytes.task.cancel() }
             guard let http = response as? HTTPURLResponse else { return .unreachable }
@@ -119,5 +128,23 @@ struct StreamURLProbe: Sendable {
             }
             return .unreachable
         }
+    }
+}
+
+/// Logs how each checked link was opened: the answer, the connection, and whether the address type
+/// it was made for is the one it was opened over. googlevideo can refuse a link when the two differ,
+/// and other apps report it refusing IPv6 in particular; this is what shows whether that happens
+/// here. Never logs an address.
+private final class ProbeRouteLog: NSObject, URLSessionTaskDelegate, Sendable {
+    private let videoId: String?
+
+    init(videoId: String?) { self.videoId = videoId }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, didFinishCollecting metrics: URLSessionTaskMetrics) {
+        guard let last = metrics.transactionMetrics.last, let url = last.request.url,
+              let status = (last.response as? HTTPURLResponse)?.statusCode else { return }
+        let route = last.isProxyConnection ? "a proxy" : StreamURLProbe.addressType(of: last.remoteAddress)
+        TrackLog.d("Streams", "Link check: HTTP \(status), made for \(StreamURLProbe.addressType(madeFor: url)), opened over "
+            + "\(route) on \(last.isCellular ? "mobile data" : "Wi-Fi")", about: videoId)
     }
 }

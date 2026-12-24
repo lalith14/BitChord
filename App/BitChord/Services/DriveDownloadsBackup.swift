@@ -223,30 +223,41 @@ final class DriveDownloadsBackup {
     }
 
     func backUpDownloads(library: DownloadLibrary, interactive: Bool = true) async {
+        await runTransfer(status: "Checking BitChord Backups folder…") {
+            await self.performBackup(library: library, interactive: interactive)
+        }
+    }
+
+    func restoreDownloads(library: DownloadLibrary) async {
+        await runTransfer(status: "Checking Google Drive backups…") {
+            await self.performRestore(library: library)
+        }
+    }
+
+    // Reserve the transfer on the main actor before yielding. Keep its handle
+    // and busy state together so a finishing task can't clear a newer one.
+    private func runTransfer(status: String, operation: @escaping @MainActor () async -> Void) async {
         guard !isRunning, !Task.isCancelled else { return }
         isRunning = true
+        isCancelling = false
+        completedCount = 0
+        totalCount = 0
+        statusText = status
         lastError = nil
-        let task = Task { @MainActor in
-            await performBackup(library: library, interactive: interactive)
-        }
+        let task = Task { @MainActor in await operation() }
         activeTask = task
+        defer {
+            if activeTask == task {
+                activeTask = nil
+                isCancelling = false
+                isRunning = false
+            }
+        }
         await withTaskCancellationHandler {
             await task.value
         } onCancel: {
             task.cancel()
         }
-        activeTask = nil
-    }
-
-    func restoreDownloads(library: DownloadLibrary) async {
-        guard !isRunning else { return }
-        lastError = nil
-        let task = Task { @MainActor in
-            await performRestore(library: library)
-        }
-        activeTask = task
-        await task.value
-        activeTask = nil
     }
 
     func deleteRemoteDownloadsBackup() async {
@@ -283,15 +294,6 @@ final class DriveDownloadsBackup {
     // MARK: - Backup Implementation
 
     private func performBackup(library: DownloadLibrary, interactive: Bool) async {
-        isCancelling = false
-        completedCount = 0
-        totalCount = 0
-        statusText = "Checking BitChord Backups folder…"
-        defer {
-            isRunning = false
-            isCancelling = false
-        }
-
         var flushedFolderId: String?
         var flushedToken: String?
         var flushedManifestId: String?
@@ -566,20 +568,11 @@ final class DriveDownloadsBackup {
     // MARK: - Restore Implementation
 
     private func performRestore(library: DownloadLibrary) async {
-        isRunning = true
-        isCancelling = false
-        completedCount = 0
-        totalCount = 0
-        statusText = "Checking Google Drive backups…"
-        defer {
-            isRunning = false
-            isCancelling = false
-        }
-
         do {
             try Task.checkCancellation()
             try library.store.prepare()
             let token = try await DriveBackupManager.shared.accessToken(requiringFileScope: true, interactive: true)
+            try Task.checkCancellation()
             guard let folders = try await resolveFolders(token: token, createIfMissing: false),
                   let downloadsFolderId = folders.downloadsId else {
                 statusText = "No Downloads backup found in Google Drive"
@@ -593,6 +586,7 @@ final class DriveDownloadsBackup {
             }
 
             let manifestData = try await DriveApi.download(token: token, fileId: manifestFile.id)
+            try Task.checkCancellation()
             let manifest = try JSONDecoder().decode(DriveDownloadsManifest.self, from: manifestData)
 
             let missingEntries = manifest.entries.filter { entry in
@@ -619,11 +613,13 @@ final class DriveDownloadsBackup {
                 let targetAudioURL = library.store.url(forRelativePath: record.path)
                 try await DriveApi.downloadToFile(token: token, fileId: entry.driveFileId, to: targetAudioURL)
 
-                if let artId = entry.artworkDriveFileId, let artRelPath = record.artworkPath, !artRelPath.isEmpty {
+                if !Task.isCancelled, let artId = entry.artworkDriveFileId, let artRelPath = record.artworkPath, !artRelPath.isEmpty {
                     let targetArtURL = library.store.url(forRelativePath: artRelPath)
                     if !library.store.exists(relativePath: artRelPath) {
                         do {
                             try await DriveApi.downloadToFile(token: token, fileId: artId, to: targetArtURL)
+                        } catch where Task.isCancelled {
+                            // The audio is already on disk. Register it before stopping.
                         } catch {
                             downloadsDriveLog.error("Artwork restore skipped for \(record.videoId, privacy: .public): \(error.localizedDescription, privacy: .public)")
                         }
@@ -640,11 +636,13 @@ final class DriveDownloadsBackup {
 
                 restoredCount += 1
                 completedCount = index + 1
+                try Task.checkCancellation()
             }
 
-            statusText = "Restored \(restoredCount) downloaded song\(restoredCount == 1 ? "" : "s")"
             await refreshRemoteSummary()
-        } catch is CancellationError {
+            try Task.checkCancellation()
+            statusText = "Restored \(restoredCount) downloaded song\(restoredCount == 1 ? "" : "s")"
+        } catch where Task.isCancelled || error is CancellationError || (error as? URLError)?.code == .cancelled {
             statusText = "Restore cancelled — restored \(completedCount) track\(completedCount == 1 ? "" : "s")"
         } catch {
             downloadsDriveLog.error("Google Drive downloads restore failed: \(error.localizedDescription, privacy: .public)")

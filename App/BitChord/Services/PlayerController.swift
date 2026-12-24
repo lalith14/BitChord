@@ -6,6 +6,8 @@ import Observation
 import Playback
 import PlaybackPolicy
 import PlaybackQueue
+import Sources
+import UIKit
 
 // Ports playback/PlayerConnection.kt (the UI's view of the player) and the controller glue
 // PlaybackService.kt and MainActivity.kt spread between them: the queue model (PlaybackQueue)
@@ -192,6 +194,8 @@ final class PlayerController {
     /// its position onto the new item, so on a preloaded advance it carries the track before's end.
     @ObservationIgnored private var awaitingFirstCheckpoint: String?
     @ObservationIgnored private var lastReportedPlaying = false
+    @ObservationIgnored private var startTask: UIBackgroundTaskIdentifier = .invalid
+    @ObservationIgnored private var startTimeout: Task<Void, Never>?
     @ObservationIgnored private var reopenCount = 0
     @ObservationIgnored private var transportGeneration = 0
     @ObservationIgnored private var holdingTransitionsForSwap = false
@@ -364,6 +368,42 @@ final class PlayerController {
             return localPlaylistStore()?.likedDeviceIDs.contains(song.videoId) == true ? .like : .indifferent
         }
         return likeState.status(for: song.videoId) ?? .indifferent
+    }
+
+    // MARK: - Staying awake until the first sound
+
+    /// How long a song that was asked for may keep the app awake before it makes a sound.
+    private static let startAllowance: Duration = .seconds(25)
+
+    /// Keeps the app running while a song that was just asked for is still being found: locking the
+    /// phone right after tapping one let iOS suspend the app before there was any sound to keep it
+    /// running. Over at the first sound, a pause, or after ``startAllowance``. The idea is
+    /// Learn000/BitChord's.
+    private func stayAwakeUntilFirstSound() {
+        guard !engine.isPlaying else { return }
+        finishStart()
+        startTask = UIApplication.shared.beginBackgroundTask(withName: "start-playback") { [weak self] in
+            MainActor.assumeIsolated { self?.finishStart(because: "iOS ended the time it gives") }
+        }
+        guard startTask != .invalid else { return }
+        startTimeout = Task { [weak self] in
+            guard (try? await Task.sleep(for: Self.startAllowance)) != nil else { return }
+            self?.finishStart(because: "no sound after 25 s")
+        }
+    }
+
+    private func finishStart(because reason: String? = nil) {
+        startTimeout?.cancel()
+        startTimeout = nil
+        guard startTask != .invalid else { return }
+        let task = startTask
+        startTask = .invalid
+        // Said only when the phone was locked or the app left meanwhile: that is what this is for.
+        if UIApplication.shared.applicationState == .background {
+            TrackLog.i("Player", "kept awake in the background while the song started: \(reason ?? "it is playing now")",
+                       about: currentSong?.videoId)
+        }
+        UIApplication.shared.endBackgroundTask(task)
     }
 
     // MARK: - Starting playback
@@ -541,6 +581,7 @@ final class PlayerController {
         if engine.currentItem == nil, let song = currentSong {
             // Restored or failed before it ever opened: load it now.
             engine.load(sources.item(for: song), startingAt: 0, playWhenReady: true)
+            stayAwakeUntilFirstSound()
             return
         }
         if engine.hasEnded {
@@ -552,9 +593,11 @@ final class PlayerController {
             engine.seek(to: 0)
         }
         engine.play()
+        stayAwakeUntilFirstSound()
     }
 
     func pause() {
+        finishStart(because: "it was paused")
         musicOnlyHold = nil
         transportGeneration &+= 1
         if let partyTransport, isInParty {
@@ -799,6 +842,8 @@ final class PlayerController {
     /// An automatic conversion this close to the start of a track starts the song from its top, so
     /// the two cuts aren't measured (seconds of fetching and decoding for nothing heard yet).
     private static let musicOnlyFromTheTopSeconds: TimeInterval = 3
+    /// The longest a music video is held silent while its song version is looked up (6 s was seen).
+    private static let musicOnlyHoldLimit: Duration = .seconds(2)
 
     // The same recording can replace different uploads. Return to this queue entry's own video.
     @ObservationIgnored private var originals: [(audioID: String, video: Song)] = []
@@ -936,7 +981,20 @@ final class PlayerController {
         }
         let revision = musicOnlyRevision
         let request = automatic ? musicOnlyRequest?() : nil
-        let found = await otherVersion(of: song, automatic: automatic)
+        let found: Song?
+        var ranOut = false
+        if automatic {
+            // The song is held silent meanwhile, so only for a moment: past it the video plays, and the
+            // lookup, still running, is ready for the next time.
+            let asked = ContinuousClock.now
+            found = await withDeadline(Self.musicOnlyHoldLimit) { [weak self] () async -> Song? in
+                guard let self else { return nil }
+                return await self.otherVersion(of: song, automatic: true)
+            }
+            ranOut = found == nil && ContinuousClock.now - asked >= Self.musicOnlyHoldLimit
+        } else {
+            found = await otherVersion(of: song, automatic: false)
+        }
         // The queue moved on while the other cut was looked up: nothing to switch, and nothing
         // failed either, so no "Couldn't find" for a track that is no longer playing.
         guard currentSong?.queueEntryId == song.queueEntryId, currentSong?.videoId == song.videoId else { return }
@@ -944,8 +1002,11 @@ final class PlayerController {
               !automatic || (settings.preferMusicOnly && !other.isVideo && !other.isPodcast && !isInParty) else {
             if automatic {
                 DebugLog.w("Player", "music-only switch found no distinct song")
-                TrackLog.i("Player", "kept the music video '\(song.title)': YouTube has no matching song version "
-                    + "(a fan upload, live clip or a different edit), so it plays at the video's quality", about: song.videoId)
+                TrackLog.i("Player", ranOut
+                    ? "kept the music video '\(song.title)': its song version wasn't found within \(Self.musicOnlyHoldLimit)"
+                    : "kept the music video '\(song.title)': no song version that plays was found "
+                        + "(a fan upload, live clip, a different edit or a dead link), so it plays at the video's quality",
+                    about: song.videoId)
                 if musicOnlyHold != nil { play() }
             } else {
                 notice = QueueNotice(message: L10n.couldntFind(song.title), symbol: AppSymbol.error)
@@ -977,7 +1038,7 @@ final class PlayerController {
         // song changes (Android's `keepVideoId = original.videoId`).
         if !song.isVideo, other.isVideo { keepVideoId = other.videoId }
         // The playhead as it is now, not as it was before the measurement: the track played on.
-        let positionMs = fromTheTop ? 0 : Self.alignedPosition(sourceMs: Int64(engine.position * 1_000), offsetMs: offsetMs,
+        let positionMs = fromTheTop ? 0 : Self.alignedPosition(sourceMs: Int64(engine.livePosition * 1_000), offsetMs: offsetMs,
                                                                targetDurationMs: Int64(other.durationMillis))
         if automatic {
             TrackLog.i("Player", "music video '\(song.title)' swapped for its song '\(other.title)' by \(other.artist) "
@@ -1011,14 +1072,27 @@ final class PlayerController {
 
     /// Puts the playing row onto another copy of the same recording at the current position: a
     /// quality upgrade's `stream` under `tag`, or (nil tag) back onto its ordinary copy.
-    func reopenCurrent(onRendition tag: String?, stream: ResolvedStream?) {
+    func reopenCurrent(onRendition tag: String?, stream: ResolvedStream?, ifNotReady fallback: SwapFallback = .cut) {
         guard let song = currentSong else { return }
         if let tag {
             sources.setRendition(tag, stream: stream, for: song)
         } else {
             sources.clearRendition(for: song)
         }
-        reopenCurrent()
+        reopenCurrent(ifNotReady: fallback)
+    }
+
+    /// A swap the engine let go rather than cut over to mid-song (``SwapFallback/keepPlaying``):
+    /// the row is still on the copy it plays, so the sources name that copy again, and `playing`,
+    /// the stream that described it, is put back.
+    func stayOnPlayingCopy(rendition tag: String?, stream: ResolvedStream?, describedBy playing: ResolvedStream?) {
+        guard let song = currentSong else { return }
+        if let tag {
+            sources.setRendition(tag, stream: stream, for: song)
+        } else {
+            sources.clearRendition(for: song)
+        }
+        if currentStream == nil { currentStream = playing }
     }
 
     private func updateTransitionSuspension() {
@@ -1026,11 +1100,11 @@ final class PlayerController {
     }
 
     /// Same row, same timeline, another copy: crossed over without a gap while it plays (see
-    /// ``AudioPlayerEngine/replaceCurrent(with:)``), reopened in place while it's paused.
-    private func reopenCurrent() {
+    /// ``AudioPlayerEngine/replaceCurrent(with:ifNotReady:)``), reopened in place while it's paused.
+    private func reopenCurrent(ifNotReady fallback: SwapFallback = .cut) {
         guard let song = currentSong else { return }
         currentStream = nil
-        engine.replaceCurrent(with: sources.item(for: song))
+        engine.replaceCurrent(with: sources.item(for: song), ifNotReady: fallback)
     }
 
     /// A copy above YouTube (a substitute, an upgrade) that died mid-play is not retried: the row
@@ -1039,7 +1113,20 @@ final class PlayerController {
     /// upgrades for a while, so neither the retry nor the second look lands on the dead copy again,
     /// and the switch is a new engine item, so it doesn't spend the retries YouTube's copy may need.
     /// False leaves the failure to the ordinary retry.
+    ///
+    /// An add-on's own song that stood in for a music video goes back to that video.
     private func fellBackToYouTube(_ item: PlayableItem, reason: RecoveryReason) async -> Bool {
+        if case .retry = reason, let song = currentSong, sources.engineItemID(for: song) == item.id,
+           SourceRegistry.parseTrackKey(song.videoId) != nil,
+           let video = originals.last(where: { $0.audioID == song.videoId && $0.video.queueEntryId == song.queueEntryId })?.video {
+            TrackLog.w("Player", "'\(song.title)' from the add-on wouldn't play; back to the music video '\(video.title)'", about: video.videoId)
+            // Left alone until the song changes, or it would be converted straight back.
+            keepVideoId = video.videoId
+            for key in versionLookups.keys where key.id == video.videoId { versionLookups[key] = nil }
+            versionLookupOrder.removeAll { $0.id == video.videoId }
+            swapCurrent(to: video, atMs: Int64(engine.position * 1_000))
+            return true
+        }
         guard case .retry = reason, let song = currentSong, sources.engineItemID(for: song) == item.id,
               sources.diedAboveYouTube(item) else { return false }
         let position = failedAt.flatMap { $0.itemID == item.id ? $0.position : nil } ?? engine.position
@@ -1072,6 +1159,7 @@ final class PlayerController {
 
     /// Stops active playback, deactivates the audio session, and clears current engine state while preserving the saved queue.
     func stopPlaybackForIdle() {
+        finishStart(because: "playback was stopped")
         musicOnlyHold = nil
         transportGeneration &+= 1
         flushPersistence()
@@ -1119,6 +1207,7 @@ final class PlayerController {
         if pendingQueueUndo != nil { dismissQueueUndo() }
         transportGeneration &+= 1
         guard let song = change.song else {
+            finishStart(because: "the queue is empty")
             engine.stop()
             currentStream = nil
             heldStreams.removeAll()
@@ -1160,6 +1249,7 @@ final class PlayerController {
             engine.restore(item, startingAt: start)
         } else {
             engine.load(item, startingAt: start, playWhenReady: playWhenReady)
+            if engine.playWhenReady { stayAwakeUntilFirstSound() }
         }
     }
 
@@ -1187,9 +1277,9 @@ final class PlayerController {
         let state = queue.state
         guard let current = state.currentSong else { return [] }
         // The connection and the Direct source stream setting decide what read-ahead fetches for the
-        // same rows (Queue only's whole next-track copy needs an unmetered one), so a change in
+        // same rows (the whole next-track copy isn't fetched in Low Data Mode), so a change in
         // either re-plans it.
-        return ["playing:\(engine.playWhenReady)", "unmetered:\(sources.isUnmetered())",
+        return ["playing:\(engine.playWhenReady)", "whole:\(sources.mayLoadWhole())",
                 "direct:\(settings.directSourceStream)", "ytCodec:\(settings.youtubeAudioCodec)",
                 "ytPremium:\(settings.youtubePremiumAudio)", Self.itemID(for: current)]
             + state.upcoming.prefix(AudioStreamCache.queueDepth).map(Self.itemID(for:))
@@ -1413,6 +1503,7 @@ final class PlayerController {
     private func reportPlayingIfChanged() {
         guard let song = currentSong else { return }
         let playing = engine.isPlaying
+        if playing { finishStart() }
         guard playing != lastReportedPlaying else { return }
         lastReportedPlaying = playing
         let positionMs = Int64(engine.position * 1_000)

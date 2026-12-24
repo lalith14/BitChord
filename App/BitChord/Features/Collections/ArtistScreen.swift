@@ -266,6 +266,7 @@ struct ArtistScreen: View {
         }
         .collectionsListBottomInset()
         .ignoresSafeArea(edges: .top)
+        .detailHideTopScrollEdge()
     }
 
     private func portrait(for page: DetailPage) -> String? {

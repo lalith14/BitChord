@@ -119,20 +119,43 @@ public final class PlaybackQualityCeiling: Observable, @unchecked Sendable {
         guard lock.withLock({ adaptive }), let interface = status.interface else { return nil }
         let cellular = interface == .cellular
         let measured = speed.estimateKbps(cellular: cellular, now: now)
-        let prior = measured == nil && cellular ? AdaptiveQuality.cap(forRadio: radioTechnology()) : nil
+        let confirmed = speed.slownessIsConfirmed(cellular: cellular, now: now)
+        let prior = (measured == nil || !confirmed) && cellular ? AdaptiveQuality.cap(forRadio: radioTechnology()) : nil
+        var unconfirmed: Double?
+        defer { if let unconfirmed { noteUnconfirmed(unconfirmed) } }
         return lock.withLock {
             // Measured on this kind of connection, and lately: another network's limit says nothing.
             let held = standing.flatMap { $0.cellular == cellular && now.timeIntervalSince($0.measuredAt) < Self.holdUnmeasured ? $0.cap : nil }
             if let measured {
                 let cap = AdaptiveQuality.cap(forKbps: measured, current: held)
-                standing = (cap, cellular, now)
-                return cap
+                // One slow server, and nothing has stalled: that server's speed, not the connection's.
+                let lowers = AdaptiveQuality.rank(cap) < AdaptiveQuality.rank(held ?? .lossless)
+                if !lowers || confirmed {
+                    standing = (cap, cellular, now)
+                    return cap
+                }
+                unconfirmed = measured
             }
             guard let held else {
                 standing = nil
                 return prior
             }
             return prior.map { AdaptiveQuality.lower(held, $0) } ?? held
+        }
+    }
+
+    /// When a slow reading was last set aside, so the log says so once in a while, not per transfer.
+    private var setAsideAt: Date?
+
+    private func noteUnconfirmed(_ kbps: Double, now: Date = Date()) {
+        let say: Bool = lock.withLock {
+            if let setAsideAt, now.timeIntervalSince(setAsideAt) < Self.holdUnmeasured { return false }
+            setAsideAt = now
+            return true
+        }
+        if say {
+            TrackLog.d("PlaybackPolicy", "one server measures \(Int(kbps)) kbps, but nothing has stalled and no other server is slow: "
+                + "quality is left alone", about: nil)
         }
     }
 
@@ -158,7 +181,7 @@ public final class PlaybackQualityCeiling: Observable, @unchecked Sendable {
     /// YouTube's best; Low → YouTube capped at 64 kbps.
     ///
     /// "Direct source stream" rides along: Always waits for the ranked sources
-    /// (``StreamRequest/waitsForSources``), Queue only reads ahead from them
+    /// (``StreamRequest/waitsForSources``), and both it and Queue only read ahead from them
     /// (``StreamRequest/readsAheadFromSources``). Neither during a Listen Together party (Android's
     /// `DirectSourceGate.isActive`): a party seeks every member to the host's position and expects
     /// the track to be there, and a start held for the sources would leave this phone behind.

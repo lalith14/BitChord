@@ -168,14 +168,11 @@ public actor StreamResolver {
         // Only googlevideo's URLs say anything about the client that minted them. Another
         // server's 404 is that server's business and must not bench a YouTube client.
         guard url.isGoogleVideo else { return }
-        let videoId: String?
-        if let minted = await extractor.onRefused(url) {
-            videoId = minted
-        } else {
-            videoId = recent.first(where: { $0.value.stream.url == url })?.key
-        }
-        guard let videoId else { return }
-        recent[videoId] = nil
+        // Forgotten before anything is waited for: the player may ask again while the extractor is
+        // still getting a new visitor id, and must not be handed the refused URL.
+        if let known = recent.first(where: { $0.value.stream.url == url })?.key { recent[known] = nil }
+        // A song resolved again meanwhile keeps its new URL.
+        if let minted = await extractor.onRefused(url), recent[minted]?.stream.url == url { recent[minted] = nil }
     }
 
     /// Signing in is the one event that can turn an age-gated track playable, and signing out
@@ -193,6 +190,14 @@ public actor StreamResolver {
         recent.removeAll()
         await extractor.onSessionChanged()
         await visitorData.invalidate()
+    }
+
+    /// The phone moved between Wi-Fi and mobile: every way of asking gets a new hearing.
+    public func connectionChanged() async {
+        let cleared = await extractor.connectionChanged()
+        if cleared > 0 {
+            TrackLog.d(Self.logCategory, "YouTube: connection changed, \(cleared) resting way(s) may be asked again", about: nil)
+        }
     }
 
     /// Drops remembered resolved stream URLs so the next resolve asks fresh under updated routing.
@@ -257,23 +262,27 @@ public actor StreamResolver {
         let revision = sessionRevision
         let started = now()
         var checks = MediaChecks()
+        var pending = InnerTubeStreamExtractor.Pending()
         var skip: Set<String> = []
         // Whether any client offered the container at all, as distinct from whether one could be
         // turned into a working URL. Only the second is worth "try again".
         var offered = false
         var warmingUp: ExtractedStream?
-        for _ in 0..<max(1, configuration.catalog.count) {
+        var askedAgain: String?
+        // One more turn than there are clients: the second ask with a new visitor id.
+        clients: for _ in 0..<(max(1, configuration.catalog.count) + 1) {
             try Task.checkCancellation()
             switch await extractor.extract(
                 videoId: videoId,
                 selection: selection,
                 skip: skip,
                 preferAuthenticated: configuration.preferAuthenticatedClients(),
-                probe: probe, signedInDenied: checks.signedInDenied
+                probe: probe, signedInDenied: checks.signedInDenied, pending: &pending
             ) {
             case .found(let found):
                 offered = true
                 let verdict = try await verify(found, recording: &checks)
+                noteSecondAsk(askedAgain, of: found, verdict: verdict)
                 if verdict == .refused, found.profileId == StreamClientProfile.webEmbedded.id, warmingUp == nil {
                     TrackLog.d(Self.logCategory, "\(found.profileId)'s download URL refused at first; asking other clients while it warms up",
                                about: videoId)
@@ -288,15 +297,18 @@ public actor StreamResolver {
                                about: videoId)
                     return found.resolved
                 }
+                if verdict == .refused, askedAgain == nil, await extractor.takeFreshIdentity(after: found) {
+                    try Task.checkCancellation()
+                    askedAgain = found.profileId
+                    pending = InnerTubeStreamExtractor.Pending()
+                    continue
+                }
                 TrackLog.w(Self.logCategory, "YouTube download: \(found.profileId)'s URL failed its probe (\(verdict)); next client",
                            about: videoId)
                 if verdict == .refused { await extractor.noteProbe(profileId: found.profileId, ok: false) }
                 skip.insert(found.profileId)
             case .exhausted(let permanent, let anyOffered, let detail):
                 if anyOffered { offered = true }
-                if let warmingUp, let stream = await waitOut(warmingUp, videoId: videoId, started: started) {
-                    return stream
-                }
                 try Task.checkCancellation()
                 if let permanent, checks.supports(permanent, offered: offered) {
                     let reason = await restrictionMessage(permanent)
@@ -309,11 +321,33 @@ public actor StreamResolver {
                     throw StreamResolutionError.permanentlyUnplayable(reason: reason)
                 }
                 streamLog.warning("no downloadable copy of \(videoId, privacy: .public): \(detail, privacy: .public)")
-                return try downloadFailure(offered: offered)
+                if permanent != nil { checks.retryProfile = nil }
+                break clients
             }
         }
+        try Task.checkCancellation()
         if let warmingUp, let stream = await waitOut(warmingUp, videoId: videoId, started: started) {
             return stream
+        }
+        try Task.checkCancellation()
+        // A playable response can carry a temporarily unusable media URL. Give one
+        // affected client a fresh lookup, without repeating the full catalog or
+        // counting a second refusal against its cross-track cooldown.
+        if let profile = checks.retryProfile, revision == sessionRevision {
+            TrackLog.d(Self.logCategory, "YouTube download: refreshing \(profile) once after media HTTP 403", about: videoId)
+            try await Task.sleep(for: .seconds(2))
+            guard revision == sessionRevision, unplayableReason(videoId) == nil else {
+                return try downloadFailure(offered: offered)
+            }
+            let others = Set(configuration.catalog.map(\.id)).subtracting([profile])
+            let retry = await extractor.extract(videoId: videoId, selection: selection, skip: others, probe: probe)
+            try Task.checkCancellation()
+            if case .found(let fresh) = retry, revision == sessionRevision,
+               try await verify(fresh, recording: &checks) == .ok, revision == sessionRevision {
+                await extractor.noteProbe(profileId: profile, ok: true)
+                TrackLog.d(Self.logCategory, "YouTube download: refreshed \(profile) itag \(fresh.itag) passed", about: videoId)
+                return fresh.resolved
+            }
         }
         return try downloadFailure(offered: offered)
     }
@@ -330,6 +364,7 @@ public actor StreamResolver {
     private struct MediaChecks {
         private var denied = false
         private var otherFailure = false
+        var retryProfile: String?
         var signedInDenied: Bool { denied && !otherFailure }
 
         mutating func record(_ check: StreamURLProbe.Check, for stream: ExtractedStream) {
@@ -337,6 +372,10 @@ public actor StreamResolver {
                 denied = true
             } else if check.verdict != .ok {
                 otherFailure = true
+                if retryProfile == nil, check.statusCode == 403, stream.url.isGoogleVideo,
+                   stream.profileId != StreamClientProfile.webEmbedded.id {
+                    retryProfile = stream.profileId
+                }
             }
         }
 
@@ -361,6 +400,18 @@ public actor StreamResolver {
             TrackLog.d(Self.logCategory, "Cancelled audio verification", about: stream.videoId)
             throw error
         }
+    }
+
+    /// Says in the log whether a new visitor id was what a refused link needed.
+    private func noteSecondAsk(_ askedAgain: String?, of found: ExtractedStream, verdict: StreamURLProbe.Verdict) {
+        guard askedAgain == found.profileId else { return }
+        let outcome: String
+        switch verdict {
+        case .ok: outcome = "plays: the old id was the problem"
+        case .refused: outcome = "is still refused: the id was not the problem"
+        case .unreachable: outcome = "gave no answer: nothing learned about the id"
+        }
+        TrackLog.w(Self.logCategory, "YouTube: with a new visitor id, \(found.profileId)'s link \(outcome)", about: found.videoId)
     }
 
     private func restrictionMessage(_ reason: PermanentReason) async -> String {
@@ -419,22 +470,27 @@ public actor StreamResolver {
         )
         var skip: Set<String> = []
         var checks = MediaChecks()
+        var pending = InnerTubeStreamExtractor.Pending()
         var sawStream = false
         // The embedded player's URL, refused at first: waited out only if no other client can play
         // the track (see `waitOut`).
         var warmingUp: ExtractedStream?
-        for _ in 0..<max(1, configuration.catalog.count) {
+        // The client whose refused URL is asked for once more with a new visitor id.
+        var askedAgain: String?
+        // One more turn than there are clients: that second ask.
+        for _ in 0..<(max(1, configuration.catalog.count) + 1) {
             try Task.checkCancellation()
             switch await extractor.extract(
                 videoId: videoId,
                 selection: selection,
                 skip: skip,
                 preferAuthenticated: configuration.preferAuthenticatedClients(),
-                probe: probe, signedInDenied: checks.signedInDenied
+                probe: probe, signedInDenied: checks.signedInDenied, pending: &pending
             ) {
             case .found(let found):
                 sawStream = true
                 let verdict = try await verify(found, recording: &checks)
+                noteSecondAsk(askedAgain, of: found, verdict: verdict)
                 // The embedded player's URLs answer 403 for the first few seconds after they are
                 // minted, then serve the whole file (measured 2026-09-26: 403 at +2 s and +4 s, 206
                 // from +6 s). Rather than sleep through that on the play path, the walk asks the
@@ -458,6 +514,14 @@ public actor StreamResolver {
                     return found.resolved
                 }
                 streamLog.warning("\(found.profileId, privacy: .public) minted an unusable URL for \(videoId, privacy: .public): \(String(describing: verdict), privacy: .public)")
+                if verdict == .refused, askedAgain == nil, await extractor.takeFreshIdentity(after: found) {
+                    try Task.checkCancellation()
+                    // The same client again, its refusal uncounted: it may have been the old id's. What
+                    // another client answered meanwhile was made with the old id too.
+                    askedAgain = found.profileId
+                    pending = InnerTubeStreamExtractor.Pending()
+                    continue
+                }
                 TrackLog.w(Self.logCategory, "YouTube: \(found.profileId)'s URL failed its probe (\(verdict)) at \(ms)ms; next client", about: videoId)
                 // An unreachable probe (timeout, dropped connection) says nothing about the client.
                 if verdict == .refused { await extractor.noteProbe(profileId: found.profileId, ok: false) }

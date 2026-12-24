@@ -526,7 +526,7 @@ final class YouTubeHistoryObserver: PlaybackEventObserver {
         let tracker = self.tracker
         Task { @MainActor [weak self] in
             guard let videoId = await match(song) else {
-                TrackLog.i("History", "not added to your YouTube history: no YouTube match for '\(song.title)'",
+                TrackLog.i("History", "not added to your YouTube history: no close YouTube match for '\(song.title)'",
                            about: song.videoId)
                 return
             }
@@ -579,9 +579,11 @@ final class WidgetSnapshotObserver: PlaybackEventObserver {
     private let reloadsWidgets: Bool
     private var lastArtworkURL: String?
     private var savedArtworkURL: String?
-    /// The last "cover not saved" reason logged, per song: the save is tried on every snapshot,
-    /// which put the same line in the log dozens of times a song.
-    private var lastCoverWarning: String?
+    /// Whether the shared folder opens, asked once a launch: signing decides it, so it can't change
+    /// while the app runs. Without it no widget can read a word of this, so none is redrawn and no
+    /// cover is made for them.
+    private lazy var sharedFolderOpens = NowPlayingSnapshot.containerURL != nil
+    private var saidFolderIsBlocked = false
     private(set) var lastWritten: NowPlayingSnapshot?
     private var queueShapeTracker: ChangeTracker?
     private var pipelineStatusTracker: ChangeTracker?
@@ -758,7 +760,7 @@ final class WidgetSnapshotObserver: PlaybackEventObserver {
     }
 
     private func scheduleReload() {
-        guard reloadsWidgets else { return }
+        guard reloadsWidgets, sharedFolderOpens else { return }
         pendingReloadTask?.cancel()
         pendingReloadTask = Task { @MainActor [weak self] in
             do {
@@ -773,7 +775,7 @@ final class WidgetSnapshotObserver: PlaybackEventObserver {
     }
 
     private func reloadImmediately() {
-        guard reloadsWidgets else { return }
+        guard reloadsWidgets, sharedFolderOpens else { return }
         pendingReloadTask?.cancel()
         pendingReloadTask = nil
         WidgetCenter.shared.reloadAllTimelines()
@@ -783,13 +785,14 @@ final class WidgetSnapshotObserver: PlaybackEventObserver {
     private func saveArtwork(_ raw: String?) {
         lastArtworkURL = raw
         let videoId = lastWritten?.videoId
-        guard let raw, let url = URL(string: raw), let container = NowPlayingSnapshot.containerURL else {
+        guard let raw, let url = URL(string: raw), sharedFolderOpens, let container = NowPlayingSnapshot.containerURL else {
             savedArtworkURL = nil
-            if raw != nil, NowPlayingSnapshot.containerURL == nil, lastCoverWarning != "\(videoId ?? "")|folder" {
-                lastCoverWarning = "\(videoId ?? "")|folder"
+            if raw != nil, !sharedFolderOpens, !saidFolderIsBlocked {
+                saidFolderIsBlocked = true
                 TrackLog.w("Widgets", "cover not saved for the Home Screen widgets: the shared folder "
-                    + "\(SharedConstants.appGroup) can't be opened (a signer may have blocked it); the Live "
-                    + "Activity gets a small copy inside its update instead", about: videoId)
+                    + "\(SharedConstants.appGroup) can't be opened (a signer may have blocked it), so "
+                    + "widgets aren't tried again until the app is next started; the Live Activity gets a small copy "
+                    + "inside its update instead", about: videoId)
             }
             return
         }
@@ -878,6 +881,10 @@ final class WidgetSnapshotObserver: PlaybackEventObserver {
             let expectedMs = min(prev.durationMs, max(0, prev.positionMs + Int64(elapsed * 1_000)))
             return abs(expectedMs - positionMs) > 1_500 || prev.isPlaying != snapshot.isPlaying
         }()
+        // The widget counts on by itself from the last one saved: the same song playing on needs
+        // no writing to the shared file every five seconds.
+        if !jumped, let prev = lastWritten, prev.sameFace(as: snapshot),
+           prev.durationMs == snapshot.durationMs, prev.qualityLabel == snapshot.qualityLabel { return }
         snapshot.save(to: defaults)
         lastWritten = snapshot
         if jumped {

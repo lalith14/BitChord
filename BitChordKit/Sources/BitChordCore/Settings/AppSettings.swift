@@ -392,6 +392,12 @@ public final class AppSettings {
         didSet { write(.keepDiagnosticLog, keepDiagnosticLog) }
     }
 
+    /// Also note in the log when the screen stutters. Off by default: watching for it keeps the
+    /// screen drawing all the time the app is open.
+    public var smoothnessLog: Bool = false {
+        didSet { write(.smoothnessLog, smoothnessLog) }
+    }
+
     /// Freezes the player's mesh gradient instead of letting it drift and crossfade.
     public var reduceAnimation: Bool = false {
         didSet { write(.reduceAnimation, reduceAnimation) }
@@ -513,6 +519,10 @@ public final class AppSettings {
     /// Cover art as a full-bleed banner off the top of the screen rather than a square card.
     public var fullBleedArtwork: Bool = true {
         didSet { write(.fullBleedArtwork, fullBleedArtwork) }
+    }
+
+    public var portraitCoverArt: Bool = false {
+        didSet { write(.portraitCoverArt, portraitCoverArt) }
     }
 
     /// Extend album and playlist covers to the page edges in tall windows.
@@ -641,8 +651,8 @@ public final class AppSettings {
         didSet { write(.bassPulse, bassPulse) }
     }
 
-    /// Stop the moving backdrop (and its bass pulse) while Low Power Mode is on. Off by default.
-    public var driftingBackdropOffInLowPower: Bool = false {
+    /// Stop the moving backdrop (and its bass pulse) while Low Power Mode is on. On by default.
+    public var driftingBackdropOffInLowPower: Bool = true {
         didSet { write(.driftingBackdropOffInLowPower, driftingBackdropOffInLowPower) }
     }
 
@@ -1377,6 +1387,7 @@ public final class AppSettings {
         showNerdStats = readBool(.showNerdStats, default: false)
         appAnalyticsChoice = readEnum(.appAnalyticsChoice, default: .undecided)
         keepDiagnosticLog = readBool(.keepDiagnosticLog, default: true)
+        smoothnessLog = readBool(.smoothnessLog, default: false)
         reduceAnimation = readBool(.reduceAnimation, default: false)
         liquidGlass = readBool(.liquidGlass, default: true)
         glassPerformance = readBool(.glassPerformance, default: false)
@@ -1407,6 +1418,7 @@ public final class AppSettings {
         hideHomeMoods = readBool(.hideHomeMoods, default: false)
         squareVideoThumbnails = readBool(.squareVideoThumbnails, default: true)
         fullBleedArtwork = readBool(.fullBleedArtwork, default: true)
+        portraitCoverArt = readBool(.portraitCoverArt, default: false)
         fullBleedDetailArtwork = readBool(.fullBleedDetailArtwork, default: false)
         showTotalDuration = readBool(.showTotalDuration, default: false)
         appFont = readEnum(.appFont, default: .default)
@@ -1436,7 +1448,7 @@ public final class AppSettings {
         hideLibraryPodcasts = readBool(.hideLibraryPodcasts, default: false)
         driftingBackdrop = readBool(.driftingBackdrop, default: true)
         bassPulse = readBool(.bassPulse, default: true)
-        driftingBackdropOffInLowPower = readBool(.driftingBackdropOffInLowPower, default: false)
+        driftingBackdropOffInLowPower = readBool(.driftingBackdropOffInLowPower, default: true)
         lyricsOffsetMs = readInt(.lyricsOffsetMs, default: 0)
         translationLanguage = readString(.translationLanguage) ?? ""
         lyricsSources = readLyricsSources()

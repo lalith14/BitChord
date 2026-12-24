@@ -145,6 +145,9 @@ public final class DownloadManager {
     public typealias CachedAudio = (fileExtension: String, size: Int64, write: @Sendable (URL) async throws -> Bool)
     @ObservationIgnored public var cachedAudio: (@MainActor (Song) async throws -> CachedAudio?)?
     @ObservationIgnored public var cachedTags: (@MainActor (Song) async -> (DownloadLyrics?, DownloadArtwork?))?
+    /// Resolve temporary catalogue identities from older queues before any source sees them.
+    @ObservationIgnored public var resolvePlaceholder: (@MainActor (Song) async throws -> Song)?
+
     /// The app supplies the playback remuxer. A false result means the recording needs AAC.
     @ObservationIgnored public var remuxOpus: (@Sendable (URL, URL) async throws -> Bool)?
 
@@ -490,6 +493,23 @@ public final class DownloadManager {
 
     /// One track, start to finish, falling back to YouTube if a third-party source fails TLS/HTTP.
     private func perform(_ original: DownloadJob) async throws {
+        if let resolvePlaceholder {
+            let matched = try await resolvePlaceholder(original.song)
+            try Task.checkCancellation()
+            guard isCurrent(original), !terminated else { throw CancellationError() }
+            if matched.videoId != original.song.videoId {
+                // Re-enter under the real ID so duplicate checks, retries, file names and
+                // offline collection membership all agree, even after a relaunch.
+                let oldID = original.song.videoId
+                library.replacePlaceholder(oldID, with: matched.videoId, in: original.song.playbackSourceId)
+                active.removeValue(forKey: oldID)
+                session.forget(oldID)
+                if !library.satisfiesQuality(matched.videoId, target: settings.downloadQuality) {
+                    enqueue(matched, from: original.from)
+                }
+                return
+            }
+        }
         if original.canCopyLocally {
             if try await saveFromCache(original) { return }
             try Task.checkCancellation()

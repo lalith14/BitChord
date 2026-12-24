@@ -636,6 +636,11 @@ final class PlayerCanvasUIView: UIView {
     }
 
     func tearDown() {
+        // SwiftUI is dismantling the view. Writing rendered here can collide with
+        // state destruction on iOS 26. onDisappear already resets the parent.
+        onRendered = { _ in }
+        onAspect = { _ in }
+        onFrame = nil
         tearDownPlayer()
         mountState.reset()
     }

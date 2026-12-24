@@ -194,13 +194,10 @@ final class AudioSessionController {
     private func observe() {
         let center = NotificationCenter.default
         observers.append(center.addObserver(forName: AVAudioSession.interruptionNotification, object: session, queue: .main) { [weak self] note in
-            let began = (note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt) == AVAudioSession.InterruptionType.began.rawValue
-            let event = Self.interruptionEvent(note.userInfo)
-            guard began || event != nil else { return }
+            guard let event = Self.interruptionEvent(note.userInfo) else { return }
             MainActor.assumeIsolated {
-                // Any interruption start — including `.appWasSuspended` — leaves the session inactive.
-                if began { self?.isActive = false }
-                if let event { self?.onEvent(event) }
+                if case .interruptionBegan = event { self?.isActive = false }
+                self?.onEvent(event)
             }
         })
         observers.append(center.addObserver(forName: AVAudioSession.routeChangeNotification, object: session, queue: .main) { [weak self] note in
@@ -245,12 +242,6 @@ final class AudioSessionController {
               let type = AVAudioSession.InterruptionType(rawValue: raw) else { return nil }
         switch type {
         case .began:
-            // An interruption reported because the app was suspended is history, not a new event:
-            // the audio stopped while the app wasn't running and there is nothing to pause now.
-            if let reason = info?[AVAudioSessionInterruptionReasonKey] as? UInt,
-               AVAudioSession.InterruptionReason(rawValue: reason) == .appWasSuspended {
-                return nil
-            }
             return .interruptionBegan
         case .ended:
             let options = (info?[AVAudioSessionInterruptionOptionKey] as? UInt).map(AVAudioSession.InterruptionOptions.init) ?? []

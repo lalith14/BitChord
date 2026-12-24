@@ -55,7 +55,7 @@ enum SettingsRowID: String, CaseIterable, Hashable {
     case driftingBackdrop, bassPulse, backdropLowPower
     case hideLibraryArtists, hideLibrarySubscriptions, hideLibraryPodcasts
     case theme, pureBlack, appFont, reduceAnimation, liquidGlass, glassPerformance, progressiveBlur, reduceDynamicBlur, disableBlendEffects, showListenTogetherButton,
-         fullScreenCoverArt, fullScreenDetailCover, showTotalDuration, playerTheme,
+         fullScreenCoverArt, portraitCoverArt, fullScreenDetailCover, showTotalDuration, playerTheme,
          animatedCoverArt, animatedCoverCellular, spotifyCanvas, lyricsCanvasBlur, disableArtistVideo,
          artistSignatures, signatureAPIURL, syncedLyrics, hideLyricsPreview, lyricsBlur, lyricsCharacterSync, lyricsSources, translationLanguage
     // Content Preferences
@@ -78,7 +78,7 @@ enum SettingsRowID: String, CaseIterable, Hashable {
     // About
     case about
     // Advanced
-    case smartVersionAlignment, showBestPart, showNerdStats, appAnalytics, appIcon, keepDiagnosticLog, shareDiagnosticLog
+    case smartVersionAlignment, showBestPart, showNerdStats, appAnalytics, appIcon, keepDiagnosticLog, smoothnessLog, shareDiagnosticLog
 }
 
 /// The pages opened from the Settings hub, grouped by what they're for (the "clean iOS list"
@@ -169,6 +169,7 @@ struct SettingsVisibility: Hashable {
     var automix = false
     /// The player uses a centered sleeve in wide iPad windows regardless of the saved preference.
     var fullScreenCoverArt = true
+    var fullBleedArtwork = true
     /// The cellular and Spotify rows only mean something while animated covers are on.
     var animatedCanvas = true
     var artistSignatures = false
@@ -252,7 +253,10 @@ enum SettingsCatalog {
             appearance.insert(row(.glassPerformance, L10n.tr("glass_performance"), "glass", "performance", "frosted"), at: index + 1)
         }
         if v.fullScreenCoverArt {
-            appearance.append(row(.fullScreenCoverArt, L10n.fullScreenCoverArt, "artwork", "player"))
+            appearance.append(row(.fullScreenCoverArt, L10n.fullScreenCoverArt, "artwork", "player", "portrait", "4:3", "3:4"))
+            if v.fullBleedArtwork {
+                appearance.append(row(.portraitCoverArt, SettingsWords.portraitCoverTitle, SettingsWords.portraitCoverSubtitle, "4:3", "3:4", "portrait", "artwork", "cover", sub: true))
+            }
         }
         appearance += [
             row(.fullScreenDetailCover, L10n.fullScreenDetailCover, "artwork", "album", "playlist", "cover"),
@@ -301,7 +305,7 @@ enum SettingsCatalog {
         let playbackMore = pick(playback, [.sleepTimerFadeOut, .bluetoothAutoPlay, .hapticFeedback])
         let lookRows = pick(appearance, [.theme, .pureBlack, .appFont, .fullScreenDetailCover])
         let motionRows = pick(appearance, [.liquidGlass, .glassPerformance, .progressiveBlur, .reduceAnimation, .reduceDynamicBlur, .disableBlendEffects])
-        let playerRows = pick(appearance, [.playerTheme, .driftingBackdrop, .bassPulse, .backdropLowPower, .fullScreenCoverArt, .showTotalDuration, .showListenTogetherButton])
+        let playerRows = pick(appearance, [.playerTheme, .driftingBackdrop, .bassPulse, .backdropLowPower, .fullScreenCoverArt, .portraitCoverArt, .showTotalDuration, .showListenTogetherButton])
         let coverRows = pick(appearance, [.animatedCoverArt, .animatedCoverCellular, .spotifyCanvas, .lyricsCanvasBlur,
                                           .disableArtistVideo, .artistSignatures, .signatureAPIURL])
         let lyricsRows = pick(appearance, [.syncedLyrics, .hideLyricsPreview, .lyricsBlur, .lyricsCharacterSync, .lyricsSources, .translationLanguage])
@@ -423,7 +427,7 @@ enum SettingsCatalog {
             ]),
             group("replay", .backup, L10n.replay, [
                 row(.replay, L10n.replay, "stats", "history", "wrapped"),
-                row(.workOutGenres, L10n.workOutGenres, "genre", "replay"),
+                row(.workOutGenres, L10n.workOutGenres, "genre", "replay", "MusicBrainz"),
             ]),
 
             // Connections
@@ -438,7 +442,9 @@ enum SettingsCatalog {
             // Advanced and logs
             group("advanced", .advanced, nil, [
                 row(.keepDiagnosticLog, L10n.keepDiagnosticLog, "debug", "logs", "bug report", "support"),
-            ] + (v.diagnosticLog ? [row(.shareDiagnosticLog, L10n.shareDiagnosticLog, "debug", "logs", "bug report", "support", "export")] : [])
+            ] + (v.diagnosticLog ? [row(.smoothnessLog, SettingsWords.smoothnessLogTitle, SettingsWords.smoothnessLogSubtitle,
+                                        "stutter", "frames", "fps", "lag", sub: true),
+                                    row(.shareDiagnosticLog, L10n.shareDiagnosticLog, "debug", "logs", "bug report", "support", "export")] : [])
               + [row(.smartVersionAlignment, L10n.smartVersionAlignment, "alignment", "sync", "waveform", "video", "audio", "skit", "intro")]
               + (AppUsageReporter.isConfigured ? [row(.appAnalytics, L10n.appAnalytics, "analytics", "privacy", "usage", "statistics")] : [])),
 

@@ -203,7 +203,7 @@ struct ReplayPage: View {
         }
         if !summary.genres.isEmpty {
             chart(id: "genres", title: L10n.topGenres, rows: replayGenreRows(for: summary, limit: replayChartLength)) { _ in }
-        } else if genresAvailable {
+        } else if genresAvailable && !summary.artists.isEmpty {
             Text(L10n.genresPending)
                 .font(.subheadline)
                 .foregroundStyle(ink.opacity(0.6))

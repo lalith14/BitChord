@@ -90,6 +90,7 @@ extension AppSettings {
         case hideHomeMoods = "hide_home_moods"
         case squareVideoThumbnails = "square_video_thumbnails"
         case fullBleedArtwork = "full_bleed_artwork"
+        case portraitCoverArt = "portrait_cover_art"
         case fullBleedDetailArtwork = "full_bleed_detail_artwork"
         case showTotalDuration = "show_total_duration"
         case legacyMeshGradient = "legacy_mesh_gradient"
@@ -190,6 +191,7 @@ extension AppSettings {
         case appAnalyticsReported = "app_analytics_reported"
         case lastVersionCode = "last_version_code"
         case keepDiagnosticLog = "keep_diagnostic_log"
+        case smoothnessLog = "smoothness_log"
         case localMusicFolderBookmark = "local_music_folder_bookmark"
         case localMusicFolderName = "local_music_folder_name"
         case localMusicMediaLibraryEnabled = "local_music_media_library_enabled"
@@ -238,7 +240,7 @@ extension AppSettings {
         var isDeviceLocal: Bool {
             switch self {
             case .appAnalyticsChoice, .appAnalyticsID, .appAnalyticsReported,
-                 .lastVersionCode, .keepDiagnosticLog, .signatureAPIEnabled, .signatureAPIURL,
+                 .lastVersionCode, .keepDiagnosticLog, .smoothnessLog, .signatureAPIEnabled, .signatureAPIURL,
                  .localMusicFolderBookmark, .localMusicFolderName, .localMusicMediaLibraryEnabled:
                 return true
             default:

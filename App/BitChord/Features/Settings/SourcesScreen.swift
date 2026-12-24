@@ -194,12 +194,13 @@ struct SourcesList: View {
     }
 
     private func row(_ config: SourceConfig, position: Int, ceiling: AudioQuality) -> some View {
-        SourceRow(
+        let skipped = model.health[config.id] != .verificationRequired && SourcesModel.skippedByQuality(config, ceiling: ceiling)
+        return SourceRow(
             position: position,
             config: config,
             status: model.statusLine(config, ceiling: ceiling, metered: metered == true),
-            statusIsError: model.isRejected(config) && !SourcesModel.skippedByQuality(config, ceiling: ceiling),
-            dimmed: !config.enabled || SourcesModel.skippedByQuality(config, ceiling: ceiling),
+            statusIsError: model.isRejected(config) && !skipped,
+            dimmed: !config.enabled || skipped,
             isOn: SourcesModel.hasSwitch(config) ? Binding(
                 get: { config.enabled },
                 set: { on in if model.setEnabled(config, on) { confirmJioSaavn = true } }
@@ -251,7 +252,7 @@ private struct SourceRow: View {
                     Text(status)
                         .font(.subheadline)
                         .foregroundStyle(statusIsError ? Color.red : Color.secondary)
-                        .lineLimit(large ? nil : 2)
+                        .lineLimit(large || statusIsError ? nil : 2)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
@@ -387,6 +388,23 @@ struct AddonEditorSheet: View {
                 }
                 if model.original.kind == .addon {
                     Section {
+                        Toggle(L10n.tr("addon_renewal"), isOn: $model.renewURL)
+                            .accessibilityIdentifier("addonEditor.renew")
+                        if model.renewURL {
+                            SecureField(L10n.tr("addon_renewal_url"), text: $model.renewalLink)
+                                // Keep this token out of Password AutoFill, including on Cancel.
+                                .textContentType(.oneTimeCode)
+                                .submitLabel(.done)
+                                .keyboardType(.URL)
+                                .textInputAutocapitalization(.never)
+                                .autocorrectionDisabled()
+                                .accessibilityIdentifier("addonEditor.renewalLink")
+                        }
+                    } footer: {
+                        if model.renewURL { Text(L10n.tr("addon_renewal_help")) }
+                    }
+                    .disabled(model.busy)
+                    Section {
                         SettingsRow(symbol: "network", title: L10n.tr("source_proxy"),
                                     subtitle: proxySummary ?? ProxyTarget.summary(model.original.id)) {
                             proxyTarget = ProxyTarget(source: model.original, destination: model.url)
@@ -428,7 +446,7 @@ struct AddonEditorSheet: View {
             }
             .interactiveDismissDisabled(model.busy)
         }
-        .presentationDetents([.medium, .large])
+        .presentationDetents([.large])
         .onDisappear { model.discardUnusedProxy() }
     }
 
@@ -611,6 +629,17 @@ struct AddonProxyEditor: View {
     @State private var testing = false
     @State private var loaded = false
     @State private var check: Task<Void, Never>?
+    @State private var showStorageWarning = false
+    @State private var needsCredentials = false
+
+    private var title: String {
+        if target.network { return L10n.tr("network_proxy") }
+        return target.source == nil ? L10n.tr("addon_proxy") : L10n.tr("source_proxy_edit")
+    }
+
+    private var missingCredentials: Bool {
+        needsCredentials && draft.mode == .custom && (draft.username.isEmpty || draft.password.isEmpty)
+    }
 
     var body: some View {
         NavigationStack {
@@ -656,7 +685,7 @@ struct AddonProxyEditor: View {
                         SecureField(L10n.tr("proxy_password"), text: $draft.password)
                             .textContentType(.password)
                     } footer: {
-                        Text(L10n.tr("proxy_credentials_hint"))
+                        Text(L10n.tr(needsCredentials ? "proxy_reenter_credentials" : "proxy_credentials_hint"))
                     }
                     Section {
                         TextField(L10n.webdavServerUrl, text: $address)
@@ -667,7 +696,7 @@ struct AddonProxyEditor: View {
                                 Text(testing ? L10n.testing : L10n.tr("proxy_test"))
                             }
                         }
-                        .disabled(address.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                        .disabled(missingCredentials || address.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                     } header: {
                         Text(L10n.webdavServerUrl)
                     } footer: {
@@ -691,14 +720,14 @@ struct AddonProxyEditor: View {
             .autocorrectionDisabled()
             .scrollDismissesKeyboard(.interactively)
             .disabled(testing)
-            .navigationTitle(target.network ? L10n.tr("network_proxy") : target.source == nil ? L10n.tr("addon_proxy") : L10n.tr("source_proxy_edit"))
+            .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button(L10n.cancel) { dismiss() }
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button(L10n.save, action: save).disabled(testing || !loaded)
+                    Button(L10n.save, action: save).disabled(testing || !loaded || missingCredentials)
                 }
             }
             .onChange(of: draft) { _, _ in resetResult() }
@@ -706,7 +735,12 @@ struct AddonProxyEditor: View {
             .onAppear {
                 guard !loaded else { return }
                 do {
-                    draft = try target.store.settings(for: target.source?.id)
+                    do {
+                        draft = try target.store.settings(for: target.source?.id)
+                    } catch AddonProxy.Failure.credentials {
+                        draft = try target.store.settings(for: target.source?.id, includeCredentials: false)
+                        needsCredentials = true
+                    }
                     address = target.origin
                     loaded = true
                 } catch {
@@ -715,6 +749,11 @@ struct AddonProxyEditor: View {
                 }
             }
             .onDisappear { check?.cancel() }
+            .alert(title, isPresented: $showStorageWarning) {
+                Button(L10n.done) { dismiss() }
+            } message: {
+                Text(L10n.tr("credentials_session_only"))
+            }
         }
     }
 
@@ -745,9 +784,10 @@ struct AddonProxyEditor: View {
 
     private func save() {
         do {
-            try target.store.save(draft, for: target.source?.id)
+            let result = try target.store.save(draft, for: target.source?.id)
             onSave()
-            dismiss()
+            if result == .sessionOnly { showStorageWarning = true }
+            else { dismiss() }
         } catch {
             DebugLog.w("AddonProxy", "Could not save the proxy settings")
             connected = false

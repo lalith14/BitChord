@@ -141,7 +141,10 @@ public final class AudioPlayerEngine {
     public var automixEnabled = false {
         didSet {
             guard automixEnabled != oldValue else { return }
-            if !automixEnabled { transitionWindow = nil }
+            if !automixEnabled {
+                transitionWindow = nil
+                smartFadePair = nil
+            }
             updateAdvancePolicy()
             syncBackgroundLoops()
         }
@@ -161,7 +164,7 @@ public final class AudioPlayerEngine {
 
     /// No transitions while true: a Listen Together party (every member would start the next song
     /// at a different moment), or a version swap that owns the standby deck. Also true, whatever it
-    /// was set to, while ``replaceCurrent(with:)`` holds the standby deck.
+    /// was set to, while ``replaceCurrent(with:ifNotReady:)`` holds the standby deck.
     public var transitionsSuspended: Bool {
         get { storedTransitionsSuspended || swapTask != nil }
         set {
@@ -223,6 +226,14 @@ public final class AudioPlayerEngine {
 
     @ObservationIgnored let configuration: Configuration
     @ObservationIgnored let clock: PlaybackClock
+    /// Session-only mute, independent of system volume and the crossfade/sleep gains.
+    public var isMuted = false {
+        didSet {
+            deckA.player.isMuted = isMuted
+            deckB.player.isMuted = isMuted
+        }
+    }
+
     @ObservationIgnored var deckA: PlaybackDeck
     @ObservationIgnored var deckB: PlaybackDeck
     @ObservationIgnored var active: PlaybackDeck
@@ -259,7 +270,7 @@ public final class AudioPlayerEngine {
     /// The ``loadTask`` waiting to reopen after a media-services reset an item reported, which the
     /// other items reporting the same reset don't start again.
     @ObservationIgnored var resetWait: Task<Void, Never>?
-    /// A ``replaceCurrent(with:)`` in flight, and which one (a newer swap supersedes it).
+    /// A ``replaceCurrent(with:ifNotReady:)`` in flight, and which one (a newer swap supersedes it).
     @ObservationIgnored var swapTask: Task<Void, Never>?
     @ObservationIgnored var swapGeneration = 0
     /// How the last swap's crossover began: how far the better copy was from the playing one, in
@@ -268,6 +279,10 @@ public final class AudioPlayerEngine {
     /// (not when it was cut over instead).
     /// For the log and the tests.
     @ObservationIgnored var lastSwap: (skew: TimeInterval, inStep: Bool)?
+    /// The item the latest swap let go rather than cut over to mid-song (see
+    /// ``SwapFallback/keepPlaying``): the current item never changed. Nil while a swap runs, and
+    /// after one that landed.
+    @ObservationIgnored public internal(set) var abandonedSwap: String?
     @ObservationIgnored var preloadTask: Task<Void, Never>?
     /// The item ``preloadTask`` is opening, so a refresh that asks for the same one leaves it be.
     @ObservationIgnored var preloadingItemID: String?
@@ -284,6 +299,8 @@ public final class AudioPlayerEngine {
     /// Where the current item was last reopened for bytes it ran out of, and how many of them were
     /// on disk then (see ``itemEnded(_:genuine:)``).
     @ObservationIgnored var shortEnd: (itemID: String, at: TimeInterval, bytes: Int64)?
+    /// What the lock screen was last told, for ``refreshNowPlaying()``.
+    @ObservationIgnored var published: (itemID: String, position: TimeInterval, duration: TimeInterval, rate: Double, at: TimeInterval)?
     @ObservationIgnored var silenceMaps: [String: SilenceMap] = [:]
     @ObservationIgnored var silenceScans: [String: Task<Void, Never>] = [:]
     @ObservationIgnored var silenceScanFailures: Set<String> = []
@@ -345,15 +362,57 @@ public final class AudioPlayerEngine {
         artwork.cancel()
     }
 
+    /// Slows the clock behind ``position`` to once a second while nobody is watching it; back at
+    /// full speed it is read afresh at once. Fades, transitions and the end of a song don't run on it.
+    @ObservationIgnored public var slowsClock = false {
+        didSet {
+            guard slowsClock != oldValue else { return }
+            syncClockSpeed()
+            if !slowsClock, let entry = active.current, entry.item.id == currentItem?.id { position = active.position }
+            if isPlaying {
+                let speed = !slowsClock ? "full speed, the app is open"
+                    : skipSilence ? "full speed behind the app too: skip silence needs it"
+                    : "once a second, the app is in the background"
+                PlaybackLog.info("song clock: " + speed, about: currentItem?.trackID)
+            }
+        }
+    }
+
+    /// Skip silence acts on the clock's ticks, so with it on they stay at full speed.
+    func syncClockSpeed() {
+        deckA.clockIsSlow = slowsClock && !skipSilence
+        deckB.clockIsSlow = slowsClock && !skipSilence
+    }
+
+    /// ``position`` read off the player now. On the slow clock the stored one can be a second old,
+    /// which a swap between two copies, or the Lock Screen's progress, would show.
+    public var livePosition: TimeInterval {
+        catchUpPosition()
+        return position
+    }
+
+    func catchUpPosition() {
+        guard slowsClock, isPlaying, let entry = active.current, entry.item.id == currentItem?.id else { return }
+        let now = active.position
+        // Only what the last tick can have missed: anything further is a song just changing.
+        if now > position, now - position < 2 * Double(max(rate, 1)) { position = now }
+    }
+
     func wire(_ deck: PlaybackDeck) {
+        deck.player.isMuted = isMuted
         deck.onEvent = { [weak self] deck, event in self?.handle(event, from: deck) }
+        deck.clockIsSlow = slowsClock && !skipSilence
         deck.observePeriodically(every: configuration.positionUpdateInterval) { [weak self] deck in
             self?.positionTick(deck)
         }
     }
 
+    /// Only while there is a transition to time: with crossfade and Automix both off the ticker was
+    /// waking the phone four times a second, all song long, to find nothing to do. (The fade before
+    /// an end-of-track sleep timer is the crossfade's, so it needs crossfade on too.)
     private var shouldRunTicker: Bool {
-        playWhenReady || isPlaying || crossfade.isTransitioning
+        crossfade.isTransitioning
+            || ((playWhenReady || isPlaying) && (crossfadeDuration > 0 || automixEnabled))
     }
 
     /// Starts or cancels background polling tasks to match active playback / transition work so
@@ -379,7 +438,11 @@ public final class AudioPlayerEngine {
             while !Task.isCancelled {
                 let step: TimeInterval
                 do {
-                    guard let engine = self, engine.shouldRunTicker else { return }
+                    guard let engine = self else { return }
+                    guard engine.shouldRunTicker else {
+                        engine.tickerTask = nil
+                        return
+                    }
                     step = engine.crossfade.tick()
                 }
                 try? await Task.sleep(for: .seconds(step))
@@ -387,8 +450,8 @@ public final class AudioPlayerEngine {
         }
     }
 
-    /// The five-second sampler: checkpoints, stats, and a Now Playing refresh so the lock screen's
-    /// extrapolated clock can't drift.
+    /// The five-second sampler: checkpoints, stats, and a Now Playing refresh when the lock screen's
+    /// extrapolated clock has drifted.
     private func startSampler() {
         let interval = configuration.sampleInterval
         samplerTask = Task { [weak self] in
@@ -396,9 +459,10 @@ public final class AudioPlayerEngine {
                 try? await Task.sleep(for: .seconds(interval))
                 guard !Task.isCancelled, let engine = self else { return }
                 guard engine.isPlaying else { continue }
+                engine.catchUpPosition()
                 engine.checkpoint()
                 engine.sampleStats()
-                engine.publishNowPlaying()
+                engine.refreshNowPlaying()
             }
         }
     }
@@ -719,15 +783,32 @@ public final class AudioPlayerEngine {
         publishNowPlaying()
     }
 
-    /// The session deck may advance on its own unless the sleep timer or crossfade owns the boundary.
+    /// The planner can decline a pair (for example, spoken audio or a short track).
+    /// Only reserve an actual mix, without tying it to the optional scrubber marker.
+    private struct FadePair: Equatable {
+        let current: String
+        let next: String
+    }
+    @ObservationIgnored private var smartFadePair: FadePair?
+
+    func smartFadePlanned(_ planned: Bool) {
+        guard let currentItem, let upcomingItem else { return }
+        let pair = planned ? FadePair(current: currentItem.id, next: upcomingItem.id) : nil
+        guard smartFadePair != pair else { return }
+        smartFadePair = pair
+        updateAdvancePolicy()
+    }
+
+    /// Keep the queued copy for currentEnded if the standby misses its cue. Never
+    /// transfer the outgoing pair's hold onto the new active deck at handoff.
     func updateAdvancePolicy() {
-        // Changing AVQueuePlayer from advance to pause at handoff can interrupt the
-        // still-audible tail. Set pause before queuing the fallback copy instead.
-        // Automix can decline a transition, so it keeps its gapless queue policy.
-        // A temporary quality swap leaves the policy for the next song intact.
-        let standardFade = crossfadeDuration > 0 && !automixEnabled && !storedTransitionsSuspended
+        if smartFadePair?.current != active.current?.item.id || smartFadePair?.next != upcomingItem?.id {
+            smartFadePair = nil
+        }
+        let ownsBoundary = automixEnabled ? smartFadePair != nil : crossfadeDuration > 0
+        let fading = ownsBoundary && !storedTransitionsSuspended
             && upcomingItem != nil && upcomingItem?.id != currentItem?.id
-        active.advancesAutomatically = sleepTimer?.afterTrack != true && !standardFade
+        active.advancesAutomatically = sleepTimer?.afterTrack != true && !fading
     }
 
     func setPlayWhenReady(_ value: Bool) {

@@ -656,6 +656,8 @@ enum DriveApi {
             } else {
                 try fm.moveItem(at: tempURL, to: destinationURL)
             }
+        } catch where Task.isCancelled || (error as? URLError)?.code == .cancelled {
+            throw CancellationError()
         } catch {
             driveLog.error("DriveApi.downloadToFile(\(fileId, privacy: .public)) failed: \(error.localizedDescription, privacy: .public)")
             throw error

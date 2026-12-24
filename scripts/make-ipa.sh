@@ -9,12 +9,21 @@ export DEVELOPER_DIR=${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer
 cd "$(dirname "$0")/.."
 
 DERIVED=.derived-release
+# CLANG_COVERAGE_MAPPING=NO: the test plan had test-coverage counters compiled into the released
+# app, running in every function, the audio code included.
 xcodebuild build -workspace BitChord.xcworkspace -scheme BitChord -configuration Release \
   -destination 'generic/platform=iOS' -derivedDataPath "$DERIVED" -jobs "${JOBS:-3}" -quiet \
+  CLANG_COVERAGE_MAPPING=NO CLANG_COVERAGE_MAPPING_LINKER_ARGS=NO \
   CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY=""
 
 APP="$DERIVED/Build/Products/Release-iphoneos/BitChord.app"
 [ -d "$APP" ] || { echo "no app at $APP" >&2; exit 1; }
+COUNTERS=$(xcrun otool -l "$APP/BitChord" | grep -c __llvm_prf_cnts || true)
+if [ "$COUNTERS" != 0 ]; then
+  echo "warning: test-coverage counters are still compiled into the app" >&2
+else
+  echo "No test-coverage counters in the app."
+fi
 VERSION=$(/usr/libexec/PlistBuddy -c "Print CFBundleShortVersionString" "$APP/Info.plist")
 BUILD=$(/usr/libexec/PlistBuddy -c "Print CFBundleVersion" "$APP/Info.plist")
 

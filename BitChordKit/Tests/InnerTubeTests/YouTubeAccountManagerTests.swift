@@ -275,10 +275,10 @@ final class YouTubeAccountManagerTests: XCTestCase {
         store.select(accountId: "a", profileId: "profile:0123456789abcdef")
         await manager.restore()
 
-        manager.persistDetectedProfiles([])
+        await manager.persistDetectedProfiles([])
         XCTAssertEqual(store.activeSession?.profiles.map(\.profileId), ["profile:0123456789abcdef"])
 
-        manager.persistDetectedProfiles([AccountChannel(name: "Ada", subtitle: "@ada", thumbnailUrl: nil, pageId: nil, dataSyncId: "SESSION_A", activeOnWeb: true)])
+        await manager.persistDetectedProfiles([AccountChannel(name: "Ada", subtitle: "@ada", thumbnailUrl: nil, pageId: nil, dataSyncId: "SESSION_A", activeOnWeb: true)])
         XCTAssertEqual(store.activeSession?.profiles.map(\.profileId), ["SESSION_A"])
         // The placeholder was active: the one identity Google reported takes its place.
         XCTAssertEqual(store.activeSession?.activeProfileId, "SESSION_A")
@@ -286,7 +286,7 @@ final class YouTubeAccountManagerTests: XCTestCase {
 
     func testListedChannelsKeepTheActiveIdentityEvenWhenGoogleOmitsIt() async {
         await seedTwoAccounts()
-        manager.persistDetectedProfiles([AccountChannel(name: "Other", subtitle: "", thumbnailUrl: nil, pageId: "555", dataSyncId: "555", activeOnWeb: false)])
+        await manager.persistDetectedProfiles([AccountChannel(name: "Other", subtitle: "", thumbnailUrl: nil, pageId: "555", dataSyncId: "555", activeOnWeb: false)])
         XCTAssertEqual(store.sessions.first?.profiles.map(\.profileId), ["SESSION_A", "113355", "555"])
         XCTAssertEqual(store.sessions.first?.activeProfileId, "SESSION_A")
     }

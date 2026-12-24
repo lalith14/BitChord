@@ -119,13 +119,23 @@ private struct TapAndHold: ViewModifier {
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { rect in
                 frameBox.rect = rect
             }
-            .onTapGesture(perform: onTap)
-            .onLongPressGesture(minimumDuration: 0.4) {
-                guard let onHold else { return }
-                Haptics.shared.play(.tap)
-                router?.armMenuSourceFrame(frameBox.rect, showsPreviewCard: true)
-                onHold()
-            }
+            // A separate tap can win even after the hold threshold. Let a completed
+            // hold consume the press so lifting the finger cannot start playback.
+            .gesture(
+                LongPressGesture(minimumDuration: 0.4)
+                    .exclusively(before: TapGesture())
+                    .onEnded { result in
+                        switch result {
+                        case .first:
+                            guard let onHold else { return }
+                            Haptics.shared.play(.tap)
+                            router?.armMenuSourceFrame(frameBox.rect, showsPreviewCard: true)
+                            onHold()
+                        case .second:
+                            onTap()
+                        }
+                    }
+            )
     }
 }
 

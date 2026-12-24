@@ -68,6 +68,7 @@ final class SourcesModel {
 
     /// An address that needs editing takes priority over the current quality limit.
     func statusLine(_ config: SourceConfig, ceiling: AudioQuality, metered: Bool) -> String {
+        if health[config.id] == .verificationRequired { return L10n.tr("addon_verification_required") }
         if case .addressBlocked(let failure) = health[config.id] { return failure.settingsMessage }
         if Self.skippedByQuality(config, ceiling: ceiling) {
             return L10n.sourceSkippedByQuality(metered ? L10n.mobileData : L10n.wifi, ceiling.settingsLabel)
@@ -82,6 +83,7 @@ final class SourcesModel {
         switch health {
         case .ok(let detail): return ([detail].compactMap { $0 } + [labels]).joined(separator: " · ")
         case .rejected(let reason): return reason
+        case .verificationRequired: return L10n.tr("addon_verification_required")
         case .addressBlocked(let failure): return failure.settingsMessage
         case .unreachable(let reason): return L10n.sourceUnreachable(reason)
         case nil: return config.kind.needsServer ? L10n.checking : labels
@@ -90,6 +92,7 @@ final class SourcesModel {
 
     /// Only a rejection is coloured: a server that is merely down will be up again on its own.
     func isRejected(_ config: SourceConfig) -> Bool {
+        if health[config.id] == .verificationRequired { return true }
         if case .addressBlocked = health[config.id] { return true }
         if case .rejected = health[config.id] { return true }
         return false
@@ -132,8 +135,8 @@ final class SourcesModel {
 /// Add or edit a source that has an address (SourcesScreen.kt `SourceEditorAlert`).
 ///
 /// Test is offered rather than required: a server that happens to be asleep is still worth saving.
-/// Both buttons identify what is at the URL, refuse a duplicate and probe it; Save then stores a
-/// success even when the probe was unhappy, but never a URL nothing can be made of.
+/// Both buttons probe the URL. Save allows temporary outages, but stops if the server
+/// requires app verification that this build cannot provide.
 @MainActor
 @Observable
 final class AddonEditorModel {
@@ -141,7 +144,15 @@ final class AddonEditorModel {
     let original: SourceConfig
     let isNew: Bool
     /// Changing the address clears the result: it described the address it was run against.
-    var url: String { didSet { if url != oldValue { status = nil } } }
+    var url: String { didSet { if url != oldValue { resetDraft() } } }
+    var renewURL = false { didSet { if renewURL != oldValue { resetDraft() } } }
+    var renewalLink = "" { didSet { if renewalLink != oldValue { resetDraft() } } }
+    private var draft: AddonRenewal?
+
+    private func resetDraft() {
+        status = nil
+        draft = nil
+    }
     private(set) var busy = false
     private(set) var status: String?
     private(set) var statusIsGood = false
@@ -151,19 +162,30 @@ final class AddonEditorModel {
         original = config
         isNew = registry.config(config.id) == nil
         url = config.baseUrl
+        renewURL = config.renewalID != nil
+        if renewURL {
+            do { renewalLink = try AddonRenewal.savedLink(for: config) }
+            catch {
+                DebugLog.w("Sources", "Could not read the saved renewal URL")
+                status = L10n.tr("addon_renewal_missing")
+            }
+        }
     }
 
     var title: String { isNew ? L10n.addAddon : original.displayName }
     private var address: String { url.trimmingCharacters(in: .whitespacesAndNewlines) }
     var addressError: String? {
+        if renewURL, !renewalLink.isEmpty, !AddonRenewal.validLink(renewalLink.trimmingCharacters(in: .whitespacesAndNewlines)) {
+            return L10n.tr("addon_renewal_invalid")
+        }
         // Give guidance on public HTTP immediately. Wait for submission to flag incomplete input.
         guard AddonAddress.issue(for: URL(string: address)) == .httpsRequired else { return nil }
         return AddonAddress.Failure.httpsRequired.settingsMessage
     }
-    var canSubmit: Bool { !busy && !address.isEmpty && addressError == nil }
+    var canSubmit: Bool { !busy && !address.isEmpty && addressError == nil && (!renewURL || !renewalLink.isEmpty) }
 
     func proxyChanged() {
-        status = nil
+        resetDraft()
         if !isNew { registry.reloadAddonRoutes() }
     }
 
@@ -182,8 +204,20 @@ final class AddonEditorModel {
         defer { busy = false }
         let editing = isNew ? nil : original
         let found: SourceConfig
+        let renewalHealth: SourceHealth?
         do {
-            found = try await registry.identify(address, editing: editing, newAddonID: original.id)
+            if renewURL {
+                let provider = draft ?? AddonRenewal(link: renewalLink)
+                draft = provider
+                (found, renewalHealth) = try await registry.probeRenewing(address, original: original, renewal: provider)
+            } else {
+                renewalHealth = nil
+                found = try await registry.identify(address, editing: editing, newAddonID: original.id)
+            }
+        } catch AddonError.verificationRequired {
+            statusIsGood = false
+            status = L10n.tr("addon_verification_required")
+            return false
         } catch {
             statusIsGood = false
             let message = (error as? AddonAddress.Failure)?.settingsMessage ?? error.localizedDescription
@@ -197,17 +231,31 @@ final class AddonEditorModel {
             status = L10n.sourceAlreadyAdded(existing.displayName)
             return false
         }
-        let health = await registry.probeCandidate(found)
+        let health: SourceHealth
+        if let renewalHealth { health = renewalHealth }
+        else { health = await registry.probeCandidate(found) }
         statusIsGood = health.isOk
         switch health {
         case .ok(let detail): status = ([L10n.connected, found.kind.label] + [detail].compactMap { $0 }).joined(separator: " · ")
         case .rejected(let reason), .unreachable(let reason): status = reason
+        case .verificationRequired:
+            status = L10n.tr("addon_verification_required")
+            return false
         case .addressBlocked(let failure):
             status = failure.settingsMessage
             return false
         }
-        guard save else { return false }
-        if isNew { registry.add(found) } else { registry.update(found) }
+        guard save, !Task.isCancelled else { return false }
+        if renewURL || original.renewalID != nil {
+            guard health.isOk else { return false }
+            do { try registry.saveAddon(found, renewal: renewURL ? draft : nil) }
+            catch {
+                DebugLog.w("Sources", "Could not save addon renewal settings")
+                statusIsGood = false
+                status = L10n.tr("addon_renewal_save_failed")
+                return false
+            }
+        } else if isNew { registry.add(found) } else { registry.update(found) }
         return true
     }
 

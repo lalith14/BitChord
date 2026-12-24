@@ -187,11 +187,14 @@ final class SyncedLyricsPanelTests: XCTestCase {
     /// which is the sharp step a listener sees when a line starts.
     func testALineSyncedLinesBrightnessCrossfadesInsteadOfPopping() async throws {
         let view = hostedLineView()
+        // Keep the presentation tree alive across suspension points.
+        let window = try XCTUnwrap(view.window)
+        defer { window.isHidden = true }
         let style = LyricVoiceStyle(typeface: .plain, room: 0, sweeps: false, rises: false)
         let line = LyricsDemo.japanese[2] // 遠い波の音が窓をたたく朝, line-synced
         view.configure(line: line, style: style, rightToLeftLayout: false,
                        dimAlpha: LyricRowStyle.unsungAlpha, glowAlpha: 0, clock: nil, animated: false)
-        RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+        try await Task.sleep(for: .milliseconds(100))
         XCTAssertEqual(view.layer.sublayers?.count ?? 0, 4, "the dim, bloom, lit and particle copies")
         let dim = view.layer.sublayers![0] as CALayer
         let glow = view.layer.sublayers![1] as CALayer
@@ -200,7 +203,8 @@ final class SyncedLyricsPanelTests: XCTestCase {
         // The line starts: its brightness rises on the spring, not in one frame.
         view.configure(line: line, style: style, rightToLeftLayout: false,
                        dimAlpha: 1, glowAlpha: 0, clock: nil, animated: true)
-        RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+        CATransaction.flush()
+        try await Task.sleep(for: .milliseconds(50))
         let mid = dim.presentation()?.opacity ?? 1
         XCTAssertGreaterThan(mid, 0.36, "still rising from the unsung tail (\(mid))")
         XCTAssertLessThan(mid, 0.99, "not there yet at 50 ms (\(mid))")
@@ -212,11 +216,12 @@ final class SyncedLyricsPanelTests: XCTestCase {
         // not the 0.62 an inert action would land in the first frame.
         view.configure(line: LyricsDemo.wordSynced[5], style: style, rightToLeftLayout: false,
                        dimAlpha: 1, glowAlpha: 1, clock: nil, animated: false)
-        RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+        try await Task.sleep(for: .milliseconds(50))
         XCTAssertEqual(glow.opacity, 1, "the bloom starts held at full")
         view.configure(line: LyricsDemo.wordSynced[5], style: style, rightToLeftLayout: false,
                        dimAlpha: 1, glowAlpha: LyricRowStyle.glowAlpha, clock: nil, animated: true)
-        RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+        CATransaction.flush()
+        try await Task.sleep(for: .milliseconds(50))
         let glowMid = glow.presentation()?.opacity ?? 0.62
         XCTAssertGreaterThanOrEqual(glowMid, 0.62, "the bloom is on its way down, not stepped (\(glowMid))")
         XCTAssertLessThan(glowMid, 0.999, "and not landed yet (\(glowMid))")

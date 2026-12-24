@@ -207,6 +207,24 @@ final class AppModel {
             lyricsProvider: downloadLyrics,
             refusalHandler: { url, status in await resolver.onPlaybackRefused(url: url, statusCode: status) }
         )
+        manager.resolvePlaceholder = { [repository] song in
+            guard SpotifySongMarker.isUnplayable(song) else { return song }
+            let track = SpotifyTrack(
+                id: String(song.videoId.split(separator: ":").last ?? ""),
+                title: song.title, artist: song.artist, album: song.albumName,
+                durationSec: song.durationMillis > 0 ? song.durationMillis / 1000 : nil,
+                thumbnailUrl: song.thumbnailUrl, isExplicit: song.isExplicit == true
+            )
+            guard var match = await SpotifyTrackMatcher.match(track, using: repository),
+                  !SpotifySongMarker.isUnplayable(match) else {
+                throw DownloadError(L10n.spotifyTrackUnavailable)
+            }
+            match.thumbnailUrl = match.thumbnailUrl ?? song.thumbnailUrl
+            match.playbackSource = song.playbackSource
+            match.playbackSourceType = song.playbackSourceType
+            match.playbackSourceId = song.playbackSourceId
+            return match
+        }
         manager.remuxOpus = { input, output in
             try await Self.remuxDownloadedOpus(from: input, to: output)
         }
@@ -279,7 +297,12 @@ final class AppModel {
             },
             topTags: { artist in
                 let lastFMKey = await MainActor.run { LastFMConfiguration.resolved(settings: settings).apiKey }
-                return await LastFMArtistTags.fetch(artist: artist, apiKey: lastFMKey, session: BitChordHTTP.session)
+                if !lastFMKey.isEmpty {
+                    let tags = await LastFMArtistTags.fetch(artist: artist, apiKey: lastFMKey, session: BitChordHTTP.session)
+                    if tags.contains(where: { ReplayArtistFacts.canonical($0) != nil }) { return tags }
+                }
+                guard await settings.replayGenres, !Task.isCancelled else { return nil }
+                return await MusicBrainzArtistTags.fetch(artist: artist, session: BitChordHTTP.session)
             }
         )
     }()
@@ -295,6 +318,18 @@ final class AppModel {
         tokens: spotifyTokens,
         session: BitChordHTTP.session
     )
+
+    /// In-memory identity shared by the library, its detail pages and pending bulk downloads.
+    enum SpotifyConnection: Equatable {
+        case oauth(Int)
+        case saved(Int)
+    }
+
+    var spotifyConnection: SpotifyConnection? {
+        if let id = spotifyAccount.sessionID { return .oauth(id) }
+        let saved = settings.spotifySpdcToken.trimmingCharacters(in: .whitespacesAndNewlines)
+        return saved.isEmpty ? nil : .saved(saved.hashValue)
+    }
 
     var spotifyLibrary: any SpotifyLibraryReading {
         guard let id = spotifyAccount.sessionID else { return savedSpotifyLibrary }
@@ -374,6 +409,7 @@ final class AppModel {
     @ObservationIgnored private var liveActivityController: LiveActivityController?
     @ObservationIgnored private var trackers: [ChangeTracker] = []
     @ObservationIgnored private var outputRouteTask: Task<Void, Never>?
+    @ObservationIgnored private var addonRestTask: Task<Void, Never>?
     @ObservationIgnored private let artworkWarmer = PlayerArtworkWarmer()
     @ObservationIgnored private var hasActiveWidgetSession = false
     @ObservationIgnored private var sceneDisconnectObserver: NSObjectProtocol?
@@ -428,7 +464,7 @@ final class AppModel {
             youTubeSearch: InnerTubeSongSearch(repository: repository),
             youTubeStreams: youTubeStreams
         ))
-        sourceResolver = SourceResolver(registry: sourceRegistry)
+        sourceResolver = SourceResolver(registry: sourceRegistry, directLookups: .shared)
 
         // Tests share no figures through the real defaults.
         let facts = StreamFactsBook(defaults: launch.integratesWithSystem ? .standard : nil)
@@ -465,7 +501,8 @@ final class AppModel {
         // An add-on's lossless and Atmos arrive as playlists: laid out as one file each, so the
         // cache fetches them once and keeps them.
         sources.segmented = SegmentedSources(session: BitChordHTTP.session) { SourceManifestFiles.standard.playlistText(for: $0) }
-        sources.isUnmetered = { [network] in network.status.isOnline && network.status.isMetered != true }
+        // Mobile data too, as the owner asked: only the phone's own Low Data Mode holds it back.
+        sources.mayLoadWhole = { [network] in network.status.isOnline && !network.status.isConstrained }
         player = PlayerController(engine: engine, queue: queue, settings: settings, sources: sources, likeState: likeState, processors: processors)
         sources.isPlaying = { [weak player = self.player] videoId in player?.currentSong?.videoId == videoId }
         // A couple of seconds of sound: the track playing has its start before anything ahead is looked up.
@@ -537,9 +574,15 @@ final class AppModel {
             // learns from it too.
             if SourceRegistry.parseTrackKey(videoId) != nil {
                 guard let matched = await InnerTubeRadioSource.youtubeMatch(for: song, repository: self.repository,
-                                                                             purpose: "Like") else {
-                    TrackLog.i("History", "\(status) not sent to YouTube: no YouTube match for '\(song.title)'",
+                                                                             purpose: "Like", closeOnly: true) else {
+                    TrackLog.i("History", "\(status) not sent to YouTube: no close YouTube match for '\(song.title)'",
                                about: song.videoId)
+                    if status == .like {
+                        await MainActor.run {
+                            self.player.notice = QueueNotice(message: "Liked in BitChord only. YouTube has no close match for this song.",
+                                                             symbol: "heart")
+                        }
+                    }
                     return
                 }
                 videoId = matched
@@ -702,9 +745,8 @@ final class AppModel {
         }
         if let audioCache { _ = audioCache.followLimit(of: settings) }
         // The settings switch: off deletes the log file, on starts a fresh one.
-        trackers.append(ChangeTracker.track({ [settings] in settings.keepDiagnosticLog }, initial: false) { [smoothness] on in
+        trackers.append(ChangeTracker.track({ [settings] in settings.keepDiagnosticLog }, initial: false) { on in
             DiagnosticLog.shared.setEnabled(on, header: DiagnosticLog.launchHeader())
-            smoothness.setEnabled(on)
         })
         smoothness.context = { [weak player, weak router, settings] in
             guard let player, let router else { return "" }
@@ -729,7 +771,9 @@ final class AppModel {
             return "\(playback) and \(screen)"
         }
         smoothness.currentTrack = { [weak player] in player?.currentSong?.videoId }
-        smoothness.setEnabled(settings.keepDiagnosticLog)
+        trackers.append(ChangeTracker.track({ [settings] in [settings.keepDiagnosticLog, settings.smoothnessLog] }) { [smoothness] on in
+            smoothness.setEnabled(on[0], frames: on[1])
+        })
 
         // Automix measures nothing while it is off or a party is on (every device then moves
         // through the plain transition together), and at the CPU budget the listener chose.
@@ -753,6 +797,18 @@ final class AppModel {
             automixBudget.value = AutomixAnalysisBudget(mode)
         })
         listenTogether.start()
+        // An add-on that seemed dead on the old connection may be fine on this one, and so may a way
+        // of asking YouTube that was being refused.
+        addonRestTask = Task { [network, sourceRegistry, streamResolver] in
+            var last = network.status.interface
+            for await status in network.statusUpdates() {
+                defer { last = status.interface }
+                if status.interface != nil, status.interface != last {
+                    sourceRegistry.connectionChanged()
+                    await streamResolver.connectionChanged()
+                }
+            }
+        }
         // Keep the audio output route snapshot fresh even while Now Playing is closed (e.g. Discord status).
         outputRouteTask?.cancel()
         outputRouteTask = AudioOutputStatus.shared.followAudioSession()
@@ -765,20 +821,18 @@ final class AppModel {
         // And the lock screen's animated cover is resolved on the same trigger, for the
         // `MPMediaItemAnimatedArtwork` the engine publishes.
         currentCanvas.follow(app: self)
-        // A change of style also refreshes the portrait queued for the next skip.
-        let warmCovers = { [player, artworkWarmer] in
+        let warmCovers = { [player, artworkWarmer, currentCanvas] in
             let queue = player.queueState
             let next = queue.nextIndex.flatMap { queue.songs.indices.contains($0) ? queue.songs[$0] : nil }
             artworkWarmer.schedule(PlayerArtworkWarmer.neighbours(in: queue), next: next, engine: player.engine)
+            currentCanvas.warmStill(for: next)
         }
-        trackers.append(ChangeTracker.track({ [settings] in
-            guard settings.fullBleedArtwork, CurrentTrackCanvas.systemTallSkip() == nil else {
-                return AudioPlayerEngine.PortraitStyle.disabled
-            }
-            return settings.reduceAnimation ? .still : .ambient
-        }) { [player] style in
-            player.engine.portraitStyle = style
-            warmCovers()
+        // One full-screen Lock Screen cover, not two: `CurrentTrackCanvas` makes it (edge to edge,
+        // slowly zooming), and the engine's own portrait stays off.
+        player.engine.portraitStyle = .disabled
+        trackers.append(ChangeTracker.track({ [settings] in settings.fullBleedArtwork }, initial: false) { [weak self] _ in
+            guard let self else { return }
+            self.currentCanvas.stillCoverChanged(app: self)
         })
         // The covers a skip lands on are warmed while this track plays.
         trackers.append(ChangeTracker.track({ [player] in
@@ -786,7 +840,7 @@ final class AppModel {
             return [queue.previousIndex, queue.nextIndex].map { index in
                 index.flatMap { queue.songs.indices.contains($0) ? queue.songs[$0].thumbnailUrl : nil }
             }
-        }, initial: false) { _ in warmCovers() })
+        }) { _ in warmCovers() })
 
         let liveActivity = LiveActivityController(settings: settings)
         self.liveActivityController = liveActivity
@@ -824,7 +878,8 @@ final class AppModel {
             ),
             ReplayObserver(recorder: replayRecorder, enrichment: replayEnrichment),
             YouTubeHistoryObserver(tracker: historyTracker, match: { [repository] song in
-                await InnerTubeRadioSource.youtubeMatch(for: song, repository: repository, purpose: "YouTube history")
+                await InnerTubeRadioSource.youtubeMatch(for: song, repository: repository, purpose: "YouTube history",
+                                                        closeOnly: true)
             }),
             widgetSnapshotObserver,
             OfflineBackupObserver(backup: offlineBackup, upcoming: { [weak self] in
@@ -921,6 +976,7 @@ final class AppModel {
 
     /// The app went to the background: write the restart snapshot and refresh widgets now.
     func didEnterBackground() {
+        streamFacts.flushLoudness()
         player.flushPersistence()
         if hasActiveWidgetSession {
             widgetObserver?.flushReload()
@@ -954,6 +1010,7 @@ final class AppModel {
 
     /// Stops playback, deactivates the audio session, and returns widgets/Live Activities to idle when the app is terminated.
     func handleTermination() {
+        streamFacts.flushLoudness()
         let needsWidgetReset = hasActiveWidgetSession || NowPlayingSnapshot.load() != nil
         hasActiveWidgetSession = false
         player.stopPlaybackForIdle()
@@ -989,6 +1046,8 @@ final class AppModel {
 
     func scenePhaseChanged(_ phase: ScenePhase) {
         isInForeground = phase == .active
+        player.engine.slowsClock = phase == .background
+        if phase == .inactive { streamFacts.flushLoudness() }
         if phase == .active {
             offlineSync.catchUpIfDue()
             spotifyAccount.refreshIfNeeded()

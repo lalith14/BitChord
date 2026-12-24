@@ -180,7 +180,7 @@ final class PlaybackDeck: TransitionDeck {
     /// The listener's intent on this deck, which is what the play/pause glyph shows. AVPlayer's own
     /// rate drops to 0 at the end of an item and while waiting, so it can't answer this.
     private(set) var wantsToPlay = false
-    /// Off for sleep after this track and while a standard crossfade owns the next start.
+    /// Off for sleep after this track and while a planned fade owns the next start.
     var advancesAutomatically = true { didSet { updateActionAtItemEnd() } }
     private var pendingSeek: TimeInterval?
     /// Preroll state for a deck armed to start a crossfade: requested, running, done.
@@ -213,6 +213,10 @@ final class PlaybackDeck: TransitionDeck {
     private var itemObservations: [ObjectIdentifier: [NSKeyValueObservation]] = [:]
     private var itemNotifications: [ObjectIdentifier: [NSObjectProtocol]] = [:]
     private var timeObserver: Any?
+    private var tickHandler: (@MainActor (PlaybackDeck) -> Void)?
+    private var tickInterval: TimeInterval = 0.25
+    /// The interval the observer now running was made with.
+    private var tickingEvery: TimeInterval?
 
     init(id: PlaybackDeckID, processor: PlaybackAudioProcessor?) {
         self.id = id
@@ -243,12 +247,36 @@ final class PlaybackDeck: TransitionDeck {
         playerObservations.removeAll()
         if let timeObserver { player.removeTimeObserver(timeObserver) }
         timeObserver = nil
+        tickHandler = nil
         clear()
     }
 
-    /// Calls `handler` every `interval` seconds of playback (and on start/stop/seek).
+    /// Calls `handler` every `interval` seconds of playback (and on start/stop/seek), or once a
+    /// second while ``clockIsSlow``.
     func observePeriodically(every interval: TimeInterval, handler: @escaping @MainActor (PlaybackDeck) -> Void) {
+        tickInterval = interval
+        tickHandler = handler
+        tickingEvery = nil
+        setTicking()
+    }
+
+    /// Nobody is watching the position (the phone is locked, another app is in front): once a second
+    /// is enough, not four times. Not for a song still arriving, whose
+    /// hold before it runs dry (``holdMargin``) needs the finer clock.
+    var clockIsSlow = false {
+        didSet { if clockIsSlow != oldValue { setTicking() } }
+    }
+
+    private var wantedTick: TimeInterval {
+        guard clockIsSlow, let entry = current, !(entry.holdsForBytes && entry.isStillArriving) else { return tickInterval }
+        return max(tickInterval, Self.slowTick)
+    }
+
+    private func setTicking() {
+        let interval = wantedTick
+        guard tickHandler != nil, interval != tickingEvery else { return }
         if let timeObserver { player.removeTimeObserver(timeObserver) }
+        tickingEvery = interval
         timeObserver = player.addPeriodicTimeObserver(
             forInterval: CMTime(seconds: interval, preferredTimescale: 1_000),
             queue: .main
@@ -256,7 +284,10 @@ final class PlaybackDeck: TransitionDeck {
             MainActor.assumeIsolated {
                 guard let self else { return }
                 self.holdIfRunningOut()
-                handler(self)
+                self.tickHandler?(self)
+                // The song has all arrived, or another one took over. Not from inside the observer
+                // that would be removed.
+                if self.wantedTick != self.tickingEvery { Task { @MainActor [weak self] in self?.setTicking() } }
             }
         }
     }
@@ -382,6 +413,7 @@ final class PlaybackDeck: TransitionDeck {
         guard stalledSince == nil, wantsToPlay else { return }
         let at = position
         stalledSince = (ContinuousClock.now, at)
+        ConnectionSpeed.shared.noteStall()
         PlaybackLog.info("\(entry.item.id): stalled at \(String(format: "%.1f", at))s of \(String(format: "%.1f", entry.duration ?? 0))s, "
             + "\(String(format: "%.1f", loadedAhead(of: entry)))s ready ahead, loaded [\(entry.loadedDescription)]", about: entry.item.trackID)
     }
@@ -676,6 +708,7 @@ final class PlaybackDeck: TransitionDeck {
     /// How close to the end of what's loaded a copy still arriving is stopped. Three position ticks,
     /// so a tick that comes late still lands before the end.
     static let holdMargin: TimeInterval = 0.75
+    static let slowTick: TimeInterval = 1
     /// Audio in hand before it plays on: Android's `RESUME_PLAYBACK_MS`.
     static let resumeAhead: TimeInterval = 2
 

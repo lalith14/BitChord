@@ -120,6 +120,29 @@ final class StreamVisitorDataStoreTests: XCTestCase {
         XCTAssertNil(nothing)
     }
 
+    /// Past three hours the caller still gets the id in hand at once; the new one comes behind it.
+    func testAnOldIdIsRenewedWithoutMakingAnyoneWait() async {
+        let clock = StreamTestClock()
+        var served = 0
+        let server = StreamStubServer { _ in
+            served += 1
+            return .text(#"<script>ytcfg.set({"VISITOR_DATA":"Cg\#(String(repeating: "A", count: 40))\#(served)"})</script>"#)
+        }
+        let store = StreamVisitorDataStore(session: server.session, now: clock.function)
+        let first = await store.visitorData()
+        clock.advance(3 * 3600 + 1)
+        let atOnce = await store.visitorData()
+        XCTAssertEqual(atOnce, first)
+        var renewed = await store.current
+        for _ in 0..<100 {
+            if renewed != first { break }
+            try? await Task.sleep(for: .milliseconds(20))
+            renewed = await store.current
+        }
+        XCTAssertNotEqual(renewed, first)
+        XCTAssertEqual(server.requests.count, 2)
+    }
+
     func testInvalidateForgetsTheIdEverywhere() async {
         let server = shellServer()
         let store = StreamVisitorDataStore(session: server.session, defaults: defaults)

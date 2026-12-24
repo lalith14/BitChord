@@ -15,8 +15,8 @@ import BitChordCore
 // ## One store, two sources, two gates
 //
 // The picture and the page come from a YouTube Music artist search, which the app is already
-// talking to constantly. The genre comes from Last.fm's `artist.getTopTags` and *is* gated
-// (`genresEnabled`, wired by the app to the `replayGenres` setting and its Last.fm key): it sends
+// talking to constantly. Genres use configured Last.fm tags or MusicBrainz and are gated
+// (`genresEnabled`, wired by the app to the `replayGenres` setting): it sends
 // an artist's name and nothing else, and turned off, the genre chart simply isn't drawn while
 // every other chart is unaffected.
 //
@@ -29,7 +29,7 @@ import BitChordCore
 // the app: `noticed(_:)` queues, and the app drains the queue with `resolvePending()` (for
 // example from a background task while music plays — enrichment must never cost a stream a
 // millisecond of latency). Network access arrives as two injected closures, so this module stays
-// offline-testable and the Last.fm JSON parsing lives with the app's networking.
+// offline-testable and the provider JSON parsing lives with the app's networking.
 
 /// The picture and page a YouTube Music artist search returned for a name.
 public struct ReplayArtistCard: Hashable, Sendable {
@@ -70,13 +70,22 @@ public final class ReplayArtistFacts: ReplayArtistFactsReading, @unchecked Senda
 
     private let store: JSONFileStore
     private let nowMillis: () -> Int64
-    /// Whether genre lookups may run and their answers count. The app wires this to its
-    /// `replayGenres` setting and the presence of a Last.fm key.
-    public var genresEnabled: Bool
+    private var enabled: Bool
+    public var genresEnabled: Bool {
+        get { lock.withLock { enabled } }
+        set {
+            lock.withLock {
+                guard enabled != newValue else { return }
+                enabled = newValue
+                revisionValue += 1
+            }
+        }
+    }
+    private var retryAfter: [String: Int64] = [:]
     /// A YouTube Music artist search for the name, or nil when the app hasn't wired one.
     public var cardProvider: (@Sendable (String) async -> ReplayArtistCard?)?
-    /// Raw Last.fm `artist.getTopTags` tag names for the name (highest first), or nil unwired.
-    public var tagProvider: (@Sendable (String) async -> [String])?
+    /// A nil response is transient. An empty array is a confirmed miss.
+    public var tagProvider: (@Sendable (String) async -> [String]?)?
 
     private let lock = NSLock()
     private var known: [String: StoredArtist] = [:]
@@ -91,7 +100,7 @@ public final class ReplayArtistFacts: ReplayArtistFactsReading, @unchecked Senda
         nowMillis: @escaping () -> Int64 = { Int64(Date().timeIntervalSince1970 * 1000) }
     ) {
         self.store = store
-        self.genresEnabled = genresEnabled
+        self.enabled = genresEnabled
         self.nowMillis = nowMillis
     }
 
@@ -112,7 +121,7 @@ public final class ReplayArtistFacts: ReplayArtistFactsReading, @unchecked Senda
 
     public func replayGenres(for artist: String) -> [String] {
         lock.withLock {
-            guard genresEnabled else { return [] }
+            guard enabled else { return [] }
             return known[key(artist)]?.genres ?? []
         }
     }
@@ -136,7 +145,6 @@ public final class ReplayArtistFacts: ReplayArtistFactsReading, @unchecked Senda
     }
 
     public func noticed(_ artist: String) {
-        let enabled = lock.withLock { genresEnabled }
         lock.withLock {
             let trimmed = artist.trimmingCharacters(in: .whitespacesAndNewlines)
             let k = key(trimmed)
@@ -152,24 +160,34 @@ public final class ReplayArtistFacts: ReplayArtistFactsReading, @unchecked Senda
         let now = nowMillis()
         let retryMs = Int64(Self.retryIntervalDays) * 86_400_000
         let wantsCard = entry.browseId == nil && now - entry.cardAt > retryMs
-        let wantsGenres = genresEnabled && entry.genres.isEmpty && now - entry.genresAt > retryMs
+        let wantsGenres = genresEnabled && needsTags(entry, now: now)
         return wantsCard || wantsGenres
+    }
+
+    private func needsTags(_ entry: StoredArtist, now: Int64) -> Bool {
+        entry.genres.isEmpty && now >= (retryAfter[entry.key] ?? 0) &&
+            (entry.genresAt == 0 || now - entry.genresAt > Int64(Self.retryIntervalDays) * 86_400_000)
     }
 
     // MARK: Resolving
 
     /// Runs every queued lookup, serially: background enrichment for a page that may not be
-    /// opened for months, sharing the app's HTTP client and session with playback. Saves once at
-    /// the end rather than per answer — the cache holds every artist ever played, so rewriting it
-    /// per lookup meant a few hundred kilobytes per artist during a backfill.
+    /// opened for months, sharing the app's HTTP client and session with playback. Save in batches so interrupted backfills retain progress
+    /// without rewriting the whole cache for every artist.
     public func resolvePending() async {
+        var processed = 0
         while true {
             let name: String? = lock.withLock {
                 guard !pending.isEmpty else { return nil }
                 return pending.removeFirst()
             }
             guard let name else { break }
-            if replayBrowseId(for: name) == nil, let cardProvider {
+            let k = key(name)
+            let needsCard = lock.withLock {
+                guard let entry = known[k] else { return true }
+                return entry.browseId == nil && nowMillis() - entry.cardAt > Int64(Self.retryIntervalDays) * 86_400_000
+            }
+            if needsCard, let cardProvider {
                 // Only when the hit is actually this artist. A search for a name nobody has
                 // heard of still returns *something*, and filing a stranger's photograph under
                 // someone else's name is worse than keeping the sleeve.
@@ -186,16 +204,25 @@ public final class ReplayArtistFacts: ReplayArtistFactsReading, @unchecked Senda
                     dirty = true
                 }
             }
-            let enabled = lock.withLock { genresEnabled }
-            if enabled, let tagProvider, (lock.withLock { known[key(name)]?.genres.isEmpty ?? true }) {
+            let lookup = lock.withLock {
+                enabled && needsTags(known[k] ?? StoredArtist(key: k), now: nowMillis())
+            }
+            if lookup, let tagProvider {
                 let tags = await tagProvider(name)
-                let genres = tags.lazy.compactMap(Self.canonical).reduce(into: [String]()) { acc, genre in
-                    if !acc.contains(genre) { acc.append(genre) }
-                }.prefix(Self.maxGenresPerArtist)
                 lock.withLock {
-                    let k = key(name)
+                    guard enabled else { return }
+                    guard let tags else {
+                        retryAfter[k] = nowMillis() + 60_000
+                        return
+                    }
+                    retryAfter[k] = nil
                     var entry = known[k] ?? StoredArtist(key: k)
-                    entry.genres = Array(genres)
+                    entry.genres = []
+                    for tag in tags {
+                        guard let genre = Self.canonical(tag), !entry.genres.contains(genre) else { continue }
+                        entry.genres.append(genre)
+                        if entry.genres.count == Self.maxGenresPerArtist { break }
+                    }
                     entry.genresAt = nowMillis()
                     known[k] = entry
                     dirty = true
@@ -203,15 +230,17 @@ public final class ReplayArtistFacts: ReplayArtistFactsReading, @unchecked Senda
             }
             lock.withLock {
                 revisionValue += 1
-                _ = queued.remove(key(name))
+                _ = queued.remove(k)
             }
+            processed += 1
+            if processed.isMultiple(of: 5) { save() }
         }
         save()
     }
 
     // MARK: Genres
 
-    /// A Last.fm tag as a genre, or nil if it isn't one.
+    /// A provider tag as a genre, or nil if it isn't one.
     ///
     /// Last.fm tags are folksonomy, not taxonomy: alongside "shoegaze" sit "seen live",
     /// "favourites" and "albums i own". A tag only counts if it matches the fixed vocabulary, and

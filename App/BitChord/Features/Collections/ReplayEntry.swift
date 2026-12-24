@@ -88,6 +88,8 @@ private struct ReplayBanner: View {
 /// Held at phase 0 when Reduce Motion is on (`MeshGradientMotion.phaseChange`).
 struct ReplayBannerMesh: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
+    @Environment(AppRouter.self) private var router: AppRouter?
     @State private var palettes = MeshPaletteModel(cache: .shared)
     /// Where the orbit started; phases are measured from here so they stay small numbers.
     @State private var start = Date()
@@ -96,7 +98,8 @@ struct ReplayBannerMesh: View {
         let colors = MeshGradientColors(palette: palettes.currentPalette(for: nil))
         let change = MeshGradientMotion.phaseChange(animated: true, reduceAnimation: reduceMotion, continuous: true)
         GeometryReader { proxy in
-            TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: reduceMotion)) { timeline in
+            TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: reduceMotion || scenePhase != .active
+                                    || router?.nowPlaying.coversScreen == true)) { timeline in
                 Canvas { context, size in
                     let phase = Self.phase(for: change, elapsed: timeline.date.timeIntervalSince(start))
                     for blob in MeshGradientLayout.blobs(colors: colors, phase: phase, in: size) {

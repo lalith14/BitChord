@@ -95,6 +95,10 @@ public final class QualityUpgrade: @unchecked Sendable {
         public var isExplicit: Bool?
         /// Music-video timing includes visual intros/outros that catalogue audio omits.
         public var isVideo: Bool
+        /// The queued row's media id (a YouTube video id, or a source-backed track's key). Lets the
+        /// second look ask an addon that files its catalogue under YouTube ids directly, with no
+        /// search; the resolver decides whether it is a YouTube id.
+        public var mediaId: String?
 
         public init(
             title: String,
@@ -102,7 +106,8 @@ public final class QualityUpgrade: @unchecked Sendable {
             durationSec: Int? = nil,
             album: String? = nil,
             isExplicit: Bool? = nil,
-            isVideo: Bool = false
+            isVideo: Bool = false,
+            mediaId: String? = nil
         ) {
             self.title = title
             self.artist = artist
@@ -110,6 +115,7 @@ public final class QualityUpgrade: @unchecked Sendable {
             self.album = album
             self.isExplicit = isExplicit
             self.isVideo = isVideo
+            self.mediaId = mediaId
         }
 
         /// The target a queued song describes (Android `TrackMatcher.targetOf`).
@@ -120,7 +126,8 @@ public final class QualityUpgrade: @unchecked Sendable {
                 durationSec: PlaybackURI.durationSeconds(of: song),
                 album: song.albumName,
                 isExplicit: song.isExplicit,
-                isVideo: song.isVideo
+                isVideo: song.isVideo,
+                mediaId: song.videoId
             )
         }
 
@@ -263,6 +270,16 @@ public final class QualityUpgrade: @unchecked Sendable {
     public static func sameRecording(candidateSec: Int?, playingSec: Int?) -> Bool {
         guard let candidateSec, let playingSec else { return false }
         return abs(candidateSec - playingSec) <= sameRecordingToleranceSeconds
+    }
+
+    /// Whether the copy a start's lookup found late may go on to be measured against the one playing.
+    ///
+    /// Not everything has to be known here: the caller opens the copy and reads its real length before
+    /// anything is swapped. So a copy filed under the song's own YouTube id is taken at its word, and
+    /// one whose source doesn't say how long it is goes on to be measured. Until build 41 "unknown"
+    /// was a no, and an add-on that never states a length (Muzo Data) had every such copy turned down.
+    public static func mayBeMeasured(_ found: ResolvedStream, playingSec: Int?) -> Bool {
+        found.matchedById || found.durationSeconds == nil || sameRecording(candidateSec: found.durationSeconds, playingSec: playingSec)
     }
 
     /// Whether two runtimes differ by more than ``severeMismatchSeconds``, meaning they cannot be the
@@ -520,8 +537,7 @@ public final class QualityUpgrade: @unchecked Sendable {
         if let lookup = waiting.inFlight {
             let late = await awaitUnlessCancelled(lookup)
             if Task.isCancelled { return notAnswered(mediaId) }
-            if let late, Self.worthSwapping(late.format, over: playing),
-               Self.sameRecording(candidateSec: late.durationSeconds, playingSec: effectiveSec) {
+            if let late, Self.worthSwapping(late.format, over: playing), Self.mayBeMeasured(late, playingSec: effectiveSec) {
                 return answered(mediaId, with: late, target: target)
             }
             // Named, as Android names it: the live lookup logged its find, so a refusal that said

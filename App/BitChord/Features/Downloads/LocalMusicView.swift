@@ -375,7 +375,7 @@ struct LocalMusicView: View {
                     .padding(.vertical, 8)
             }
             if let drill = currentDrill {
-                drillDownList(drill)
+                selectionReader { _ in drillDownList(drill) }
                     .transition(.asymmetric(insertion: .move(edge: .trailing).combined(with: .opacity),
                                             removal: .move(edge: .trailing).combined(with: .opacity)))
             } else {
@@ -879,8 +879,22 @@ struct LocalMusicView: View {
         .frame(maxWidth: .infinity)
     }
 
-    private func mainScrollContent(_ listing: LocalMusicListing, containerSize: CGSize) -> some View {
+    /// Entering selection removes the header above the rows. Re-anchor just once,
+    /// leaving later selections and manual scrolling alone.
+    private func selectionReader<Content: View>(
+        @ViewBuilder content: @escaping (ScrollViewProxy) -> Content
+    ) -> some View {
         ScrollViewReader { reader in
+            content(reader)
+                .onChange(of: state.isSelecting) { _, selecting in
+                    guard selecting, let id = state.singleSelectionID else { return }
+                    reader.scrollTo(id)
+                }
+        }
+    }
+
+    private func mainScrollContent(_ listing: LocalMusicListing, containerSize: CGSize) -> some View {
+        selectionReader { reader in
             ScrollView {
                 VStack(spacing: 0) {
                     if !state.isSelecting {

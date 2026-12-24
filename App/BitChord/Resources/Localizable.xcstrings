@@ -4044,6 +4044,881 @@
         }
       }
     },
+    "addon_renewal": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add-on-URL automatisch erneuern"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Renew addon URL automatically"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Renovar la URL del complemento automáticamente"
+          }
+        },
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تمدید خودکار نشانی افزونه"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Renouveler automatiquement l’URL du module"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "חידוש אוטומטי של כתובת התוסף"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ऐड-ऑन का URL अपने आप रिन्यू करें"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Perbarui URL pengaya otomatis"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rinnova automaticamente l’URL del componente"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "アドオンのURLを自動更新"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "애드온 URL 자동 갱신"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automatycznie odnawiaj adres dodatku"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Renovar URL do complemento automaticamente"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Автоматически обновлять URL дополнения"
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Förnya tilläggets URL automatiskt"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ต่ออายุ URL ส่วนเสริมอัตโนมัติ"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Eklenti adresini otomatik yenile"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tự động gia hạn URL tiện ích"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自动续订插件网址"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自動更新外掛網址"
+          }
+        }
+      }
+    },
+    "addon_renewal_help": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gib den HTTPS-Link deines Anbieters ein. BitChord speichert ihn im Schlüsselbund und ruft bei Bedarf eine neue URL ab. Die App-Prüfung gilt weiterhin."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Use the HTTPS renewal link from your provider. BitChord saves it in Keychain and requests a fresh addon URL when needed. App verification still applies."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Usa el enlace HTTPS del proveedor. BitChord lo guarda en el llavero y solicita una URL nueva cuando hace falta. La verificación de la app sigue vigente."
+          }
+        },
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "پیوند HTTPS ارائه‌دهنده را وارد کنید. BitChord آن را در Keychain نگه می‌دارد و در صورت نیاز نشانی تازه می‌گیرد. تأیید برنامه همچنان برقرار است."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Utilisez le lien HTTPS du fournisseur. BitChord l’enregistre dans le trousseau et demande une nouvelle URL au besoin. La vérification de l’app reste en vigueur."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "יש להזין קישור HTTPS מהספק. BitChord שומרת אותו בצרור המפתחות ומבקשת כתובת חדשה לפי הצורך. אימות היישום עדיין חל."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "प्रदाता का HTTPS लिंक डालें। BitChord इसे Keychain में सहेजता है और ज़रूरत पड़ने पर नया URL माँगता है। ऐप सत्यापन लागू रहेगा।"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gunakan tautan HTTPS dari penyedia. BitChord menyimpannya di Rantai Kunci dan meminta URL baru saat diperlukan. Verifikasi app tetap berlaku."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Usa il link HTTPS del provider. BitChord lo salva nel portachiavi e richiede un nuovo URL quando serve. La verifica dell’app resta attiva."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "提供元のHTTPSリンクを入力してください。BitChordはキーチェーンに保存し、必要に応じて新しいURLを取得します。アプリ認証は引き続き適用されます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "제공업체의 HTTPS 링크를 입력하세요. BitChord가 키체인에 저장하고 필요할 때 새 URL을 요청합니다. 앱 인증은 계속 적용됩니다."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Użyj łącza HTTPS od dostawcy. BitChord zapisze je w pęku kluczy i w razie potrzeby poprosi o nowy adres. Weryfikacja aplikacji nadal obowiązuje."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Use o link HTTPS do provedor. O BitChord salva o link nas Chaves e solicita uma nova URL quando necessário. A verificação do app continua válida."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Введите HTTPS-ссылку поставщика. BitChord сохранит её в связке ключей и запросит новый адрес при необходимости. Проверка приложения остаётся в силе."
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Använd leverantörens HTTPS-länk. BitChord sparar den i nyckelringen och begär en ny URL vid behov. Appverifiering gäller fortfarande."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ใช้ลิงก์ HTTPS ของผู้ให้บริการ BitChord จะบันทึกไว้ในพวงกุญแจและขอ URL ใหม่เมื่อจำเป็น การตรวจสอบแอปยังคงมีผล"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sağlayıcının HTTPS bağlantısını kullanın. BitChord bağlantıyı Anahtar Zinciri’nde saklar ve gerektiğinde yeni bir adres ister. Uygulama doğrulaması geçerlidir."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dùng liên kết HTTPS của nhà cung cấp. BitChord lưu liên kết trong Chuỗi khóa và yêu cầu URL mới khi cần. Quy trình xác minh ứng dụng vẫn áp dụng."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请输入提供商的 HTTPS 链接。BitChord 会将它存储在钥匙串中，并在需要时获取新网址。应用验证仍然适用。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "請輸入供應商的 HTTPS 連結。BitChord 會將連結儲存在鑰匙圈中，並視需要取得新網址。App 驗證仍然適用。"
+          }
+        }
+      }
+    },
+    "addon_renewal_invalid": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gib eine gültige HTTPS-URL zur Erneuerung ein."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enter a valid HTTPS renewal URL."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Introduce una URL de renovación HTTPS válida."
+          }
+        },
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "نشانی HTTPS معتبر برای تمدید وارد کنید."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Saisissez une URL de renouvellement HTTPS valide."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "יש להזין כתובת HTTPS תקינה לחידוש."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "रिन्यू करने के लिए मान्य HTTPS URL डालें।"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Masukkan URL pembaruan HTTPS yang valid."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Inserisci un URL di rinnovo HTTPS valido."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "有効なHTTPS更新URLを入力してください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "올바른 HTTPS 갱신 URL을 입력하세요."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Podaj prawidłowy adres HTTPS do odnowienia."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Insira uma URL de renovação HTTPS válida."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Введите корректный HTTPS-адрес обновления."
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ange en giltig HTTPS-adress för förnyelse."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ป้อน URL ต่ออายุแบบ HTTPS ที่ถูกต้อง"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Geçerli bir HTTPS yenileme adresi girin."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nhập URL gia hạn HTTPS hợp lệ."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请输入有效的 HTTPS 续订网址。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "請輸入有效的 HTTPS 更新網址。"
+          }
+        }
+      }
+    },
+    "addon_renewal_missing": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gib die URL zur Erneuerung erneut ein."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Re-enter the provider’s renewal URL."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vuelve a introducir la URL de renovación."
+          }
+        },
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "نشانی تمدید را دوباره وارد کنید."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Saisissez à nouveau l’URL de renouvellement."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "יש להזין מחדש את כתובת החידוש."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "रिन्यू करने का URL फिर से डालें।"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Masukkan lagi URL pembaruan."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reinserisci l’URL di rinnovo."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "更新URLをもう一度入力してください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "갱신 URL을 다시 입력하세요."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Podaj ponownie adres do odnowienia."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Insira novamente a URL de renovação."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Введите адрес обновления ещё раз."
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ange förnyelseadressen igen."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ป้อน URL ต่ออายุอีกครั้ง"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yenileme adresini tekrar girin."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nhập lại URL gia hạn."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请重新输入续订网址。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "請重新輸入更新網址。"
+          }
+        }
+      }
+    },
+    "addon_renewal_save_failed": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Speichern fehlgeschlagen. Die Quelle bleibt unverändert."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn’t save renewal settings. Your existing source is unchanged."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudo guardar. La fuente no ha cambiado."
+          }
+        },
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ذخیره نشد. منبع تغییری نکرد."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Échec de l’enregistrement. La source reste inchangée."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "השמירה נכשלה. המקור נשאר ללא שינוי."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "सेटिंग सहेजी नहीं जा सकी। स्रोत नहीं बदला है।"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gagal menyimpan. Sumber tidak berubah."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Salvataggio non riuscito. La sorgente è invariata."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "保存できませんでした。ソースは変更されていません。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "설정을 저장하지 못했습니다. 소스는 변경되지 않았습니다."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nie udało się zapisać ustawień. Źródło nie uległo zmianie."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não foi possível salvar. A fonte permanece inalterada."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не удалось сохранить настройки. Источник не изменён."
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kunde inte spara. Källan är oförändrad."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "บันทึกไม่ได้ แหล่งที่มายังไม่เปลี่ยนแปลง"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ayarlar kaydedilemedi. Kaynak değişmedi."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Không thể lưu. Nguồn vẫn giữ nguyên."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法保存设置。来源未更改。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "無法儲存設定。來源未變更。"
+          }
+        }
+      }
+    },
+    "addon_renewal_url": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Private Erneuerungs-URL"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Private renewal URL"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "URL privada de renovación"
+          }
+        },
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "نشانی خصوصی تمدید"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "URL de renouvellement privée"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "כתובת חידוש פרטית"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "रिन्यू करने का निजी URL"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "URL pembaruan pribadi"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "URL di rinnovo privato"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "非公開の更新URL"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "비공개 갱신 URL"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prywatny adres odnowienia"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "URL de renovação privada"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Закрытый адрес обновления"
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Privat förnyelseadress"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "URL ต่ออายุส่วนตัว"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Özel yenileme adresi"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "URL gia hạn riêng tư"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "私密续订网址"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "私人更新網址"
+          }
+        }
+      }
+    },
+    "addon_verification_required": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dieses Add-on erfordert eine App-Verifizierung, die BitChord für iOS nicht unterstützt."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This addon requires app verification that BitChord for iOS can’t provide."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este complemento exige una verificación de la app que BitChord para iOS no puede realizar."
+          }
+        },
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "این افزونه به تأیید اصالت برنامه نیاز دارد که BitChord برای iOS از آن پشتیبانی نمی‌کند."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ce module nécessite une vérification de l’app que BitChord pour iOS ne prend pas en charge."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "התוסף הזה דורש אימות אפליקציה ש־BitChord ל־iOS לא יכול לספק."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "इस ऐड-ऑन के लिए ऐप का सत्यापन ज़रूरी है, जो iOS पर BitChord नहीं कर सकता।"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add-on ini memerlukan verifikasi aplikasi yang tidak didukung BitChord untuk iOS."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Questo componente richiede una verifica dell’app che BitChord per iOS non supporta."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このアドオンには、iOS 版 BitChord が対応していないアプリ認証が必要です。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이 애드온은 iOS용 BitChord에서 지원하지 않는 앱 인증이 필요합니다."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ten dodatek wymaga weryfikacji aplikacji, której BitChord na iOS nie obsługuje."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este complemento exige uma verificação do app que o BitChord para iOS não oferece."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Это дополнение требует проверки приложения, которую BitChord для iOS не поддерживает."
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Det här tillägget kräver en appverifiering som BitChord för iOS inte stöder."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ส่วนเสริมนี้ต้องใช้การยืนยันแอปที่ BitChord สำหรับ iOS ไม่รองรับ"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu eklenti, iOS için BitChord’un desteklemediği bir uygulama doğrulaması gerektiriyor."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tiện ích này yêu cầu xác minh ứng dụng mà BitChord cho iOS chưa hỗ trợ."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此插件要求进行应用验证，iOS 版 BitChord 不支持这种验证。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此外掛程式需要進行 App 驗證，iOS 版 BitChord 不支援這種驗證。"
+          }
+        }
+      }
+    },
     "advanced_options": {
       "extractionState": "manual",
       "localizations": {
@@ -22135,6 +23010,131 @@
         }
       }
     },
+    "credentials_session_only": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Der Schlüsselbund ist nicht verfügbar. Nach einem Neustart von BitChord musst du deine Zugangsdaten möglicherweise erneut eingeben."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keychain is unavailable. You may need to enter your credentials again after restarting BitChord."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El llavero no está disponible. Es posible que tengas que volver a introducir tus credenciales al reiniciar BitChord."
+          }
+        },
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "دسته‌کلید در دسترس نیست. ممکن است پس از راه‌اندازی مجدد BitChord لازم باشد اطلاعات ورود را دوباره وارد کنید."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le trousseau est indisponible. Vous devrez peut-être saisir à nouveau vos identifiants au redémarrage de BitChord."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "צרור המפתחות אינו זמין. ייתכן שיהיה צורך להזין שוב את פרטי ההתחברות לאחר הפעלה מחדש של BitChord."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "कीचेन उपलब्ध नहीं है। BitChord दोबारा खोलने पर आपको अपनी लॉगिन जानकारी फिर से डालनी पड़ सकती है।"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rantai Kunci tidak tersedia. Anda mungkin perlu memasukkan kembali informasi masuk setelah memulai ulang BitChord."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Il portachiavi non è disponibile. Potresti dover reinserire le credenziali al riavvio di BitChord."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "キーチェーンを利用できません。BitChord の再起動後にログイン情報の再入力が必要になる場合があります。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "키체인을 사용할 수 없습니다. BitChord를 다시 시작하면 로그인 정보를 다시 입력해야 할 수 있습니다."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pęk kluczy jest niedostępny. Po ponownym uruchomieniu BitChord może być konieczne ponowne podanie danych logowania."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "As Chaves estão indisponíveis. Talvez seja necessário inserir suas credenciais novamente ao reiniciar o BitChord."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Связка ключей недоступна. После перезапуска BitChord может потребоваться повторный ввод данных для входа."
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nyckelringen är inte tillgänglig. Du kan behöva ange dina inloggningsuppgifter igen när du startar om BitChord."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ไม่สามารถใช้พวงกุญแจได้ คุณอาจต้องป้อนข้อมูลเข้าสู่ระบบอีกครั้งเมื่อเปิด BitChord ใหม่"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Anahtar Zinciri kullanılamıyor. BitChord’u yeniden başlattığınızda giriş bilgilerinizi tekrar girmeniz gerekebilir."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chuỗi khóa không khả dụng. Bạn có thể cần nhập lại thông tin đăng nhập sau khi khởi động lại BitChord."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "钥匙串不可用。重新启动 BitChord 后，你可能需要重新输入登录信息。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "無法使用鑰匙圈。重新啟動 BitChord 後，你可能需要重新輸入登入資訊。"
+          }
+        }
+      }
+    },
     "crossfade": {
       "extractionState": "manual",
       "localizations": {
@@ -24586,31 +25586,31 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Every track waits up to 12 seconds for a higher priority source; YouTube remains the fallback."
+            "value": "A song you tap starts on your add-on if it is ready within 2 seconds. If not, YouTube starts it and your add-on takes over as soon as it can. Songs coming up are found ahead of time."
           }
         },
         "fa": {
           "stringUnit": {
             "state": "translated",
-            "value": "برای هر آهنگ تا ۱۲ ثانیه منتظر منبعی با اولویت بالاتر می‌ماند. در غیر این صورت از یوتیوب استفاده می‌شود."
+            "value": "برای هر آهنگ تا ۲ ثانیه منتظر منبعی با اولویت بالاتر می‌ماند. در غیر این صورت از یوتیوب استفاده می‌شود."
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "곡마다 우선순위가 더 높은 소스를 최대 12초간 기다립니다. 찾지 못하면 YouTube로 재생합니다."
+            "value": "곡마다 우선순위가 더 높은 소스를 최대 2초간 기다립니다. 찾지 못하면 YouTube로 재생합니다."
           }
         },
         "sv": {
           "stringUnit": {
             "state": "translated",
-            "value": "Varje låt väntar upp till 12 sekunder på en högre prioriterad källa. Annars används YouTube."
+            "value": "Varje låt väntar upp till 2 sekunder på en högre prioriterad källa. Annars används YouTube."
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "每首歌最多等候 12 秒以取得優先順序較高的來源。若找不到，則使用 YouTube。"
+            "value": "每首歌最多等候 2 秒以取得優先順序較高的來源。若找不到，則使用 YouTube。"
           }
         }
       }
@@ -43700,6 +44700,131 @@
           "stringUnit": {
             "state": "translated",
             "value": "法語"
+          }
+        }
+      }
+    },
+    "portrait_cover_art": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cover im Format 4:3"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "4:3 cover art"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Portada 4:3"
+          }
+        },
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "جلد ۴:۳"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pochette 4:3"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "עטיפת אלבום 4:3"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "4:3 कवर आर्ट"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sampul 4:3"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copertina 4:3"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "4:3のカバーアート"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "4:3 앨범 아트"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Okładka 4:3"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Capa 4:3"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Обложка 4:3"
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Omslag i 4:3"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ภาพปก 4:3"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "4:3 kapak resmi"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ảnh bìa 4:3"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "4:3 封面"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "4:3 封面"
           }
         }
       }
@@ -75123,121 +76248,121 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Songtexte mit diesem Download gespeichert"
+            "value": "Songtext aus der Datei"
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Lyrics saved with this download"
+            "value": "Lyrics from this file"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Letra guardada con esta descarga"
+            "value": "Letra del archivo"
           }
         },
         "fa": {
           "stringUnit": {
             "state": "translated",
-            "value": "متن آهنگ همراه این دانلود ذخیره شده است"
+            "value": "متن آهنگ از این فایل"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Paroles enregistrées avec ce téléchargement"
+            "value": "Paroles du fichier"
           }
         },
         "he": {
           "stringUnit": {
             "state": "translated",
-            "value": "מילים נשמרו יחד עם ההורדה הזו"
+            "value": "מילים מהקובץ הזה"
           }
         },
         "hi": {
           "stringUnit": {
             "state": "translated",
-            "value": "इस डाउनलोड के साथ लिरिक्स सेव किए गए"
+            "value": "इस फ़ाइल के लिरिक्स"
           }
         },
         "id": {
           "stringUnit": {
             "state": "translated",
-            "value": "Lirik disimpan bersama unduhan ini"
+            "value": "Lirik dari berkas ini"
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Testi salvati con questo download"
+            "value": "Testo dal file"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "このダウンロードに歌詞を保存済み"
+            "value": "このファイルの歌詞"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "다운로드한 곡과 함께 저장된 가사"
+            "value": "이 파일의 가사"
           }
         },
         "pl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Teksty zapisane wraz z tym pobieraniem"
+            "value": "Tekst z pliku"
           }
         },
         "pt": {
           "stringUnit": {
             "state": "translated",
-            "value": "Letras salvas com este download"
+            "value": "Letra deste arquivo"
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Текст сохранён вместе с этой загрузкой"
+            "value": "Текст из файла"
           }
         },
         "sv": {
           "stringUnit": {
             "state": "translated",
-            "value": "Låttext sparad med nedladdningen"
+            "value": "Låttext från filen"
           }
         },
         "th": {
           "stringUnit": {
             "state": "translated",
-            "value": "บันทึกเนื้อเพลงไว้พร้อมกับไฟล์ที่ดาวน์โหลดนี้"
+            "value": "เนื้อเพลงจากไฟล์นี้"
           }
         },
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Sözler bu indirmeyle kaydedildi"
+            "value": "Bu dosyadaki şarkı sözleri"
           }
         },
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Lời bài hát được lưu kèm bản tải này"
+            "value": "Lời bài hát từ tệp này"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "歌词已随此次下载保存"
+            "value": "文件中的歌词"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "已隨歌曲下載並儲存歌詞"
+            "value": "檔案中的歌詞"
           }
         }
       }
@@ -97440,6 +98565,131 @@
         }
       }
     },
+    "proxy_reenter_credentials": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gib Benutzernamen und Passwort erneut ein, um diesen Proxy zu verwenden."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Re-enter your username and password to use this proxy."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vuelve a introducir tu nombre de usuario y contraseña para usar este proxy."
+          }
+        },
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "برای استفاده از این پراکسی، نام کاربری و گذرواژه را دوباره وارد کنید."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Saisissez à nouveau votre nom d’utilisateur et votre mot de passe pour utiliser ce proxy."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "כדי להשתמש בפרוקסי הזה יש להזין שוב את שם המשתמש והסיסמה."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "इस प्रॉक्सी का इस्तेमाल करने के लिए अपना उपयोगकर्ता नाम और पासवर्ड फिर से डालें।"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Masukkan kembali nama pengguna dan kata sandi untuk menggunakan proksi ini."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Inserisci di nuovo il nome utente e la password per usare questo proxy."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このプロキシを使用するには、ユーザ名とパスワードを再入力してください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이 프록시를 사용하려면 사용자 이름과 암호를 다시 입력하세요."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wpisz ponownie nazwę użytkownika i hasło, aby użyć tego serwera proxy."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Insira novamente seu nome de usuário e senha para usar este proxy."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Чтобы использовать этот прокси, снова введите имя пользователя и пароль."
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ange ditt användarnamn och lösenord igen för att använda den här proxyn."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ป้อนชื่อผู้ใช้และรหัสผ่านอีกครั้งเพื่อใช้พร็อกซีนี้"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu proxy’yi kullanmak için kullanıcı adınızı ve parolanızı yeniden girin."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nhập lại tên người dùng và mật khẩu để sử dụng proxy này."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请重新输入用户名和密码以使用此代理。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "請重新輸入使用者名稱和密碼以使用此代理伺服器。"
+          }
+        }
+      }
+    },
     "proxy_test": {
       "extractionState": "manual",
       "localizations": {
@@ -105129,121 +106379,121 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Fragt Last.fm nach den Genres eines Künstlers. Nur der Künstlername wird gesendet."
+            "value": "Fragt MusicBrainz oder Last.fm nach den Genres eines Künstlers. Nur der Künstlername wird gesendet."
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Asks Last.fm for each artist's genres. Only the artist's name is sent."
+            "value": "Asks MusicBrainz or Last.fm for each artist's genres. Only the artist's name is sent."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Consulta en Last.fm los géneros de un artista. Solo se envía el nombre del artista."
+            "value": "Consulta en MusicBrainz o Last.fm los géneros de un artista. Solo se envía el nombre del artista."
           }
         },
         "fa": {
           "stringUnit": {
             "state": "translated",
-            "value": "سبک‌های هنرمند از Last.fm دریافت می‌شود. فقط نام هنرمند فرستاده می‌شود."
+            "value": "سبک‌های هنرمند از MusicBrainz یا Last.fm دریافت می‌شود. فقط نام هنرمند فرستاده می‌شود."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Demande à Last.fm les genres d'un artiste. Seul le nom de l'artiste est envoyé."
+            "value": "Demande à MusicBrainz ou Last.fm les genres d'un artiste. Seul le nom de l'artiste est envoyé."
           }
         },
         "he": {
           "stringUnit": {
             "state": "translated",
-            "value": "מבקש מ-Last.fm את הז'אנרים של האמן. רק שם האמן נשלח."
+            "value": "מבקש מ-MusicBrainz או Last.fm את הז'אנרים של האמן. רק שם האמן נשלח."
           }
         },
         "hi": {
           "stringUnit": {
             "state": "translated",
-            "value": "किसी कलाकार की शैलियों के लिए Last.fm से पूछता है। केवल कलाकार का नाम भेजा जाता है।"
+            "value": "किसी कलाकार की शैलियों के लिए MusicBrainz या Last.fm से पूछता है। केवल कलाकार का नाम भेजा जाता है।"
           }
         },
         "id": {
           "stringUnit": {
             "state": "translated",
-            "value": "Meminta genre artis dari Last.fm. Hanya nama artis yang dikirim."
+            "value": "Meminta genre artis dari MusicBrainz atau Last.fm. Hanya nama artis yang dikirim."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Chiede a Last.fm i generi di un artista. Viene inviato solo il nome dell'artista."
+            "value": "Chiede a MusicBrainz o Last.fm i generi di un artista. Viene inviato solo il nome dell'artista."
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "Last.fmにアーティストのジャンルを問い合わせます。送信されるのはアーティスト名のみです。"
+            "value": "MusicBrainz または Last.fmにアーティストのジャンルを問い合わせます。送信されるのはアーティスト名のみです。"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "Last.fm에 아티스트의 장르를 요청합니다. 아티스트 이름만 전송합니다."
+            "value": "MusicBrainz 또는 Last.fm에 아티스트의 장르를 요청합니다. 아티스트 이름만 전송합니다."
           }
         },
         "pl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Pobiera z Last.fm gatunki artysty. Wysłane zostaje tylko imię/nazwa artysty."
+            "value": "Pobiera z MusicBrainz lub Last.fm gatunki artysty. Wysłane zostaje tylko imię/nazwa artysty."
           }
         },
         "pt": {
           "stringUnit": {
             "state": "translated",
-            "value": "Pede os gêneros de um artista ao Last.fm. Apenas o nome do artista é enviado."
+            "value": "Pede os gêneros de um artista ao MusicBrainz ou Last.fm. Apenas o nome do artista é enviado."
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Запрашивает у Last.fm жанры исполнителя. Отправляется только имя исполнителя."
+            "value": "Запрашивает у MusicBrainz или Last.fm жанры исполнителя. Отправляется только имя исполнителя."
           }
         },
         "sv": {
           "stringUnit": {
             "state": "translated",
-            "value": "Hämta artistens genrer från Last.fm. Bara artistnamnet skickas."
+            "value": "Hämta artistens genrer från MusicBrainz eller Last.fm. Bara artistnamnet skickas."
           }
         },
         "th": {
           "stringUnit": {
             "state": "translated",
-            "value": "ขอข้อมูลแนวเพลงของศิลปินจาก Last.fm โดยส่งเฉพาะชื่อศิลปินเท่านั้น"
+            "value": "ขอข้อมูลแนวเพลงของศิลปินจาก MusicBrainz หรือ Last.fm โดยส่งเฉพาะชื่อศิลปินเท่านั้น"
           }
         },
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Last.fm'den bir sanatçının türlerini ister. Yalnızca sanatçı adı gönderilir."
+            "value": "MusicBrainz veya Last.fm'den bir sanatçının türlerini ister. Yalnızca sanatçı adı gönderilir."
           }
         },
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Hỏi Last.fm về thể loại của nghệ sĩ. Chỉ tên nghệ sĩ được gửi đi."
+            "value": "Hỏi MusicBrainz hoặc Last.fm về thể loại của nghệ sĩ. Chỉ tên nghệ sĩ được gửi đi."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "向 Last.fm 请求艺人的流派信息，仅会发送艺人名称。"
+            "value": "向 MusicBrainz 或 Last.fm 请求艺人的流派信息，仅会发送艺人名称。"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "向 Last.fm 查詢藝人的曲風。只會傳送藝人姓名。"
+            "value": "向 MusicBrainz 或 Last.fm 查詢藝人的曲風。只會傳送藝人姓名。"
           }
         }
       }

@@ -12,7 +12,9 @@ import BitChordCore
 public final class AddonSource: MusicSource, @unchecked Sendable {
     public let config: SourceConfig?
     private let sourceConfig: SourceConfig
-    private let client: AddonClient
+    private let originalClient: AddonClient
+    private let renewal: AddonRenewal?
+    private var client: AddonClient { renewal?.active.value ?? originalClient }
     private let environment: SourceEnvironment
 
     public var configId: String { sourceConfig.id }
@@ -28,8 +30,10 @@ public final class AddonSource: MusicSource, @unchecked Sendable {
 
     public var lastFailure: Date? { rowsLock.withLock { failedAt } }
     public var restingUntil: Date? { client.restingUntil }
+    public func forgetTrouble() { client.forgetTrouble() }
 
     private func noteFailure() { rowsLock.withLock { failedAt = Date() } }
+    private weak var rowClient: AddonClient?
     private var rows: [String: AddonTrack] = [:]
     private var rowOrder: [String] = []
     private var cachedAllowDownloads = true
@@ -40,13 +44,38 @@ public final class AddonSource: MusicSource, @unchecked Sendable {
         rowsLock.withLock { cachedAllowDownloads }
     }
 
-    public init(config: SourceConfig, environment: SourceEnvironment) {
+    public convenience init(config: SourceConfig, environment: SourceEnvironment) {
+        self.init(config: config, environment: environment, renewal: config.renewalID.map(AddonRenewal.init(id:)))
+    }
+
+    init(config: SourceConfig, environment: SourceEnvironment, renewal: AddonRenewal?) {
+        self.renewal = renewal
         self.config = config
         sourceConfig = config
         self.environment = environment
-        client = AddonClient(baseUrl: config.baseUrl, session: environment.session, sourceID: config.id, atmosWanted: {
+        originalClient = AddonClient(baseUrl: config.baseUrl, session: environment.session, sourceID: config.id, atmosWanted: {
             await environment.atmosWanted()
         })
+    }
+
+    private func call<T: Sendable>(
+        _ action: @Sendable (AddonClient, AddonManifest?) async -> Result<T, Error>
+    ) async -> Result<T, Error> {
+        guard let renewal else { return await action(originalClient, nil) }
+        return await renewal.run(sourceID: configId, environment: environment) { client in
+            // Settings normally tolerate a missing manifest. Never swallow an expired lease
+            // or an app verification challenge while deriving those settings.
+            switch await client.manifest() {
+            case .success(let manifest):
+                self.rowsLock.withLock { self.cachedAllowDownloads = manifest.allowDownloads }
+                return await action(client, manifest)
+            case .failure(let error):
+                if error is AddonRenewal.Refusal || error as? AddonError == .verificationRequired || error is CancellationError {
+                    return .failure(error)
+                }
+                return await action(client, nil)
+            }
+        }
     }
 
     // MARK: Health
@@ -58,7 +87,23 @@ public final class AddonSource: MusicSource, @unchecked Sendable {
     public func health() async -> SourceHealth {
         if sourceConfig.baseUrl.nonBlank == nil { return .rejected("An addon URL is required") }
         client.clearAuthRejection()
+        // The listener is looking at it: ask now, whatever it did for the last songs.
+        client.forgetTrouble()
         rowsLock.withLock { loggedAuthSkip = false }
+        if renewal != nil {
+            let result: Result<AddonManifest?, Error> = await call { client, manifest in
+                return await client.probeSearch().map { _ in manifest }
+            }
+            switch result {
+            case .success(let manifest):
+                rowsLock.withLock { cachedAllowDownloads = manifest?.allowDownloads ?? true }
+                return .ok(detail: manifest?.displayName.nonBlank)
+            case .failure(AddonError.verificationRequired): return .verificationRequired
+            case .failure(let failure as AddonAddress.Failure): return .addressBlocked(failure)
+            case .failure(AddonError.rejected(let reason)): return .rejected(reason)
+            case .failure(let error): return .unreachable(error.localizedDescription)
+            }
+        }
         switch await client.manifest() {
         case .success(let manifest):
             rowsLock.withLock {
@@ -66,33 +111,26 @@ public final class AddonSource: MusicSource, @unchecked Sendable {
             }
             if manifest.bitchordAuth, case .failure(let probeError) = await client.probeSearch() {
                 if let failure = probeError as? AddonAddress.Failure { return .addressBlocked(failure) }
+                if case AddonError.verificationRequired = probeError { return .verificationRequired }
                 if case AddonError.rejected(let probeReason) = probeError {
-                    return .rejected(Self.annotatedRejection(probeReason, bitchordAuth: true))
+                    return .rejected(probeReason)
                 }
                 let reason = probeError.localizedDescription.nonBlank ?? "Could not reach the addon"
                 return .unreachable(reason)
             }
-            if let learned = client.learnedAuthRejection {
-                return .rejected(learned)
-            }
+            if client.learnedAuthRejection { return .verificationRequired }
             let parts = [manifest.displayName.nonBlank, manifest.version.nonBlank.map { "v\($0)" }].compactMap { $0 }
             return .ok(detail: parts.isEmpty ? nil : parts.joined(separator: " "))
         case .failure(let failure):
             if let blocked = failure as? AddonAddress.Failure { return .addressBlocked(blocked) }
-            if case AddonError.rejected(let reason) = failure, reason == AddonClient.bitChordAuthUnsupportedReason {
-                return .rejected(reason)
-            }
+            if case AddonError.verificationRequired = failure { return .verificationRequired }
             let probe = await client.probeSearch()
             if case .success = probe {
                 SourcesLog.d("\(displayName): no manifest, but search answers")
                 return .ok(detail: "No manifest · search works")
             }
             if case .failure(let blocked as AddonAddress.Failure) = probe { return .addressBlocked(blocked) }
-            if case .failure(let probeError) = probe,
-               case AddonError.rejected(let probeReason) = probeError,
-               probeReason == AddonClient.bitChordAuthUnsupportedReason {
-                return .rejected(probeReason)
-            }
+            if case .failure(AddonError.verificationRequired) = probe { return .verificationRequired }
             let reason = failure.localizedDescription.nonBlank ?? "Could not reach the addon"
             if case AddonError.rejected = failure { return .rejected(reason) }
             SourcesLog.w("addon unreachable for \(displayName): \(reason)")
@@ -103,7 +141,13 @@ public final class AddonSource: MusicSource, @unchecked Sendable {
     /// What the addon calls itself, or nil. The Sources screen stores it as the row's label ("Unified
     /// · Quality First" rather than a hostname). Free after ``health()``: the manifest is cached.
     public func manifestName() async -> String? {
-        guard let manifest = try? await client.manifest().get() else { return nil }
+        let result: Result<AddonManifest, Error>
+        if let renewal {
+            result = await renewal.run(sourceID: configId, environment: environment) { await $0.manifest() }
+        } else {
+            result = await originalClient.manifest()
+        }
+        guard case .success(let manifest) = result else { return nil }
         rowsLock.withLock {
             cachedAllowDownloads = manifest.allowDownloads
         }
@@ -147,25 +191,21 @@ public final class AddonSource: MusicSource, @unchecked Sendable {
         target: TrackMatcher.Target? = nil
     ) async -> Result<[Song], Error> {
         if query.nonBlank == nil { return .success([]) }
-        if isAuthBlocked() {
-            return .failure(AddonError.rejected(
-                client.learnedAuthRejection ?? AddonClient.bitChordAuthUnsupportedReason
-            ))
-        }
+        if isAuthBlocked() { return .failure(AddonError.verificationRequired) }
         let tierName = tier.map(ModuleSource.tierName) ?? AddonClient.tierLossless
         let tracks: [AddonTrack]
-        switch await client.search(query, tier: tierName, title: target?.title ?? "", artist: target?.artist ?? "") {
+        let origin: AddonClient
+        switch await call({ client, _ in
+            await client.search(query, tier: tierName, title: target?.title ?? "", artist: target?.artist ?? "")
+                .map { ($0, client) }
+        }) {
         case .success(let found):
-            tracks = found
+            (tracks, origin) = found
         case .failure(let failure):
-            if case AddonError.rejected(let reason) = failure {
-                let requiresAuth = (try? await client.manifest().get())?.bitchordAuth == true
-                return .failure(AddonError.rejected(Self.annotatedRejection(reason, bitchordAuth: requiresAuth)))
-            }
             return .failure(failure)
         }
         let kept = tracks.filter { $0.id.nonBlank != nil && $0.title.nonBlank != nil }.prefix(max(limit, 0))
-        remember(Array(kept))
+        remember(Array(kept), from: origin)
         return .success(kept.map { track in
             Song(
                 videoId: SourceRegistry.trackKey(configId: configId, trackId: track.id),
@@ -187,7 +227,7 @@ public final class AddonSource: MusicSource, @unchecked Sendable {
         if isAuthBlocked() { return nil }
         let tierName = ModuleSource.tierName(tier)
         let answer: AddonStream
-        switch await client.stream(trackId, tier: tierName) {
+        switch await call({ client, _ in await client.stream(trackId, tier: tierName) }) {
         case .success(let found):
             answer = found
         case .failure(let failure):
@@ -197,6 +237,7 @@ public final class AddonSource: MusicSource, @unchecked Sendable {
                 noteFailure()
                 SourcesLog.w("\(displayName): stream failed for \(trackId) — \(failure.localizedDescription)")
             }
+            if renewal != nil, failure as? AddonError != .notFound { return nil }
             return try await fromRow(trackId, tierName)
         }
         guard let url = answer.url.nonBlank else {
@@ -213,7 +254,7 @@ public final class AddonSource: MusicSource, @unchecked Sendable {
     /// (the row's URL comes with none of the routing metadata) but worth having as a fallback: an
     /// addon serving permanent direct links may treat `/stream` as optional.
     private func fromRow(_ trackId: String, _ tierName: String) async throws -> ResolvedStream? {
-        guard let row = rowsLock.withLock({ rows[trackId] }), let url = row.streamURL?.nonBlank else { return nil }
+        guard let row = rowsLock.withLock({ rowClient === client ? rows[trackId] : nil }), let url = row.streamURL?.nonBlank else { return nil }
         SourcesLog.d("\(displayName): using the search row's own URL for \(trackId)")
         return try await openable(url, AddonStream(url: url, format: row.format), trackId: trackId, tierName: tierName)
     }
@@ -223,7 +264,7 @@ public final class AddonSource: MusicSource, @unchecked Sendable {
     /// typed, DASH is converted.
     private func openable(_ url: String, _ answer: AddonStream, trackId: String, tierName: String) async throws -> ResolvedStream? {
         if ModuleSource.malformed(url) {
-            SourcesLog.w("\(displayName): malformed URL for \(trackId); skipping it — \(url.prefix(120))")
+            SourcesLog.w("\(displayName): malformed URL for \(trackId); skipping it")
             return nil
         }
         if answer.isEncrypted {
@@ -239,7 +280,7 @@ public final class AddonSource: MusicSource, @unchecked Sendable {
             return nil
         }
         guard let streamURL = URL(string: url) else { return nil }
-        let duration = rowsLock.withLock { rows[trackId]?.durationSec }
+        let duration = rowsLock.withLock { rowClient === client ? rows[trackId]?.durationSec : nil }
         var stream = ResolvedStream(
             url: streamURL,
             origin: .addon,
@@ -316,7 +357,10 @@ public final class AddonSource: MusicSource, @unchecked Sendable {
             loggedAuthSkip = false
         }
         let client = client
-        Task { await client.clear() }
+        Task { [renewal] in
+            await renewal?.stop()
+            await client.clear()
+        }
     }
 
     public func clearCompletedTrackCalls() async {
@@ -324,18 +368,8 @@ public final class AddonSource: MusicSource, @unchecked Sendable {
         await client.clearCompletedTrackCalls()
     }
 
-    /// Explains server blocks (401/403) on `bitchordAuth` addons with why iOS cannot verify.
-    private static func annotatedRejection(_ reason: String, bitchordAuth: Bool) -> String {
-        guard bitchordAuth, reason != AddonClient.bitChordAuthUnsupportedReason,
-              reason.hasPrefix("HTTP 401") || reason.hasPrefix("HTTP 403") else {
-            return reason
-        }
-        return "\(reason) — \(AddonClient.bitChordAuthUnsupportedReason)"
-    }
-
     private func isAuthBlocked() -> Bool {
-        let blocked = client.learnedAuthRejection != nil
-        guard blocked else { return false }
+        guard client.learnedAuthRejection else { return false }
         let shouldLog = rowsLock.withLock { () -> Bool in
             guard !loggedAuthSkip else { return false }
             loggedAuthSkip = true
@@ -347,8 +381,14 @@ public final class AddonSource: MusicSource, @unchecked Sendable {
         return true
     }
 
-    private func remember(_ tracks: [AddonTrack]) {
+    private func remember(_ tracks: [AddonTrack], from origin: AddonClient) {
         rowsLock.withLock {
+            guard origin === client else { return }
+            if rowClient !== origin {
+                rows.removeAll()
+                rowOrder.removeAll()
+                rowClient = origin
+            }
             for track in tracks {
                 if rows.updateValue(track, forKey: track.id) == nil { rowOrder.append(track.id) }
             }

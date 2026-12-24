@@ -50,6 +50,26 @@ final class AdaptiveQualityTests: XCTestCase {
         XCTAssertEqual(ceiling.effectiveQuality, .high, "never above the choice")
     }
 
+    /// One add-on server that sends slowly is that server's speed, not the connection's: quality
+    /// moves once a second server is slow too, or a song has really stalled.
+    func testOneSlowServerDoesNotLowerTheCeiling() {
+        let speed = ConnectionSpeed()
+        let ceiling = PlaybackQualityCeiling(network: FakeNetworkMonitor(.wifi), wifi: .lossless, cellular: .high, adaptive: true, speed: speed)
+        for _ in 0..<3 { speed.record(bytes: 2_000_000, seconds: 10, cellular: false, host: "slow.test") }
+        XCTAssertEqual(ceiling.effectiveQuality, .lossless)
+        speed.record(bytes: 2_000_000, seconds: 10, cellular: false, host: "other.test")
+        XCTAssertEqual(ceiling.effectiveQuality, .high, "two servers are slow: it is the connection")
+    }
+
+    func testAStallConfirmsASlowServer() {
+        let speed = ConnectionSpeed()
+        let ceiling = PlaybackQualityCeiling(network: FakeNetworkMonitor(.wifi), wifi: .lossless, cellular: .high, adaptive: true, speed: speed)
+        for _ in 0..<2 { speed.record(bytes: 2_000_000, seconds: 10, cellular: false, host: "slow.test") }
+        XCTAssertEqual(ceiling.effectiveQuality, .lossless)
+        speed.noteStall()
+        XCTAssertEqual(ceiling.effectiveQuality, .high)
+    }
+
     /// On mobile data with nothing measured, an old radio holds the ceiling down.
     func testAnOldRadioHoldsTheCeilingUntilSomethingIsMeasured() {
         let speed = ConnectionSpeed()

@@ -1,6 +1,7 @@
 import BitChordCore
 import Foundation
 import Integrations
+import OSLog
 import Replay
 
 // Ports what Android's ListeningRecorder (`enriched`) and ArtistFacts' worker do around the
@@ -15,8 +16,8 @@ import Replay
 @MainActor
 final class ReplayEnrichment {
     /// The gap between artist lookups (Android's `REQUEST_SPACING_MS`), so a backfill after an
-    /// update doesn't hammer YouTube Music or Last.fm.
-    static let requestSpacing: Duration = .milliseconds(1_500)
+    /// update doesn't hammer YouTube Music or the genre provider.
+    nonisolated static let requestSpacing: Duration = .milliseconds(1_500)
     private static let youTubeIdLength = 11
 
     private let stats: ReplayListeningStats
@@ -31,7 +32,7 @@ final class ReplayEnrichment {
     private var draining = false
 
     /// - `searchArtist`: the top hit of a YouTube Music artist search for the name.
-    /// - `topTags`: Last.fm's top tags for the name, highest first.
+    /// - `topTags`: Tags in vote order. A nil result means a temporary failure.
     init(
         stats: ReplayListeningStats,
         facts: ReplayArtistFacts,
@@ -39,7 +40,7 @@ final class ReplayEnrichment {
         retryGap: Duration = .seconds(60),
         trackLinks: @escaping @Sendable (String) async throws -> Song,
         searchArtist: @escaping @Sendable (String) async -> ReplayArtistCard?,
-        topTags: @escaping @Sendable (String) async -> [String]
+        topTags: @escaping @Sendable (String) async -> [String]?
     ) {
         self.stats = stats
         self.facts = facts
@@ -49,9 +50,15 @@ final class ReplayEnrichment {
             try? await Task.sleep(for: spacing)
             return await searchArtist(name)
         }
-        facts.tagProvider = { name in
-            try? await Task.sleep(for: spacing)
-            return await topTags(name)
+        facts.tagProvider = { [weak facts] name in
+            do {
+                try await Task.sleep(for: spacing)
+                guard facts?.genresEnabled == true else { return nil }
+                return await topTags(name)
+            } catch {
+                Logger().debug("Replay genre lookup cancelled")
+                return nil
+            }
         }
     }
 
@@ -63,6 +70,7 @@ final class ReplayEnrichment {
     func enriched(_ song: Song) -> Song {
         if let extra = extras[song.videoId] {
             var filled = song
+            filled.isPodcast = song.isPodcast || extra.isPodcast
             filled.artistId = song.artistId ?? extra.artistId
             filled.albumId = song.albumId ?? extra.albumId
             filled.albumName = song.albumName ?? extra.albumName
@@ -102,7 +110,7 @@ final class ReplayEnrichment {
     }
 }
 
-/// Last.fm's `artist.getTopTags`, which is where Replay's genres come from.
+/// Use personal Last.fm credentials first when configured.
 enum LastFMArtistTags {
     static func url(artist: String, apiKey: String) -> URL? {
         var components = URLComponents(string: LastFMConfiguration.defaultEndpoint)
@@ -130,5 +138,66 @@ enum LastFMArtistTags {
               (response as? HTTPURLResponse)?.statusCode == 200
         else { return [] }
         return names(in: data)
+    }
+}
+
+/// Match the artist, a credited alias or the sort name before accepting community tags.
+private struct MusicBrainzSearch: Decodable {
+    struct Alias: Decodable { let name: String }
+    struct Tag: Decodable { let name: String; let count: Int? }
+    struct Artist: Decodable {
+        let name: String
+        let sortName: String?
+        let aliases: [Alias]?
+        let tags: [Tag]?
+        enum CodingKeys: String, CodingKey {
+            case name, aliases, tags
+            case sortName = "sort-name"
+        }
+    }
+    let artists: [Artist]
+
+    func tags(for name: String) -> [String] {
+        func matches(_ candidate: String) -> Bool {
+            candidate.trimmingCharacters(in: .whitespacesAndNewlines).caseInsensitiveCompare(name) == .orderedSame
+        }
+        let hit = artists.first { artist in
+            matches(artist.name) || artist.sortName.map(matches) == true ||
+                artist.aliases?.contains { matches($0.name) } == true
+        }
+        return (hit?.tags ?? []).sorted { ($0.count ?? 0) > ($1.count ?? 0) }.map(\.name)
+    }
+}
+
+enum MusicBrainzArtistTags {
+    static func fetch(artist: String, session: URLSession) async -> [String]? {
+        guard let host = Bundle.main.object(forInfoDictionaryKey: "MUSICBRAINZ_HOST") as? String,
+              let contact = Bundle.main.object(forInfoDictionaryKey: "MUSICBRAINZ_CONTACT") as? String,
+              !host.isEmpty, !contact.isEmpty else { return nil }
+        var components = URLComponents()
+        components.scheme = "https"
+        components.host = host
+        components.path = "/ws/2/artist/"
+        let escaped = artist.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"")
+        components.queryItems = [
+            URLQueryItem(name: "fmt", value: "json"),
+            URLQueryItem(name: "limit", value: "5"),
+            URLQueryItem(name: "query", value: "artist:\"\(escaped)\"")
+        ]
+        components.percentEncodedQuery = components.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
+        guard let url = components.url else { return nil }
+        var request = URLRequest(url: url, timeoutInterval: 12)
+        request.setValue("\(BitChordHTTP.UserAgent.versioned()) (\(contact))", forHTTPHeaderField: "User-Agent")
+        do {
+            let (data, response) = try await session.musicSession().data(for: request)
+            guard let http = response as? HTTPURLResponse, http.statusCode == 200 else {
+                Logger().debug("Replay genre lookup unavailable")
+                return nil
+            }
+            return try JSONDecoder().decode(MusicBrainzSearch.self, from: data).tags(for: artist)
+        } catch {
+            Logger().debug("Replay genre lookup failed: \(error.localizedDescription, privacy: .private)")
+            return nil
+        }
     }
 }

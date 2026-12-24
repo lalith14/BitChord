@@ -49,12 +49,22 @@ final class CoverPrefetchTests: XCTestCase {
         model.settings.downloadedMusicSort = .titleAsc
         model.settings.downloadedMusicViewType = .list
 
-        await host(LocalMusicView(title: L10n.downloads, browseId: LocalBrowseID.downloads, songs: songs, isDownloads: true),
-                   model: model)
+        let view = LocalMusicView(title: L10n.downloads, browseId: LocalBrowseID.downloads, songs: songs, isDownloads: true)
+        let controller = await host(view, model: model)
+        // The folder header changes how many rows fit. Even the first row alone should
+        // load the next 20 covers, regardless of the height of that header.
+        await waitUntil("the first cover and its full lookahead are cached") {
+            songs.prefix(21).allSatisfy { self.inMemory($0) }
+        }
+        XCTAssertFalse(inMemory(songs[59]), "opening the folder should not load the whole list")
 
-        await waitUntil("the first row draws its cover") { self.inMemory(songs[0]) }
-        // About ten rows fit under the search field, tabs, and quality header; row 25 is well below them.
-        await waitUntil("a row below the screen has its cover in memory") { self.inMemory(songs[25]) }
+        let scrolls = controller.view.allSubviews.compactMap { $0 as? UIScrollView }
+        let list = try XCTUnwrap(scrolls.max { $0.contentSize.height < $1.contentSize.height })
+        list.setContentOffset(CGPoint(x: 0, y: list.bounds.height), animated: false)
+        list.layoutIfNeeded()
+        await waitUntil("scrolling advances the offscreen cover window") {
+            songs[21...29].allSatisfy { self.inMemory($0) }
+        }
         XCTAssertFalse(inMemory(songs[59]), "a window ahead of the reader, not the whole list")
     }
 }

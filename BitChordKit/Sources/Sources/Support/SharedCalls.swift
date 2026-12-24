@@ -107,7 +107,7 @@ actor SharedCalls<Value: Sendable> {
         }
     }
 
-    private static func wait(for task: Task<Result<Value, Error>, Never>) async -> Result<Value, Error> {
+    static func wait(for task: Task<Result<Value, Error>, Never>) async -> Result<Value, Error> {
         let gate = ResumeOnce<Result<Value, Error>>()
         return await withTaskCancellationHandler {
             await withCheckedContinuation { continuation in

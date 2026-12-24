@@ -378,7 +378,7 @@ enum L10n {
     static var directSourceStream: String { tr("direct_source_stream") }
     /// Always
     static var directSourceStreamAlways: String { tr("direct_source_stream_always") }
-    /// Every track waits up to 12 seconds for a higher priority source; YouTube remains the fallback.
+    /// A song you tap starts on your add-on if it is ready within 2 seconds. If not, YouTube starts it and your add-on takes over as soon as it can. Songs coming up are found ahead of time.
     static var directSourceStreamAlwaysSubtitle: String { tr("direct_source_stream_always_subtitle") }
     /// Every track starts on YouTube at once; a higher priority source takes over while it plays.
     static var directSourceStreamOffSubtitle: String { tr("direct_source_stream_off_subtitle") }
@@ -644,6 +644,8 @@ enum L10n {
     /// French
     static var french: String { tr("french") }
     /// Full-screen cover art
+    static var portraitCoverArt: String { tr("portrait_cover_art") }
+
     static var fullScreenCoverArt: String { tr("full_screen_cover_art") }
     /// Fills the player and offers a portrait cover for the Lock Screen on supported iPhones
     static var fullScreenCoverArtSubtitle: String { tr("full_screen_cover_art_subtitle") }
@@ -1127,7 +1129,7 @@ enum L10n {
     static var lyricsRomanizationUnavailable: String { tr("lyrics_romanization_unavailable") }
     /// Romanized pronunciation
     static var lyricsRomanized: String { tr("lyrics_romanized") }
-    /// Lyrics saved with this download
+    /// Lyrics from this file
     static var lyricsSavedWithDownload: String { tr("lyrics_saved_with_download") }
     /// Share lyrics
     static var lyricsShareTitle: String { tr("lyrics_share_title") }

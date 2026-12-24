@@ -106,7 +106,7 @@ final class SegmentedAudioSourceTests: XCTestCase {
         let factory = PlaybackSourceFactory(resolver: FakeStreamResolver(), youTube: nil, cache: cache, facts: StreamFactsBook(),
                                             request: { .playback(.lossless) }, atmosAllowed: { true })
         factory.completionDelay = .milliseconds(100)
-        factory.isUnmetered = { true }
+        factory.mayLoadWhole = { true }
         factory.isPlaying = { _ in true }
         let kept = AudioCacheKey.substitute(videoId: "segmented08", atmosAllowed: true)
         let swapped = AudioCacheKey.substitute(videoId: "segmented09", atmosAllowed: true)
@@ -146,7 +146,7 @@ final class SegmentedAudioSourceTests: XCTestCase {
         let factory = PlaybackSourceFactory(resolver: FakeStreamResolver(), youTube: nil, cache: cache, facts: StreamFactsBook(),
                                             request: { .playback(.lossless) }, atmosAllowed: { true })
         factory.completionDelay = .milliseconds(100)
-        factory.isUnmetered = { true }
+        factory.mayLoadWhole = { true }
         factory.isPlaying = { _ in true }
         let playing = AudioCacheKey.substitute(videoId: "segmented10", atmosAllowed: true)
         let source = try await layOut()
@@ -944,7 +944,7 @@ private final class StallWindows: @unchecked Sendable {
 }
 
 /// A CDN behind a session, answering as the test's script says, up to hanging mid-body.
-private final class ScriptedCDN: URLProtocol, @unchecked Sendable {
+private final class ScriptedCDN: URLProtocol {
     struct Answer: Sendable {
         var status: Int
         var headers: [String: String]

@@ -191,7 +191,8 @@ final class SourceResolverTests: XCTestCase {
     private func resolver(_ sources: [FakeSource] = [], youTube: StreamResolving? = nil, atmos: Bool = true,
                           directSourceWait: TimeInterval = SourceResolver.directSourceWait,
                           aheadSourceWait: TimeInterval = SourceResolver.aheadSourceWait,
-                          substituteTimeout: TimeInterval = SourceResolver.substituteTimeout) -> (SourceResolver, SourceRegistry) {
+                          substituteTimeout: TimeInterval = SourceResolver.substituteTimeout,
+                          directLookups: DirectLookups = DirectLookups(defaults: nil)) -> (SourceResolver, SourceRegistry) {
         let environment = SourceEnvironment(
             session: media.makeSession(),
             deviceCodecs: .fixed(true),
@@ -203,7 +204,7 @@ final class SourceResolverTests: XCTestCase {
             byId[config.id] ?? FakeSource(config.id, after: 0, format: nil, kind: config.kind)
         })
         return (SourceResolver(registry: registry, directSourceWait: directSourceWait, aheadSourceWait: aheadSourceWait,
-                               substituteTimeout: substituteTimeout), registry)
+                               substituteTimeout: substituteTimeout, directLookups: directLookups), registry)
     }
 
     @MainActor
@@ -259,6 +260,19 @@ final class SourceResolverTests: XCTestCase {
         let (resolver, _) = resolver()
         let found = try await resolver.bestAcross([empty, holder], raceTarget(), .lossless)
         XCTAssertEqual(found?.0.displayName, "JioSaavn")
+    }
+
+    /// "Nobody has it" is known as soon as the last source says so, not when its patience timer ends.
+    @MainActor
+    func testKnowsAtOnceThatNoSourceHoldsTheTrack() async throws {
+        let (resolver, _) = resolver()
+        let started = Date()
+        let found = try await resolver.bestAcross(
+            [FakeSource("A", after: 5, format: nil, kind: .addon), FakeSource("B", after: 5, format: nil, kind: .addon)],
+            raceTarget(), .lossless
+        )
+        XCTAssertNil(found)
+        XCTAssertLessThan(Date().timeIntervalSince(started), 1, "it waited out a patience timer")
     }
 
     @MainActor
@@ -535,7 +549,7 @@ final class SourceResolverTests: XCTestCase {
         let (aheadResolver, aheadRegistry) = resolver([lookAhead], youTube: FakeYouTubeResolver(delay: 0), directSourceWait: 0.2, aheadSourceWait: 10, substituteTimeout: 0.5)
         seed(aheadRegistry, [lookAhead])
         var ahead = waiting
-        ahead.readsAheadFromSources = true
+        ahead.looksAhead = true
         let lookedAhead = try await aheadResolver.resolveStream(for: song(raceTitle, raceArtist, "2:00", id: "yt123"), request: ahead)
         XCTAssertNotEqual(lookedAhead.origin, .youtube, "a track ahead starts on the source's copy")
         XCTAssertFalse(lookedAhead.belowRequest)
@@ -551,7 +565,7 @@ final class SourceResolverTests: XCTestCase {
         let (resolver, registry) = resolver([addon], youTube: FakeYouTubeResolver(delay: 600), directSourceWait: 0.2, aheadSourceWait: 1, substituteTimeout: 0.5)
         seed(registry, [addon])
         var ahead = waiting
-        ahead.readsAheadFromSources = true
+        ahead.looksAhead = true
         let stream = try await resolver.resolveStream(for: song(raceTitle, raceArtist, "2:00", id: "yt125"), request: ahead)
         XCTAssertEqual(stream.origin, .youtube)
         XCTAssertTrue(stream.belowRequest, "marked for the upgrade, so it isn't kept as the track's answer")
@@ -694,6 +708,89 @@ final class SourceResolverTests: XCTestCase {
         let stream = try await resolver.upgradeFor(raceTarget(), playing: StreamFormat(codec: "aac", kbps: 128), request: .playback(.lossless))
         XCTAssertEqual(stream?.sourceConfigId, "quick")
         XCTAssertLessThan(Date().timeIntervalSince(started), 15, "the second look waited out the dead add-on")
+    }
+
+    /// An add-on known to file its songs under YouTube ids is asked for the song by that id, unsearched.
+    @MainActor
+    func testAnAddonFiledUnderYouTubeIdsIsAskedWithoutASearch() async throws {
+        let addon = FakeSource("addon", after: 0, format: StreamFormat(codec: "flac"), kind: .addon)
+        let lookups = DirectLookups(defaults: nil)
+        lookups.noteKeyed("addon")
+        let (resolver, registry) = resolver([addon], directLookups: lookups)
+        seed(registry, [addon])
+        let target = TrackMatcher.Target("Paniyon Sa", "Atif Aslam", durationSec: 120, youTubeId: "abcdefghijk")
+        let stream = try await resolver.substituteForYouTube(target, request: .playback(.lossless))
+        XCTAssertEqual(stream?.matchedById, true)
+        XCTAssertEqual(stream?.sourceConfigId, "addon")
+        XCTAssertEqual(addon.streamedIds, ["abcdefghijk"])
+        XCTAssertFalse(addon.asked, "no search")
+    }
+
+    /// The add-on is learned from a search whose row is the very video asked about.
+    @MainActor
+    func testAnAddonIsLearnedToFileUnderYouTubeIds() async throws {
+        let row = Song(videoId: "abcdefghijk", title: "Paniyon Sa", artist: "Atif Aslam", durationText: "2:00")
+        let addon = FakeSource("addon", after: 0, format: StreamFormat(codec: "flac"), kind: .addon, candidates: [row])
+        let lookups = DirectLookups(defaults: nil)
+        let (resolver, registry) = resolver([addon], directLookups: lookups)
+        seed(registry, [addon])
+        let target = TrackMatcher.Target("Paniyon Sa", "Atif Aslam", durationSec: 120, youTubeId: "abcdefghijk")
+        let stream = try await resolver.substituteForYouTube(target, request: .playback(.lossless))
+        XCTAssertEqual(stream?.matchedById, true)
+        XCTAssertTrue(lookups.asksDirectly("addon"))
+        for _ in 1...2 { lookups.noteRefused("addon") }
+        XCTAssertTrue(lookups.asksDirectly("addon"), "a passing fault doesn't undo it")
+        lookups.noteRefused("addon")
+        XCTAssertFalse(lookups.asksDirectly("addon"))
+    }
+
+    /// Filed under the song's own id, but the file is 45 s longer than the song: another version.
+    @MainActor
+    func testACopyFiledUnderTheRightIdWithAnotherLengthIsPassedOver() async throws {
+        for (seconds, taken) in [(128, true), (165, false)] {
+            let addon = FakeSource("addon", after: 0, format: StreamFormat(codec: "flac"), kind: .addon)
+            let lookups = DirectLookups(defaults: nil)
+            lookups.noteKeyed("addon")
+            let opening = flacOpening(seconds: seconds)
+            media.register(host: "addon") { _ in .data(opening, status: 206) }
+            let (resolver, registry) = resolver([addon], directLookups: lookups)
+            seed(registry, [addon])
+            let target = TrackMatcher.Target("Paniyon Sa", "Atif Aslam", durationSec: 120, youTubeId: "abcdefghijk")
+            let stream = try await resolver.substituteForYouTube(target, request: .playback(.lossless))
+            XCTAssertEqual(stream != nil, taken, "\(seconds) s against 120 s")
+        }
+    }
+
+    /// The first bytes of a 44.1 kHz, 16-bit stereo FLAC of `seconds`.
+    private func flacOpening(seconds: Int) -> Data {
+        var packed: UInt64 = UInt64(44_100) << 44
+        packed |= UInt64(1) << 41
+        packed |= UInt64(15) << 36
+        packed |= UInt64(seconds * 44_100)
+        var head: [UInt8] = [0x66, 0x4C, 0x61, 0x43, 0x80, 0, 0, 34]
+        head += [UInt8](repeating: 0, count: 10)
+        for byte in 0..<8 { head.append(UInt8(truncatingIfNeeded: packed >> UInt64(56 - 8 * byte))) }
+        return Data(head)
+    }
+
+    /// An add-on's lossy link of unstated quality is no better than YouTube's own, and mostly dead.
+    @MainActor
+    func testAnUnstatedLossyAddonCopyIsNotTakenForLossless() async throws {
+        let addon = FakeSource("addon", after: 0, format: StreamFormat(codec: "aac"), kind: .addon)
+        let (resolver, registry) = resolver([addon])
+        seed(registry, [addon])
+        let stream = try await resolver.substituteForYouTube(raceTarget(), request: .playback(.lossless))
+        XCTAssertNil(stream)
+    }
+
+    /// A FLAC says how long it is in its first bytes: that length is what a copy found by name is
+    /// held to, and what the swap has to go on where the add-on states none.
+    func testAFlacsOpeningStatesItsLength() {
+        let head = [UInt8](flacOpening(seconds: 177))
+        XCTAssertEqual(head.count, FlacOpening.length)
+        XCTAssertEqual(FlacOpening.seconds(head), 177)
+        XCTAssertNil(FlacOpening.seconds(Array(head.prefix(20))))
+        XCTAssertFalse(FlacOpening.couldBe([0xFF]))
     }
 
     @MainActor

@@ -65,10 +65,13 @@ let extraTestDependencies: [String: [String]] = [
     "Playback": ["AudioDSP"],
 ]
 
-// Resources a module ships, keyed by module name.
-let moduleResources: [String: [Resource]] = [
-    // beat_this_int8.onnx and vocals_umxhq_int8.onnx, copied from app/src/main/assets.
-    "Automix": [.copy("Models")],
+// Files kept in the repository but left out of the app, keyed by module name.
+let moduleExcludes: [String: [String]] = [
+    // beat_this_int8.onnx and vocals_umxhq_int8.onnx (13.6 MB). Only ONNX Runtime can read them, and
+    // this app links a stub instead of it, so they were installed and never opened. A build that
+    // brings the runtime back has to ship them again: `resources: [.copy("Models")]` here, and
+    // `AutomixModel.bundledURL`.
+    "Automix": ["Models"],
 ]
 
 let package = Package(
@@ -85,14 +88,18 @@ let package = Package(
         .package(path: "../onnxruntime-stub"),
     ],
     targets: modules.map { module in
-        .target(name: module.name, dependencies: module.dependencies, resources: moduleResources[module.name])
+        .target(name: module.name, dependencies: module.dependencies, exclude: moduleExcludes[module.name] ?? [])
     } + [
         // The Automix native analyzer (native/analyzer/*.cpp, C++17, AGPLv3) behind a
         // plain C header, so Swift imports it without C++ interop on any dependent.
         // Always optimized, as the Android CMake build does: at -O0 every std::complex
         // multiply is an out-of-line call and one track's analysis takes ten times longer.
         // Never -ffast-math: the analyzer is tuned against exact IEEE behaviour.
-        .target(name: "AutomixAnalyzer", cxxSettings: [.unsafeFlags(["-O3"])]),
+        .target(
+            name: "AutomixAnalyzer",
+            cxxSettings: [.unsafeFlags(["-O3"])],
+            linkerSettings: [.linkedFramework("Accelerate")]
+        ),
         // Shared test helpers (URLProtocol stubs, in-memory stores, fixture loading).
         // Only test targets depend on it; it never ships in the app.
         .target(name: "BitChordTestSupport", dependencies: [core]),

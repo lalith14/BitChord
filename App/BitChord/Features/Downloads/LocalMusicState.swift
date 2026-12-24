@@ -157,6 +157,14 @@ final class LocalMusicState {
     func isSelected(_ song: Song) -> Bool { selectedIds.contains(song.videoId) }
     func isSelected(_ album: LocalAlbumGroup) -> Bool { selectedAlbums[album.key] != nil }
 
+    /// The visible item that started selection. An album can represent many tracks.
+    var singleSelectionID: String? {
+        if !selectedAlbums.isEmpty {
+            return selectedAlbums.count == 1 ? selectedAlbums.keys.first : nil
+        }
+        return selectedIds.count == 1 ? selectedIds.first : nil
+    }
+
     func toggle(_ song: Song) {
         if selectedIds.contains(song.videoId) {
             selectedIds.remove(song.videoId)

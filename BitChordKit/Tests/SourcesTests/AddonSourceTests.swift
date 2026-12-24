@@ -561,6 +561,41 @@ final class AddonSourceTests: XCTestCase {
         XCTAssertEqual(calls.value, 1, "a resting addon is not asked again")
     }
 
+    /// A server that isn't working is asked three times, then left alone, until the listener tests it
+    /// or the phone changes connection.
+    func testADeadAddonRestsAfterThreeFailuresInARow() async throws {
+        server.route("/manifest.json", manifest())
+        let calls = LockedBox<Int>(0)
+        let working = LockedBox<Bool>(false)
+        server.route("/stream/t1") { _ in
+            calls.value += 1
+            return working.value ? .json(#"{"url":"https://cdn.test/a.flac","codec":"flac"}"#) : .status(503)
+        }
+        let addon = source()
+        _ = try await addon.stream(trackId: "t1", tier: .lossless)
+        _ = try await addon.stream(trackId: "t1", tier: .lossless)
+        XCTAssertNil(addon.restingUntil, "a bad minute isn't a dead server")
+        _ = try await addon.stream(trackId: "t1", tier: .lossless)
+        XCTAssertNotNil(addon.restingUntil)
+        _ = try await addon.stream(trackId: "t1", tier: .lossless)
+        XCTAssertEqual(calls.value, 3, "a resting addon is not asked again")
+
+        addon.forgetTrouble()
+        working.value = true
+        XCTAssertNil(addon.restingUntil)
+        let stream = try await addon.stream(trackId: "t1", tier: .lossless)
+        XCTAssertNotNil(stream)
+    }
+
+    func testOnlyAServerThatIsntWorkingCountsAsDown() {
+        XCTAssertTrue(AddonClient.meansServerDown(URLError(.timedOut)))
+        XCTAssertTrue(AddonClient.meansServerDown(URLError(.cannotFindHost)))
+        XCTAssertTrue(AddonClient.meansServerDown(AddonError.unavailable("HTTP 502")))
+        XCTAssertFalse(AddonClient.meansServerDown(AddonError.notFound))
+        XCTAssertFalse(AddonClient.meansServerDown(CancellationError()))
+        XCTAssertFalse(AddonClient.meansServerDown(URLError(.notConnectedToInternet)), "the phone's trouble, not the addon's")
+    }
+
     func testRetryAfterIsBelievedAndBackoffIsCapped() {
         XCTAssertEqual(AddonClient.retryAfter("2", attempt: 0), 2)
         XCTAssertEqual(AddonClient.retryAfter(nil, attempt: 0), 0.5)
