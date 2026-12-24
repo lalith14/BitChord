@@ -112,10 +112,6 @@ final class PlayerController {
     @ObservationIgnored let likeState: LikeState
     @ObservationIgnored var localPlaylistStore: () -> LocalPlaylistStore? = { nil }
     @ObservationIgnored let processors: [AudioDSPProcessor]
-    @ObservationIgnored var karaokeRelease: Task<Void, Never>?
-    var karaoke: KaraokePlayback? {
-        didSet { updateTransitionSuspension() }
-    }
     /// Sends a rating to YouTube Music; nil keeps likes on the device (signed out, tests).
     @ObservationIgnored var rate: (@Sendable (String, LikeStatus) async throws -> Void)?
     /// Finds the song ↔ music video counterpart of a track (InnerTube's resolveAudio/resolveVideo).
@@ -166,10 +162,7 @@ final class PlayerController {
     /// In a Listen Together party: transitions stay off (every device must change track at the
     /// same moment) and Automix measures nothing.
     var isInParty = false {
-        didSet {
-            if isInParty { karaoke?.stop() }
-            updateTransitionSuspension()
-        }
+        didSet { updateTransitionSuspension() }
     }
 
     /// Set while the queue follows a move the engine already made, so the queue's report of it
@@ -1004,7 +997,7 @@ final class PlayerController {
     }
 
     private func updateTransitionSuspension() {
-        engine.transitionsSuspended = isInParty || holdingTransitionsForSwap || karaoke != nil
+        engine.transitionsSuspended = isInParty || holdingTransitionsForSwap
     }
 
     /// Same row, same timeline, another copy: crossed over without a gap while it plays (see
@@ -1054,7 +1047,6 @@ final class PlayerController {
 
     /// Stops active playback, deactivates the audio session, and clears current engine state while preserving the saved queue.
     func stopPlaybackForIdle() {
-        karaoke?.stop()
         musicOnlyHold = nil
         transportGeneration &+= 1
         flushPersistence()
@@ -1102,7 +1094,6 @@ final class PlayerController {
         if pendingQueueUndo != nil { dismissQueueUndo() }
         transportGeneration &+= 1
         guard let song = change.song else {
-            karaoke?.stop()
             engine.stop()
             currentStream = nil
             heldStreams.removeAll()
@@ -1302,7 +1293,6 @@ final class PlayerController {
                               pureAudio: settings.pureAudio)
         }) { [weak self] options in
             guard let self else { return }
-            if options.pureAudio { self.karaoke?.stop() }
             self.engine.automixEnabled = options.automix
             for processor in self.processors { processor.apply(options.dsp, automix: options.automix) }
             self.engine.audioProcessingDidChange(bypass: options.pureAudio)
@@ -1431,7 +1421,6 @@ extension PlayerController: AudioPlayerEngineDelegate {
     }
 
     func audioPlayerEngine(_ engine: AudioPlayerEngine, didChangeItemTo item: PlayableItem, reason: ItemChangeReason) {
-        karaoke?.stop()
         switch reason {
         case .requested:
             break
@@ -1469,7 +1458,6 @@ extension PlayerController: AudioPlayerEngineDelegate {
     }
 
     func audioPlayerEngine(_ engine: AudioPlayerEngine, didFinishQueueAfter item: PlayableItem) {
-        karaoke?.stop()
         followingEngine = true
         queue.trackDidFinish()
         followingEngine = false

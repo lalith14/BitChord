@@ -1,5 +1,4 @@
 // Installs the verified SCNet weights on demand and runs one spectral segment at a time.
-import AutomixAnalyzer
 import CryptoKit
 import Foundation
 import os
@@ -121,44 +120,5 @@ public actor KaraokeModel {
         guard (try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize) == byteCount,
               let data = try? Data(contentsOf: file, options: .mappedIfSafe) else { return false }
         return SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined() == digest
-    }
-}
-
-extension KaraokeModel {
-    public static let segmentSeconds = 343_980.0 / 44_100
-
-    /// Decode only the playing rendition. All resampling, inference and packing happen
-    /// off the audio tap. Pack directly from ORT's borrowed output to avoid a 44 MB copy.
-    public func separate(file: URL, from start: Double) async throws -> KaraokeWindow {
-        guard file.isFileURL else { throw Failure.missingSource }
-        do {
-            try Task.checkCancellation()
-            guard let pcm = await AutomixAudioDecoder.decodeStereo(file, from: start, to: start + Self.segmentSeconds),
-                  pcm.startSeconds.isFinite else { throw Failure.missingSource }
-            try Task.checkCancellation()
-            guard let left = AutomixResampler.resample(pcm.left, from: pcm.sampleRate, to: 44_100),
-                  let right = AutomixResampler.resample(pcm.right, from: pcm.sampleRate, to: 44_100),
-                  let session else { throw Failure.unavailable }
-            let count = min(343_980, left.count, right.count)
-            guard count > 0 else { throw Failure.missingSource }
-            let frames = (count + 1023) / 1024
-            var mean: Float = 0, sigma: Float = 0
-            var valid = false
-            let window: KaraokeWindow? = session.run(shape: [1, 4, Self.bins, Self.frames]) { input in
-                valid = bc_stem_input(left, right, Int32(count), input.baseAddress, &mean, &sigma)
-            } read: { outputs, _ in
-                guard valid, !Task.isCancelled, let output = outputs.first,
-                      output.count == 4 * Self.inputCount else { return nil }
-                var bytes = [UInt8](repeating: 0, count: frames * 2 * Self.bins * 4)
-                guard bc_stem_shares(output.baseAddress, mean, sigma, Int32(frames), &bytes) else { return nil }
-                return KaraokeWindow(start: pcm.startSeconds, frames: frames, shares: bytes)
-            }
-            try Task.checkCancellation()
-            guard let window else { throw Failure.inference }
-            return window
-        } catch {
-            if !Task.isCancelled { Self.logger.error("Stem analysis failed: \(error.localizedDescription)") }
-            throw error
-        }
     }
 }

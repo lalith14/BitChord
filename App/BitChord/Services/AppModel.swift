@@ -682,7 +682,7 @@ final class AppModel {
 
         // Automix measures nothing while it is off or a party is on (every device then moves
         // through the plain transition together), and at the CPU budget the listener chose.
-        trackers.append(ChangeTracker.track({ [settings, player] in !settings.effectiveAutomix || player.isInParty || player.karaoke != nil }) { [automixStopped] stopped in
+        trackers.append(ChangeTracker.track({ [settings, player] in !settings.effectiveAutomix || player.isInParty }) { [automixStopped] stopped in
             automixStopped.value = stopped
         })
         // Direct source stream stands aside during a party: every member starts where the host is.

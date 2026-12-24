@@ -93,12 +93,6 @@ public final class AudioPlayerEngine {
     /// Length of ``currentItem`` reported by the decoder (or known segmented playlist length), nil
     /// while the item has only the catalogue estimate.
     public var decodedDuration: TimeInterval? { active.current?.decodedDuration }
-
-    /// Identity of the actual open asset, including cache rendition and recovery replacements.
-    public var currentAssetURL: URL? {
-        guard let entry = active.current, entry.item.id == currentItem?.id else { return nil }
-        return entry.asset.url
-    }
     public internal(set) var lastError: PlaybackError?
     public internal(set) var stats: PlaybackStats?
     /// How ``currentItem``'s audio reaches the output: through the DSP tap, bit-transparent

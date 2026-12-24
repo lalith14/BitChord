@@ -39,7 +39,6 @@
 
 #ifndef BITCHORD_AUTOMIX_ANALYZER_H
 #define BITCHORD_AUTOMIX_ANALYZER_H
-#include <KaraokeDSP.h>
 
 #include <stddef.h>
 
