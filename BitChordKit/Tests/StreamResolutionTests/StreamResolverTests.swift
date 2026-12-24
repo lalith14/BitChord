@@ -63,6 +63,21 @@ final class StreamResolverTests: XCTestCase {
         XCTAssertNotEqual(ids.first, ids.last, "asked again with the same visitor id")
     }
 
+    /// The client that works doesn't have the song, and one that has never been served is refused:
+    /// that says nothing of the visitor id, which is kept.
+    func testAClientNeverServedDoesNotCostTheVisitorIdThatWorks() async throws {
+        let youtube = FakeYouTube()
+        youtube.rotateVisitorIds()
+        let resolver = youtube.resolver(catalog: [.visionOS, .androidVR])
+        let first = try await resolver.resolve("aaaaaaaaaa1")
+        XCTAssertEqual(first.profileId, "visionos")
+        youtube.answer("VISIONOS", status: "UNPLAYABLE", reason: "This video is not available")
+        youtube.media("ANDROID_VR", StreamStubResponse(status: 403))
+        _ = try? await resolver.resolve("aaaaaaaaaa2")
+        XCTAssertEqual(youtube.shellRequests, 1, "no new visitor id")
+        XCTAssertEqual(youtube.visitorIds("ANDROID_VR").count, 1, "and the refused client isn't asked again")
+    }
+
     /// A network googlevideo refuses whatever the id costs one fresh id per ten minutes, not one
     /// per track.
     func testAFreshVisitorIdIsTakenAtMostOnceInTenMinutes() async throws {

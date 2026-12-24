@@ -505,16 +505,20 @@ final class AddonClient: @unchecked Sendable {
     private static let lowWords = ["low", "96", "128", "min"]
 
     /// How long a manifest is trusted. The spec's update story is "just update your server", so not
-    /// for the session; ten minutes picks up a new settings schema within one sitting.
-    static let manifestTTL: TimeInterval = 10 * 60
-    /// Whether a catalogue holds a recording doesn't turn over minute to minute.
-    static let searchTTL: TimeInterval = 10 * 60
+    /// for good; a few hours, because every read counts towards an addon's daily limit (16 of the
+    /// 200 requests Muzo Data answered on 2026-12-24 before saying it had had enough).
+    static let manifestTTL: TimeInterval = 6 * 3600
+    /// Whether a catalogue holds a recording doesn't turn over hour to hour, and the second look asks
+    /// the same question minutes after the first.
+    static let searchTTL: TimeInterval = 60 * 60
     /// Short, because a stream URL's expiry is not ours to set; covers the two candidates one match
     /// tries in turn and the second look moments later.
     static let streamTTL: TimeInterval = 5 * 60
     /// How long an addon that answered 429 is left alone, unless its Retry-After asks for longer.
     static let restAfterRateLimit: TimeInterval = 3 * 60
-    static let restAfterRateLimitCap: TimeInterval = 15 * 60
+    /// A daily limit says so in hours: asked every quarter of an hour, it held a song up over a
+    /// second each time for the same answer.
+    static let restAfterRateLimitCap: TimeInterval = 24 * 3600
     /// How many calls in a row have to fail on a server that isn't working before it is left alone,
     /// and for how long.
     static let troublesBeforeRest = 3

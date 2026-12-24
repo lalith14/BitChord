@@ -72,6 +72,8 @@ actor InnerTubeStreamExtractor {
     private var identityChangedAt: Date?
     /// New visitor ids taken since YouTube last served a client that wears one.
     private var identityTries = 0
+    /// The clients YouTube has served since launch, of those that wear the visitor id.
+    private var servedClients: Set<String> = []
     private var identityRefresh: Task<Bool, Never>?
     /// Pause only the priority boost. The account remains available for tracks that need it.
     private var musicPriorityPausedUntil: Date = .distantPast
@@ -431,6 +433,15 @@ actor InnerTubeStreamExtractor {
     func takeFreshIdentity(after refused: ExtractedStream) async -> Bool {
         guard !refused.usedAccount,
               catalog.first(where: { $0.id == refused.profileId })?.embedsPage != true else { return false }
+        // A client that has never been served here is refused whatever the id, so its refusal is no
+        // reason to give up one that works. On 2026-12-24 at 19:22 a song the working client doesn't
+        // have went to tv_simply, which is always refused: an id served four minutes earlier was
+        // replaced, the new one was refused everywhere, and nothing played.
+        if !servedClients.isEmpty, !servedClients.contains(refused.profileId) {
+            TrackLog.d(StreamResolver.logCategory, "YouTube: \(refused.profileId)'s link refused, but it has never been served here; "
+                + "keeping the visitor id, which works for \(servedClients.sorted().joined(separator: ", "))", about: refused.videoId)
+            return false
+        }
         if let identityRefresh { return await identityRefresh.value }
         // Another song already brought a new id after this URL was made.
         if let changed = identityChangedAt, let minted = refused.mintedAt, changed > minted { return true }
@@ -524,7 +535,10 @@ actor InnerTubeStreamExtractor {
             refusedSince[profileId] = nil
             lastServed = now()
             // The account's client wears the account's id: it serving says nothing of the other.
-            if profileId != StreamClientProfile.webRemix.id { identityTries = 0 }
+            if profileId != StreamClientProfile.webRemix.id {
+                identityTries = 0
+                servedClients.insert(profileId)
+            }
             return
         }
         let since = refusedSince[profileId] ?? now()
