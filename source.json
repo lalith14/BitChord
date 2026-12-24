@@ -14,14 +14,24 @@
       "subtitle": "Open-source YouTube Music client",
       "localizedDescription": "Listen on iPhone and iPad with synced lyrics, offline downloads and Listen Together rooms. Import local tracks from Files or connect to your SMB and WebDAV music libraries.",
       "iconURL": "https://raw.githubusercontent.com/lalith14/BitChord/main/docs/assets/bitchord-icon-192.png",
-      "version": "1.7.0",
-      "versionDate": "2026-12-24T03:35:23Z",
-      "versionDescription": "What's new in this build:\n• Songs start sooner: slow or broken add-ons no longer hold everything up, the next song and long YouTube songs open faster, and locking your phone right after tapping a song won't stop it.\n• If one add-on finds a song but can't play it, its backup is now tried.\n• Likes and listening history only go to YouTube when it's really the same song. If a like can't be matched, the app tells you.\n• Lower battery use: lighter moving colours and bass pulse, Home animations stop behind the player, and less work in the background.\n• The full-screen Lock Screen cover now also works on mobile data, offline and for songs on your phone.\n• The moving colours pause in Low Power Mode (you can switch that off) and when the phone is hot.\n• One slow add-on no longer drops your sound quality.\n• Removed the fake-lossless check.\n• New switch under Advanced and logs: Log screen stutters, off by default to save battery.\n\nVersion 1.7.0 (38), the same number as the original BitChord 1.7.0, so Feather won't show it as an update over that one: install it from this source to get these changes.\n\nInstall: in Feather, sign it with the same certificate as your installed BitChord and install it over the existing app (don't delete the old one, or your downloads and settings go with it).",
-      "downloadURL": "https://github.com/lalith14/BitChord/releases/download/lalith-1.7.0-38-0885601/BitChord-1.7.0-38-0885601.ipa",
-      "size": 54823582,
-      "sha256": "feea4957059cddb78c8a3a5e083b7468461619bfad1dc40273ef8b9366864344",
+      "version": "1.8.0",
+      "versionDate": "2026-12-24T03:56:46Z",
+      "versionDescription": "What's new in this build:\n• Merged Karthik's 1.8.0 (karaoke left out).\n• Slow YouTube songs start sooner: a second request is sent when the first one drags.\n• Scrolling song lists no longer sets off swipe-to-queue by accident, and long-pressing a download no longer plays it.\n• Lyrics follow each syllable where the timing is known, jump around less while you scroll, and are read from MP3 files on your phone.\n• Downloads try again when YouTube refuses once, and Spotify playlists are matched before they download.\n• Automix keeps its planned mixes, and the sound code is safer.\n• New switch: Taller cover, for the big cover in the player (off by default).\n• Add-ons with links that expire can renew themselves, if your provider gives you a renewal link.\n\nVersion 1.8.0 (39), the same number as the original BitChord 1.8.0, so Feather won't show it as an update over that one: install it from this source to get these changes.\n\nInstall: in Feather, sign it with the same certificate as your installed BitChord and install it over the existing app (don't delete the old one, or your downloads and settings go with it).",
+      "downloadURL": "https://github.com/lalith14/BitChord/releases/download/lalith-1.8.0-39-4b4fe89/BitChord-1.8.0-39-4b4fe89.ipa",
+      "size": 55111643,
+      "sha256": "c07442d44af2178ed617171e257b5ccac2f3278ca75779ce6f11709b69bc276c",
       "minOSVersion": "17.0",
       "versions": [
+        {
+          "version": "1.8.0",
+          "buildVersion": "39",
+          "date": "2026-12-24T03:56:46Z",
+          "localizedDescription": "What's new in this build:\n• Merged Karthik's 1.8.0 (karaoke left out).\n• Slow YouTube songs start sooner: a second request is sent when the first one drags.\n• Scrolling song lists no longer sets off swipe-to-queue by accident, and long-pressing a download no longer plays it.\n• Lyrics follow each syllable where the timing is known, jump around less while you scroll, and are read from MP3 files on your phone.\n• Downloads try again when YouTube refuses once, and Spotify playlists are matched before they download.\n• Automix keeps its planned mixes, and the sound code is safer.\n• New switch: Taller cover, for the big cover in the player (off by default).\n• Add-ons with links that expire can renew themselves, if your provider gives you a renewal link.\n\nVersion 1.8.0 (39), the same number as the original BitChord 1.8.0, so Feather won't show it as an update over that one: install it from this source to get these changes.\n\nInstall: in Feather, sign it with the same certificate as your installed BitChord and install it over the existing app (don't delete the old one, or your downloads and settings go with it).",
+          "downloadURL": "https://github.com/lalith14/BitChord/releases/download/lalith-1.8.0-39-4b4fe89/BitChord-1.8.0-39-4b4fe89.ipa",
+          "size": 55111643,
+          "sha256": "c07442d44af2178ed617171e257b5ccac2f3278ca75779ce6f11709b69bc276c",
+          "minOSVersion": "17.0"
+        },
         {
           "version": "1.7.0",
           "buildVersion": "38",
@@ -110,16 +120,6 @@
           "downloadURL": "https://github.com/lalith14/BitChord/releases/download/lalith-1.5.0-29-71ca641/BitChord-1.5.0-29-71ca641.ipa",
           "size": 54156462,
           "sha256": "291965a4b4e72e609c99508c54b2e49f4cb7ff83aa18660affd0de7f4c48e06c",
-          "minOSVersion": "17.0"
-        },
-        {
-          "version": "1.4.0",
-          "buildVersion": "27",
-          "date": "2026-12-17T12:07:59Z",
-          "localizedDescription": "What's new in this build:\n• Songs start without the long wait when Muzo Data says \"too many requests\": BitChord leaves it alone for a few minutes and asks your backup copy and your other add-ons straight away.\n• An add-on that is slow to answer no longer holds up the others: after 4 seconds the next one is asked too.\n• Removed the \"Long-form audio mode\" test switch.\n• From the original developer: a Haptic feedback switch, Hide the player handle, Keep screen on while playing, Spotify sign-in and import fixes, and a choice of backup device for Google Drive.\n\nVersion 1.4.0 (27), the same number as the original BitChord 1.4.0, so Feather won't show it as an update over that one: install it from this source to get these changes.\n\nInstall: in Feather, sign it with the same certificate as your installed BitChord and install it over the existing app (don't delete the old one, or your downloads and settings go with it).",
-          "downloadURL": "https://github.com/lalith14/BitChord/releases/download/lalith-1.4.0-27-85c7cf4/BitChord-1.4.0-27-85c7cf4.ipa",
-          "size": 53631846,
-          "sha256": "d3c3018cce733a7230ea016100f28d456702b97ccc33207212c8da832dd1e0e4",
           "minOSVersion": "17.0"
         }
       ],
