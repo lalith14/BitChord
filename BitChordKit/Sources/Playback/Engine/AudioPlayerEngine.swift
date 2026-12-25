@@ -296,6 +296,9 @@ public final class AudioPlayerEngine {
     /// Opens still running, by item id, so a second caller waits on the first instead of resolving again.
     @ObservationIgnored var openingAudio: [String: AudioOpenFlight] = [:]
     @ObservationIgnored var restreamedMissingFiles: Set<String> = []
+    /// A seek made while nothing on the deck could take it: the item was still opening, or its copy had
+    /// failed. The open that follows starts there (see ``openItem(_:at:reason:source:)``).
+    @ObservationIgnored var seekWhileOpening: (itemID: String, time: TimeInterval)?
     /// The song waiting for the phone's connection, if one is (see ``holdForConnection(_:at:error:)``).
     @ObservationIgnored var connectionHold: ConnectionHold?
     /// Whether the phone has no connection at all; the app wires its network monitor in.
@@ -528,9 +531,10 @@ public final class AudioPlayerEngine {
         ensureRemoteCommandsActive()
         setPlayWhenReady(true)
         hasEnded = false
-        // Parked after its retries ran out (offline, say): the last attempt emptied the deck, so
-        // there is nothing to resume. Play opens it again where it stopped, with a fresh budget.
-        if active.current == nil, !isLoadingItem {
+        // Parked after its retries ran out (offline, say): the last attempt emptied the deck, or left
+        // a failed copy on it that can't play again, so there is nothing to resume. Play opens it
+        // again where it stopped, with a fresh budget.
+        if !hasPlayableEntry, !isLoadingItem {
             cancelSwap()
             openItem(item, at: position, reason: nil)
             return
@@ -540,6 +544,9 @@ public final class AudioPlayerEngine {
         updatePlayingState()
         publishNowPlaying()
     }
+
+    /// Whether the session deck holds something that can still play: not empty, and not failed.
+    var hasPlayableEntry: Bool { active.current.map { !$0.hasFailed } ?? false }
 
     public func pause() {
         resumeAfterInterruption = false
@@ -560,6 +567,13 @@ public final class AudioPlayerEngine {
         let target = min(max(time, 0), upper)
         position = target
         hasEnded = false
+        // Nothing to move yet: the open under way (or the retry, or Play) starts there instead.
+        if let item = currentItem, isLoadingItem || !hasPlayableEntry {
+            seekWhileOpening = (item.id, target)
+            publishNowPlaying()
+            checkpoint()
+            return
+        }
         // Sought mid-song as it was opened, this entry's clock would be off from the sound for the
         // rest of the track. Opened afresh it walks its frames first: a silent wait, once per item.
         if target > 0, let item = currentItem, let entry = active.current, entry.item.id == item.id, !entry.isPreciselyTimed {
@@ -609,6 +623,7 @@ public final class AudioPlayerEngine {
         crossfade.release()
         loadGeneration += 1
         connectionHold = nil
+        seekWhileOpening = nil
         pendingAdvancedFailure = nil
         [loadTask, preloadTask, armTask, statsTask, samplerTask].forEach { $0?.cancel() }
         samplerTask = nil

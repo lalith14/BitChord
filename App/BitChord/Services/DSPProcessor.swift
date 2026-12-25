@@ -238,10 +238,6 @@ final class AudioDSPProcessor: PlaybackAudioProcessor, @unchecked Sendable {
         }
     }
 
-    func reset() {
-        chain.reset()
-    }
-
     /// Whether the chain would change `item`'s samples: EQ, widening, a normalization gain other
     /// than 0 dB, or Automix (whose transition filter may ride the item). A lossless item for which
     /// this is false plays with no tap, so the pipeline dialog can honestly say "unaltered".
