@@ -75,6 +75,23 @@ final class CanvasRepositoryTests: XCTestCase {
         XCTAssertEqual(stub.requests.count, requestsAfterFirst)
     }
 
+    /// A service that couldn't be reached said nothing about the song, so its miss is short-lived.
+    func testAMissReachedWithoutAConnectionDoesNotStand() async throws {
+        let stub = URLProtocolStub()
+        let (repository, _) = await self.repository(stub, appleFixture: nil)
+        stub.register(host: "api.tidal.com", response: .failure(.networkConnectionLost))
+        let missed = await repository.canvasFor(blindingLights)
+        XCTAssertNil(missed)
+        let expiry = await repository.askAgainAt(for: blindingLights)
+        XCTAssertNotNil(expiry)
+
+        let answered = URLProtocolStub()
+        let (sound, _) = await self.repository(answered, appleFixture: nil)
+        _ = await sound.canvasFor(blindingLights)
+        let none = await sound.askAgainAt(for: blindingLights)
+        XCTAssertNil(none, "everyone answered: there is none")
+    }
+
     func testSpotifyPriorityIsPartOfTheCacheKey() async throws {
         let stub = URLProtocolStub()
         let (repository, _) = await self.repository(stub, appleFixture: nil)

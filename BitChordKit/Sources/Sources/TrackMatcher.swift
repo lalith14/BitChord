@@ -361,6 +361,10 @@ public enum TrackMatcher {
 
         // A feat. credit belongs to the artist field wherever a catalogue prints it.
         text = featuring.replacing(in: text, with: " ")
+        if let match = creditedWith.firstMatch(in: text), let range = Range(match.range, in: text),
+           isArtistName(String(text[range.upperBound...]), artist) {
+            text = String(text[..<range.lowerBound])
+        }
 
         var words = wordsOf(text)
         // "Paniyon Sa Full Song", "Tum Hi Ho Audio": an unbracketed trailing label. Never stripped
@@ -530,7 +534,9 @@ public enum TrackMatcher {
 
     private static let bracketed = Pattern(#"[(\[]([^()\[\]]*)[)\]]"#)
     private static let dash = Pattern(#"\s+[-–—|]+\s+"#)
-    private static let featuring = Pattern(#"\b(feat|ft|featuring|with)\b.*"#)
+    private static let featuring = Pattern(#"\b(feat|ft|featuring)\b.*"#)
+    /// Only a credit when an artist follows: "Die With A Smile" and "Stay With Me" are titles.
+    private static let creditedWith = Pattern(#"\s+with\s+"#)
     private static let wordSplit = Pattern(#"[\s.·]+"#)
     // Keep letters, combining marks and numbers across scripts in both search and identity checks.
     private static let nonAlnum = Pattern(#"[^\p{L}\p{M}\p{N}]"#)

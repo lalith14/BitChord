@@ -185,7 +185,8 @@ final class ShortEndTests: EngineTestCase {
         h.engine.load(item, playWhenReady: true)
         await waitUntil("playing the first fragment", timeout: 30) { h.engine.position > 0.3 }
 
-        source.fail(with: URLError(.notConnectedToInternet))
+        // One server's trouble: the phone having no connection waits for it instead.
+        source.fail(with: URLError(.cannotConnectToHost))
 
         await waitUntil("given up on", timeout: 30) { h.delegate.failures.contains { !$0.willRetry } }
         XCTAssertEqual(h.engine.currentItem?.id, item.id, "a track that was playing stays put")

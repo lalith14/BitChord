@@ -46,6 +46,8 @@ final class CollectionsStore {
     @ObservationIgnored var enqueueDownloads: ([Song], DownloadTarget?) -> Void = { _, _ in }
     /// Called only after deletion succeeds to clear preferences and close the playlist on every tab.
     @ObservationIgnored var closePages: (String) -> Void = { _ in }
+    /// The browse ids of the pages now in a tab's navigation, whichever tab.
+    @ObservationIgnored var pagesInNavigation: () -> Set<String> = { [] }
     /// Notifies offline sync when Liked Music or a playlist updates.
     @ObservationIgnored var onLikedSongsLoaded: @MainActor ([Song], Bool) -> Void = { _, _ in }
     @ObservationIgnored var onPlaylistChanged: @MainActor (String, String?, String?) -> Void = { _, _, _ in }
@@ -111,6 +113,10 @@ final class CollectionsStore {
                 let kept = path.filter { $0.browseId != browseId }
                 if kept.count != path.count { router.setPath(kept, for: tab) }
             }
+        }
+        store.pagesInNavigation = { [weak model] in
+            guard let router = model?.router else { return [] }
+            return Set(AppTab.allCases.flatMap { router.path(for: $0).compactMap(\.browseId) })
         }
         store.onLikedSongsLoaded = { [weak model] songs, hasMore in
             model?.offlineSync.enqueueLikedSongsIfEnabled(songs, hasMore: hasMore)
@@ -250,6 +256,13 @@ final class CollectionsStore {
                 }
             }
             page.likedContinuation = nil
+            if !page.failedParts.isEmpty {
+                TrackLog.w("Library", "\(page.failedParts.count) part(s) of the library couldn't be loaded; "
+                    + (library.value == nil ? "asked for again on the next visit" : "what was there stays, and they are asked for again on the next visit"),
+                    about: nil)
+            }
+            page = page.keeping(from: libraryListener == listener ? library.value : nil,
+                                shelfOrder: YTMusicRepository.libraryFeeds.map(\.title))
             next = page.isEmpty ? .error(L10n.libraryEmpty) : .success(page)
         } catch is CancellationError {
             return
@@ -261,8 +274,9 @@ final class CollectionsStore {
         guard mine == libraryGeneration, listener == service.listenerKey else { return }
         if preserveExisting, next.value == nil, library.value != nil { return }
         if let pageValue = next.value {
-            libraryStale = false
-            onLikedSongsLoaded(pageValue.likedSongs, hasMoreLikes)
+            // Part of it is still the last load's: the next visit asks again.
+            libraryStale = !pageValue.failedParts.isEmpty
+            if !pageValue.failedParts.contains(.likedSongs) { onLikedSongsLoaded(pageValue.likedSongs, hasMoreLikes) }
         }
         library = next
         libraryListener = listener
@@ -930,8 +944,13 @@ final class CollectionsStore {
 
     // MARK: - Pages
 
-    /// The album, artist and playlist pages that are open, by browse id.
+    /// The album, artist and playlist pages that are open, by browse id, and the last few closed ones.
     private(set) var pages: [String: DetailPage] = [:]
+    /// The pages in ``pages``, the one opened longest ago first.
+    @ObservationIgnored private var pageOrder: [String] = []
+    /// How many are kept. A page holds its whole track list, thousands of songs for some playlists,
+    /// and an evening's browsing opens hundreds.
+    static let keptPages = 30
     @ObservationIgnored private var pageGeneration: [String: Int] = [:]
     @ObservationIgnored private var spotifyFetchTasks: [String: Task<Void, Never>] = [:]
     @ObservationIgnored private var spotifyDownloadRequests: Set<String> = []
@@ -943,6 +962,23 @@ final class CollectionsStore {
     func isPageLoading(_ browseId: String) -> Bool { loadingPages.contains(browseId) }
 
     func page(_ browseId: String) -> DetailPage? { pages[browseId] }
+
+    /// Drops the pages opened longest ago, past ``keptPages``: never one still in a tab's navigation,
+    /// loading, or being matched or downloaded.
+    private func forgetOldPages(opening browseId: String) {
+        pageOrder.removeAll { $0 == browseId || pages[$0] == nil }
+        pageOrder.append(browseId)
+        guard pageOrder.count > Self.keptPages else { return }
+        let matching = pages.filter { $0.value.songs.value?.contains(where: SpotifySongMarker.isPending) == true }.keys
+        let inUse = pagesInNavigation().union(loadingPages).union(spotifyFetchTasks.keys)
+            .union(matching).union(spotifyDownloadRequests)
+        let old = pageOrder.dropLast().filter { !inUse.contains($0) }.prefix(pageOrder.count - Self.keptPages)
+        for id in old {
+            pages[id] = nil
+            incompletePages.remove(id)
+        }
+        pageOrder.removeAll { old.contains($0) }
+    }
 
     private func updatePage(_ browseId: String, _ change: (inout DetailPage) -> Void) {
         guard var page = pages[browseId] else { return }
@@ -970,6 +1006,7 @@ final class CollectionsStore {
         let subtitle = seed?.subtitle ?? pages[browseId]?.subtitle ?? ""
         let thumbnail = seed?.thumbnailUrl ?? pages[browseId]?.thumbnailUrl
         pages[browseId] = DetailPage(browseId: browseId, title: title, subtitle: subtitle, thumbnailUrl: thumbnail, songs: .loading, type: type)
+        forgetOldPages(opening: browseId)
 
         var loaded = DetailPage(browseId: browseId, title: title, subtitle: subtitle, thumbnailUrl: thumbnail, songs: .loading, type: type)
         let listener = service.listenerKey

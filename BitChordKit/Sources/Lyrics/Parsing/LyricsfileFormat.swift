@@ -4,6 +4,8 @@ import Foundation
 /// Parser for LRCLIB's YAML-based `lyricsfile` format (`lines[].text`, `start_ms`, `end_ms`, `words[]`).
 public enum LyricsfileFormat {
     private static let tailMs = 800
+    /// A day, in milliseconds.
+    private static let maxTimeMs = 86_400_000.0
 
     private struct DraftWord {
         var text: String?
@@ -219,9 +221,10 @@ public enum LyricsfileFormat {
 
     private static func parseInt(_ raw: String) -> Int? {
         let token = unquote(raw).kTrimmed
-        if let direct = Int(token) { return direct }
-        if let number = Double(token), number.isFinite { return Int(number) }
-        return nil
+        // Anyone can add an entry to LRCLIB: a time no song could hold is no time at all. Left in, one
+        // past Int's range stops the app here, and one near it stops it where the times are added up.
+        guard let number = Double(token), abs(number) <= maxTimeMs else { return nil }
+        return Int(number)
     }
 
     private static func unquote(_ raw: String) -> String {

@@ -492,7 +492,14 @@ struct ServerEditorSheet: View {
                         field(index)
                     }
                 } footer: {
-                    EditorStatus(status: status, isGood: statusIsGood, description: kind.description)
+                    VStack(alignment: .leading, spacing: 8) {
+                        EditorStatus(status: status, isGood: statusIsGood, description: kind.description)
+                        if let warning = kind.warning(values) {
+                            Label(warning, systemImage: "exclamationmark.triangle")
+                                .foregroundStyle(.orange)
+                                .accessibilityIdentifier("server.httpWarning")
+                        }
+                    }
                 }
                 Section {
                     Button(testing ? L10n.testing : L10n.test) {

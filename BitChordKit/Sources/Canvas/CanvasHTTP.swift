@@ -61,6 +61,7 @@ struct CanvasHTTP: Sendable {
             let status = (response as? HTTPURLResponse)?.statusCode ?? -1
             return (status, status / 100 == 2 ? data : nil)
         } catch {
+            CanvasLookupFaults.current?.note()
             return (-1, nil)
         }
     }
@@ -83,6 +84,7 @@ struct CanvasHTTP: Sendable {
             guard status / 100 == 2 || includeErrorBody else { return (status, "") }
             return (status, Self.decode(data))
         } catch {
+            CanvasLookupFaults.current?.note()
             return nil
         }
     }
@@ -93,6 +95,16 @@ struct CanvasHTTP: Sendable {
         if bytes.starts(with: [0xEF, 0xBB, 0xBF]) { bytes = bytes.dropFirst(3) }
         return String(decoding: bytes, as: UTF8.self)
     }
+}
+
+/// Whether any request of one lookup went unanswered. "No canvas" is then only what could be
+/// learnt at the time, and worth asking again later.
+final class CanvasLookupFaults: @unchecked Sendable {
+    @TaskLocal static var current: CanvasLookupFaults?
+    private let lock = NSLock()
+    private var noted = false
+    func note() { lock.withLock { noted = true } }
+    var any: Bool { lock.withLock { noted } }
 }
 
 struct CanvasDeadlineExceeded: Error {}

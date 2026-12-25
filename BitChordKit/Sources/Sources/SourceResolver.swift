@@ -774,6 +774,18 @@ public final class SourceResolver: StreamResolving, @unchecked Sendable {
     /// answers slowly still counts if it finishes first; it just can't hold up the rest.
     static let turnPatience: TimeInterval = 2
 
+    /// How much longer a source that has given its link gets to send sound, before a backup copy of
+    /// the same add-on is asked as well.
+    static let soundPatience: TimeInterval = 4
+
+    /// Which sources something is true of, told from their own tasks.
+    private final class SourceMarks: @unchecked Sendable {
+        private let lock = NSLock()
+        private var marked = Set<Int>()
+        func add(_ index: Int) { lock.withLock { _ = marked.insert(index) } }
+        func contains(_ index: Int) -> Bool { lock.withLock { marked.contains(index) } }
+    }
+
     private enum TurnEvent: Sendable {
         case answer(index: Int, stream: ResolvedStream?, failed: Bool)
         case slow(index: Int)
@@ -785,9 +797,12 @@ public final class SourceResolver: StreamResolving, @unchecked Sendable {
     ///   ``MusicSource/lastFailure``) passes the song to the next at once, a backup copy included.
     /// - One that simply doesn't have the song also skips any later copy of the same add-on, which
     ///   would answer the same.
-    /// - One resting after a rate limit (``MusicSource/restingUntil``) isn't asked at all.
+    /// - One resting after a rate limit (``MusicSource/restingUntil``) isn't asked at all, unless the
+    ///   link it gave for this song earlier is still kept (``MusicSource/hasKeptLink(for:tier:)``).
     /// - One that hasn't answered in ``turnPatience`` gets the next source asked alongside it; the
-    ///   first acceptable answer wins.
+    ///   first acceptable answer wins. Not a backup copy of the same add-on, though, while the first
+    ///   has given its link and only the sound is on its way: the same server sends both, so that
+    ///   only spent the backup's daily limit. It gets ``soundPatience`` more first.
     private func bestInTurn(
         _ sources: [MusicSource],
         _ target: TrackMatcher.Target,
@@ -799,7 +814,17 @@ public final class SourceResolver: StreamResolving, @unchecked Sendable {
         atmos: Bool,
         accept: @escaping @Sendable (MusicSource, ResolvedStream) -> Bool
     ) async throws -> (MusicSource, ResolvedStream)? {
-        try await withThrowingTaskGroup(of: TurnEvent.self) { group in
+        // Resting, but its link for this very song is still on the phone: that asks it nothing.
+        var linked = Set<String>()
+        if let youTubeId = target.youTubeId {
+            for source in sources where source.restingUntil != nil {
+                if directLookups.asksDirectly(source.configId), await source.hasKeptLink(for: youTubeId, tier: tier) {
+                    linked.insert(source.configId)
+                }
+            }
+        }
+        let kept = linked
+        return try await withThrowingTaskGroup(of: TurnEvent.self) { group in
             // Every way out ends the patience timers too: a group waits for its children, so an
             // early "nobody has it" was held back until the last timer ran out.
             defer { group.cancelAll() }
@@ -807,6 +832,9 @@ public final class SourceResolver: StreamResolving, @unchecked Sendable {
             var next = 0
             var running = Set<Int>()
             var hadNothing = Set<String>()
+            // The sources that have given a link they are still to send sound from.
+            let linkGiven = SourceMarks()
+            var givenLonger = Set<Int>()
 
             /// Starts the next source worth asking; false when none is left.
             func askNext(_ group: inout ThrowingTaskGroup<TurnEvent, Error>) -> Bool {
@@ -819,7 +847,7 @@ public final class SourceResolver: StreamResolving, @unchecked Sendable {
                             + "same add-on doesn't have it")
                         continue
                     }
-                    if let until = source.restingUntil {
+                    if let until = source.restingUntil, !kept.contains(source.configId) {
                         SourcesLog.d("\(source.displayName) is resting (too many requests, or not responding) until "
                             + "\(AddonClient.clock(until)); skipped for '\(target.title)'")
                         continue
@@ -846,6 +874,7 @@ public final class SourceResolver: StreamResolving, @unchecked Sendable {
                             }
                             if let found = stream, !accept(source, found) { stream = nil }
                             if provesFirstBytes, let found = stream {
+                                linkGiven.add(index)
                                 let opening = await self.opening(of: found, timeout: firstBytesTimeout)
                                 let sounded = opening != nil
                                 try Task.checkCancellation()
@@ -885,6 +914,16 @@ public final class SourceResolver: StreamResolving, @unchecked Sendable {
                 switch event {
                 case .slow(let index):
                     guard running.contains(index), next < sources.count else { continue }
+                    if linkGiven.contains(index), Self.sameAddOnKey(sources[next]) == Self.sameAddOnKey(sources[index]),
+                       givenLonger.insert(index).inserted {
+                        SourcesLog.d("\(sources[index].displayName) has given its link for '\(target.title)' and the sound is on its way; "
+                            + "its backup isn't asked unless that takes \(Int(Self.soundPatience)) s more")
+                        group.addTask {
+                            try? await Task.sleep(nanoseconds: UInt64(Self.soundPatience * 1_000_000_000))
+                            return .slow(index: index)
+                        }
+                        continue
+                    }
                     SourcesLog.d("\(sources[index].displayName) hasn't answered '\(target.title)' in "
                         + "\(Int(Self.turnPatience)) s; asking the next source alongside it")
                     _ = askNext(&group)

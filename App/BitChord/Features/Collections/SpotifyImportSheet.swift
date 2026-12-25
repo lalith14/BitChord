@@ -31,6 +31,8 @@ struct SpotifyImportSheet: View {
     @State private var statusMessage: String?
     @State private var isError = false
     @State private var unmatchedTracks: [SpotifyImportTrack] = []
+    /// Tracks saved as the closest result, each with what was saved for it.
+    @State private var unsureTracks: [SpotifyImportTrack] = []
     @State private var importedDestination: SpotifyPlaylistImportResult?
     @State private var importTask: Task<Void, Never>?
 
@@ -76,6 +78,9 @@ struct SpotifyImportSheet: View {
                         }
                         if !unmatchedTracks.isEmpty {
                             trackSection(L10n.spotifyImportUnmatched(unmatchedTracks.count), tracks: unmatchedTracks)
+                        }
+                        if !unsureTracks.isEmpty {
+                            trackSection(L10n.spotifyImportUnsure(unsureTracks.count), tracks: unsureTracks)
                         }
                     } else {
                         inputSection
@@ -348,8 +353,11 @@ struct SpotifyImportSheet: View {
                 try Task.checkCancellation()
                 importedDestination = result
                 unmatchedTracks = resolved.unmatched
+                unsureTracks = resolved.unsure.map { track, saved in
+                    SpotifyImportTrack(id: track.id, title: track.title, artist: "→ \(saved.title) · \(saved.artist)")
+                }
                 isWorking = false
-                if resolved.unmatched.isEmpty && result.unconfirmed.isEmpty {
+                if resolved.unmatched.isEmpty && resolved.unsure.isEmpty && result.unconfirmed.isEmpty {
                     finishWithOpenPlaylist()
                 }
             } catch is CancellationError {

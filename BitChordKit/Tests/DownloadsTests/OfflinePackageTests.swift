@@ -45,6 +45,27 @@ final class OfflineDashManifestTests: XCTestCase {
         XCTAssertEqual(plan.media.last, "https://sp-ad-cf.audio.tidal.com/mediatracks/BLOB/58.mp4?Policy=P&Signature=S")
     }
 
+    /// A repeat below zero runs to the next entry, or to the end of the track. Read as none, the
+    /// download stopped after one segment and was saved as if whole.
+    func testARepeatBelowZeroRunsToTheEnd() throws {
+        func manifest(_ timeline: String, duration: String? = "PT3M20S") -> String {
+            """
+            <MPD\(duration.map { " mediaPresentationDuration=\"\($0)\"" } ?? "")><Period><AdaptationSet><Representation>
+            <SegmentTemplate timescale="1000" initialization="init.mp4" media="s-$Number$.m4s" startNumber="1">
+            <SegmentTimeline>\(timeline)</SegmentTimeline></SegmentTemplate></Representation></AdaptationSet></Period></MPD>
+            """
+        }
+        let whole = try OfflineDash.parse(manifest(#"<S t="0" d="4000" r="-1"/>"#))
+        XCTAssertEqual(whole.media.count, 50)
+        XCTAssertEqual(whole.media.last, "s-50.m4s")
+        XCTAssertEqual(try OfflineDash.parse(manifest(#"<S t="0" d="4000" r="-1"/><S t="40000" d="2000"/>"#)).seconds.reduce(0, +), 42, accuracy: 0.01)
+        // The clock need not start at zero.
+        XCTAssertEqual(try OfflineDash.parse(manifest(#"<S t="90000" d="4000" r="-1"/>"#)).media.count, 50)
+        XCTAssertThrowsError(try OfflineDash.parse(manifest(#"<S t="0" d="4000" r="-1"/>"#, duration: nil)))
+        // Counts no song has are refused rather than built.
+        XCTAssertThrowsError(try OfflineDash.parse(manifest(#"<S t="0" d="1" r="9223372036854775807"/>"#)))
+    }
+
     /// No timeline: a fixed segment duration across the stated presentation length.
     func testAFixedDurationManifestCoversThePresentation() throws {
         let manifest = """

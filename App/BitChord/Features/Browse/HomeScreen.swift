@@ -153,8 +153,14 @@ struct HomeScreen: View {
             #endif
         }
         .task(id: model.accounts.listenerKey) {
+            let asked = ContinuousClock.now
+            await model.signInReady()
+            // The sign-in came back meanwhile: that restarts this task, which loads the page once.
+            guard !Task.isCancelled else { return }
             // A different listener (sign-in, profile switch, sign-out) gets their own feed.
             if !homeFeed.isLoaded(for: model.accounts.listenerKey) {
+                TrackLog.d("Browse", "Home loads \(model.accounts.isSignedIn ? "signed in" : "signed out"), after "
+                    + "\(TrackLog.ms(since: asked))ms for the sign-in", about: nil)
                 selectCategory(nil)
                 reload()
             }

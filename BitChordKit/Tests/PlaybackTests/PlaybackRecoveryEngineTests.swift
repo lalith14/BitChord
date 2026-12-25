@@ -88,6 +88,48 @@ final class PlaybackRecoveryEngineTests: EngineTestCase {
         XCTAssertTrue(h.engine.playWhenReady, "an error doesn't clear the intent to play")
     }
 
+    /// A copy that dies mid-song and can't be brought back leaves the song parked. Play tries again.
+    func testPlayWorksAgainAfterTheLastRetryFailed() async throws {
+        let good = try ToneFile.tone(6, in: directory, name: "parked-good")
+        let bad = try garbage("parked-bad")
+        let source = LockedBox(good)
+        let item = PlayableItem(id: "parked", title: "P", artist: "A", source: .asset { AVURLAsset(url: source.value) })
+        let h = harness(queue: [item])
+        h.engine.load(item, playWhenReady: true)
+        await waitUntil("heard") { h.engine.isPlaying && h.engine.position > 0.3 }
+
+        source.value = bad
+        h.engine.handleFailure(itemID: "parked", error: URLError(.cannotDecodeContentData))
+        await waitUntil("given up on", timeout: 10) { h.delegate.failures.last?.willRetry == false }
+        await waitUntil("showing Play") { !h.engine.playWhenReady }
+        XCTAssertEqual(h.engine.currentItem?.id, "parked", "a song that was heard isn't skipped")
+
+        source.value = good
+        h.engine.play()
+        await waitUntil("playing again") { h.engine.isPlaying }
+    }
+
+    /// The scrubber moved while the song was still opening: it starts there.
+    func testASeekMadeWhileTheSongOpensIsKept() async throws {
+        let url = try ToneFile.tone(8, in: directory, name: "seek-opening")
+        let item = PlayableItem(id: "seek-opening", title: "S", artist: "A", source: .asset {
+            try await Task.sleep(for: .milliseconds(400))
+            return AVURLAsset(url: url)
+        })
+        let h = harness(queue: [item])
+        h.engine.load(item, playWhenReady: true)
+        await pause(for: 0.1)
+        h.engine.seek(to: 5)
+        XCTAssertEqual(h.engine.position, 5)
+        await waitUntil("playing") { h.engine.isPlaying }
+        XCTAssertGreaterThanOrEqual(h.engine.position, 4.9)
+        // Only for the song it was made in.
+        let next = try tone(4, name: "seek-next")
+        h.engine.load(next, playWhenReady: true)
+        await waitUntil("next playing") { h.engine.isPlaying && h.engine.currentItem?.id == next.id }
+        XCTAssertLessThan(h.engine.position, 2)
+    }
+
     func testAPermanentVerdictSkipsAtOnce() async throws {
         let blocked = PlayableItem(id: "blocked", title: "B", artist: "A", source: .asset { throw AgeGated() })
         let next = try tone(3, name: "recover-after-verdict")

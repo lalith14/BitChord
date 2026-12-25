@@ -21,6 +21,9 @@ public struct SourceEnvironment: Sendable {
     /// and the resolver's YouTube fallback is left to the caller.
     public var youTubeSearch: YouTubeSongSearching?
     public var youTubeStreams: StreamResolving?
+    /// Whether what add-ons said is kept on the phone across launches: how long they asked to be left
+    /// alone, and the links they gave. Off for tests, which must not see each other's.
+    var remembersAddons = false
 
     public init(
         session: URLSession = BitChordHTTP.session,
@@ -44,11 +47,13 @@ public struct SourceEnvironment: Sendable {
         youTubeSearch: YouTubeSongSearching?,
         youTubeStreams: StreamResolving?
     ) -> SourceEnvironment {
-        SourceEnvironment(
+        var environment = SourceEnvironment(
             dolbyAtmosEnabled: { await settings.dolbyAtmos },
             youTubeSearch: youTubeSearch,
             youTubeStreams: youTubeStreams
         )
+        environment.remembersAddons = true
+        return environment
     }
 
     /// Whether an immersive mix is worth asking for and accepting right now: the device can decode

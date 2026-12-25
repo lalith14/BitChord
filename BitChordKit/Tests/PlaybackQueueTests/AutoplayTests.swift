@@ -110,20 +110,27 @@ final class AutoplayQueueTests: XCTestCase {
         XCTAssertEqual(recorder.last?.reason, .autoAdvance)
     }
 
-    func testEachTransitionTopsTheQueueBackUpToTen() async {
+    func testTheQueueIsToppedBackUpToTenOnceThreeAreLeft() async {
         let radio = FakeRadioSource()
         radio.setStation("now", station("r", count: 10))
-        radio.setStation("r1", station("s", count: 10))
+        radio.setStation("r7", station("s", count: 10))
         let (controller, _) = makeController(radio: radio)
         controller.setItems([testSong("now")], startIndex: 0)
         await controller.waitForAutoplay()
         XCTAssertEqual(controller.state.upcoming.count, 10)
 
+        for left in (4...9).reversed() {
+            controller.trackDidFinish()
+            await controller.waitForAutoplay()
+            XCTAssertEqual(controller.state.upcoming.count, left)
+        }
+        XCTAssertEqual(radio.requests, ["now"], "not asked while more than three wait")
+
         controller.trackDidFinish()
         await controller.waitForAutoplay()
         XCTAssertEqual(controller.state.upcoming.filter(\.fromAutoplay).count, 10)
-        XCTAssertEqual(controller.state.upcomingIds.last, "s1", "one new suggestion appended after those waiting")
-        XCTAssertEqual(radio.requests, ["now", "r1"])
+        XCTAssertEqual(controller.state.upcomingIds.last, "s7", "new suggestions go after those waiting")
+        XCTAssertEqual(radio.requests, ["now", "r7"])
     }
 
     func testNothingIsLoadedWhileTenAreAlreadyQueued() async {

@@ -1,5 +1,6 @@
 // Shared GitHub Releases update checker powering both the launch toast notification and Settings updater.
 
+import BitChordCore
 import Foundation
 import Observation
 import os
@@ -189,6 +190,8 @@ final class AppUpdateService {
         case updateAvailable(AvailableUpdate)
     }
 
+    /// The original BitChord, on purpose: a new release there is the owner's reminder to merge it into
+    /// this build. This build's own updates come through its Feather source.
     let apiURL = "https://api.github.com/repos/K007-K/BitChord/releases/latest"
     let releasesPageURL = "https://github.com/K007-K/BitChord/releases/latest"
 
@@ -222,7 +225,10 @@ final class AppUpdateService {
         do {
             let release = try await fetchLatestRelease()
             let latestVersion = release.tagName.trimmingCharacters(in: CharacterSet(charactersIn: "vV"))
-            if isNewer(latestVersion, than: currentVersion) {
+            let isUpdate = isNewer(latestVersion, than: currentVersion)
+            TrackLog.i("App", "Check for Updates asked the original BitChord (K007-K): its latest is \(latestVersion), "
+                + "this app is \(currentVersion), so \(isUpdate ? "there is an update to merge" : "nothing new")", about: nil)
+            if isUpdate {
                 let asset = selectIPAAsset(from: release)
                 let update = AvailableUpdate(version: latestVersion, release: release, asset: asset)
                 availableUpdate = update

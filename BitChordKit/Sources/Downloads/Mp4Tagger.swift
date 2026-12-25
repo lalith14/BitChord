@@ -57,6 +57,21 @@ public enum Mp4Tagger {
         coverIsPng: Bool,
         wordLyrics: String? = nil
     ) -> Data? {
+        plan(data, title: title, artist: artist, album: album, lyrics: lyrics, cover: cover, coverIsPng: coverIsPng, wordLyrics: wordLyrics)
+            .map { applied($0, to: data) }
+    }
+
+    /// The same, as what to change. `data` can be a mapped file: only its boxes are looked at.
+    static func plan(
+        _ data: Data,
+        title: String,
+        artist: String,
+        album: String?,
+        lyrics: String?,
+        cover: Data?,
+        coverIsPng: Bool,
+        wordLyrics: String? = nil
+    ) -> Rewrite? {
         var items: [[UInt8]] = []
         // © is iTunes's own "copyright" prefix for the text atoms below — not a copyright mark here,
         // just the byte their readers key on.
@@ -70,15 +85,84 @@ public enum Mp4Tagger {
         if let cover, !cover.isEmpty { items.append(coverItem([UInt8](cover), isPng: coverIsPng)) }
         guard !items.isEmpty else { return nil }
 
-        let bytes = [UInt8](data)
-        guard let moov = parseBoxes(bytes, 0, bytes.count).first(where: { $0.type == "moov" }) else { return nil }
-        guard let output = rewrite(bytes, moov: moov, items: items) else { return nil }
-        return Data(output)
+        // Positions below are counted from zero.
+        let data = data.startIndex == 0 ? data : Data(data)
+        guard let moov = parseBoxes(data, 0, data.count).first(where: { $0.type == "moov" }) else { return nil }
+        return rewrite(data, moov: moov, items: items)
     }
 
     // MARK: Rewrite
 
-    private static func rewrite(_ bytes: [UInt8], moov: BoxRef, items: [[UInt8]]) -> [UInt8]? {
+    /// What tagging a file comes to: one stretch of it replaced, and some offsets overwritten where they
+    /// stand. The audio itself is only ever copied, so it needn't be in memory (see ``write(_:of:to:)``).
+    struct Rewrite {
+        /// Bytes to put over the original's, by their position in it: in order, apart, and none inside
+        /// `replaced`.
+        var patches: [(at: Int, bytes: [UInt8])] = []
+        var replaced: Range<Int>
+        var udta: [UInt8]
+
+        var delta: Int { udta.count - replaced.count }
+    }
+
+    /// The original as a run of pieces in order: stretches copied as they are, and new bytes.
+    private static func pieces(_ rewrite: Rewrite, count: Int, _ copy: (Range<Int>) throws -> Void, _ new: ([UInt8]) throws -> Void) rethrows {
+        var at = 0
+        func upTo(_ end: Int) throws {
+            if at < end { try copy(at..<end) }
+            at = end
+        }
+        var spliced = false
+        func splice() throws {
+            guard !spliced else { return }
+            spliced = true
+            try upTo(rewrite.replaced.lowerBound)
+            try new(rewrite.udta)
+            at = rewrite.replaced.upperBound
+        }
+        for patch in rewrite.patches {
+            if patch.at >= rewrite.replaced.upperBound { try splice() }
+            try upTo(patch.at)
+            try new(patch.bytes)
+            at = patch.at + patch.bytes.count
+        }
+        try splice()
+        try upTo(count)
+    }
+
+    private static func applied(_ rewrite: Rewrite, to data: Data) -> Data {
+        var out = Data(capacity: data.count + max(rewrite.delta, 0))
+        pieces(rewrite, count: data.count, { out += data[data.startIndex + $0.lowerBound..<data.startIndex + $0.upperBound] }, { out += $0 })
+        return out
+    }
+
+    /// Writes the tagged copy of `original` (mapped, not read) to `file`, a piece at a time.
+    static func write(_ rewrite: Rewrite, of original: Data, to file: URL) throws {
+        guard FileManager.default.createFile(atPath: file.path(percentEncoded: false), contents: nil) else {
+            throw CocoaError(.fileWriteUnknown)
+        }
+        let handle = try FileHandle(forWritingTo: file)
+        defer { try? handle.close() }
+        let step = 1_024 * 1_024
+        try pieces(rewrite, count: original.count, { range in
+            for start in stride(from: range.lowerBound, to: range.upperBound, by: step) {
+                let end = min(start + step, range.upperBound)
+                try autoreleasing {
+                    try handle.write(contentsOf: original[original.startIndex + start..<original.startIndex + end])
+                }
+            }
+        }, { try handle.write(contentsOf: Data($0)) })
+    }
+
+    private static func autoreleasing(_ body: () throws -> Void) rethrows {
+        #if canImport(ObjectiveC)
+        try autoreleasepool(invoking: body)
+        #else
+        try body()
+        #endif
+    }
+
+    private static func rewrite<Bytes: RandomAccessCollection>(_ bytes: Bytes, moov: BoxRef, items: [[UInt8]]) -> Rewrite? where Bytes.Element == UInt8, Bytes.Index == Int {
         let children = parseBoxes(bytes, moov.contentOffset, moov.end)
         let existing = children.first { $0.type == "udta" }
 
@@ -98,33 +182,33 @@ public enum Mp4Tagger {
 
         let replaceStart = existing?.offset ?? moov.end
         let replaceEnd = existing?.end ?? moov.end
-        let delta = udta.count - (replaceEnd - replaceStart)
+        var result = Rewrite(replaced: replaceStart..<replaceEnd, udta: udta)
+        let delta = result.delta
 
-        var out = [UInt8]()
-        out.reserveCapacity(bytes.count + max(delta, 0))
-        out += bytes[0..<replaceStart]
-        out += udta
-        out += bytes[replaceEnd...]
-
-        /// Where a byte of the original landed in `out`. Nothing addresses into the replaced udta.
-        func moved(_ position: Int) -> Int { position < replaceStart ? position : position + delta }
+        /// `value` in `width` bytes over the original's at `position`.
+        func put(_ value: UInt64, width: Int, at position: Int) {
+            var field = [UInt8](repeating: 0, count: width)
+            if width == 4 { writeU32(&field, 0, UInt32(value)) } else { writeU64(&field, 0, value) }
+            result.patches.append((position, field))
+        }
 
         // rawSize32 == 0 means "this box runs to the end of its parent" — still true after the
         // splice, so the field is left alone rather than given a concrete value.
         if moov.rawSize32 != 0 {
             let newSize = Int64(moov.size) + Int64(delta)
             if moov.headerLen == 16 {
-                writeU64(&out, moov.offset + 8, UInt64(newSize))
+                put(UInt64(newSize), width: 8, at: moov.offset + 8)
             } else {
                 guard newSize <= Int64(UInt32.max) else { return nil }
-                writeU32(&out, moov.offset, UInt32(newSize))
+                put(UInt64(newSize), width: 4, at: moov.offset)
             }
         }
 
         // Absolute offsets at or past the end of the replaced region move with it.
         let threshold = UInt64(replaceEnd)
         func shifted(_ value: UInt64) -> UInt64 {
-            value >= threshold ? UInt64(Int64(value) + Int64(delta)) : value
+            guard value >= threshold, let signed = Int64(exactly: value) else { return value }
+            return UInt64(signed + Int64(delta))
         }
 
         var offsetBoxes: [BoxRef] = []
@@ -133,19 +217,21 @@ public enum Mp4Tagger {
             let base = table.contentOffset + 4
             guard base + 4 <= table.end else { continue }
             let count = Int(readU32(bytes, base))
-            var p = base + 4
+            let start = base + 4
             let width = table.type == "co64" ? 8 : 4
-            guard count >= 0, p + count * width <= table.end else { return nil }
-            for _ in 0..<count {
+            guard count >= 0, start + count * width <= table.end else { return nil }
+            // A whole table is one patch.
+            var entries = [UInt8](repeating: 0, count: count * width)
+            for at in stride(from: 0, to: entries.count, by: width) {
                 if width == 4 {
-                    let value = shifted(UInt64(readU32(bytes, p)))
+                    let value = shifted(UInt64(readU32(bytes, start + at)))
                     guard value <= UInt64(UInt32.max) else { return nil }
-                    writeU32(&out, moved(p), UInt32(value))
+                    writeU32(&entries, at, UInt32(value))
                 } else {
-                    writeU64(&out, moved(p), shifted(readU64(bytes, p)))
+                    writeU64(&entries, at, shifted(readU64(bytes, start + at)))
                 }
-                p += width
             }
+            if !entries.isEmpty { result.patches.append((start, entries)) }
         }
 
         // Fragmented files: the few absolute offsets outside moov.
@@ -154,34 +240,35 @@ public enum Mp4Tagger {
             case "moof":
                 for traf in parseBoxes(bytes, top.contentOffset, top.end) where traf.type == "traf" {
                     for tfhd in parseBoxes(bytes, traf.contentOffset, traf.end) where tfhd.type == "tfhd" {
+                        guard tfhd.contentOffset + 4 <= tfhd.end else { continue }
                         let flags = readU32(bytes, tfhd.contentOffset) & 0x00FF_FFFF
                         // base-data-offset-present: a 64-bit absolute offset after track_ID.
                         let field = tfhd.contentOffset + 8
                         if flags & 0x1 != 0, field + 8 <= tfhd.end {
-                            writeU64(&out, moved(field), shifted(readU64(bytes, field)))
+                            put(shifted(readU64(bytes, field)), width: 8, at: field)
                         }
                     }
                 }
             case "mfra":
                 for tfra in parseBoxes(bytes, top.contentOffset, top.end) where tfra.type == "tfra" {
-                    guard patchTfra(bytes, tfra, into: &out, moved: moved, shifted: shifted) else { return nil }
+                    guard patchTfra(bytes, tfra, shifted: shifted, put: { put($0, width: $1, at: $2) }) else { return nil }
                 }
             default:
                 break
             }
         }
-        return out
+        result.patches.sort { $0.at < $1.at }
+        return result
     }
 
     /// `tfra`: FullBox, track_ID, three 2-bit length fields, an entry count, then per entry a time
     /// and a `moof` offset (64-bit each in version 1) and three variable-width numbers.
-    private static func patchTfra(
-        _ bytes: [UInt8],
+    private static func patchTfra<Bytes: RandomAccessCollection>(
+        _ bytes: Bytes,
         _ box: BoxRef,
-        into out: inout [UInt8],
-        moved: (Int) -> Int,
-        shifted: (UInt64) -> UInt64
-    ) -> Bool {
+        shifted: (UInt64) -> UInt64,
+        put: (UInt64, _ width: Int, _ position: Int) -> Void
+    ) -> Bool where Bytes.Element == UInt8, Bytes.Index == Int {
         let start = box.contentOffset
         guard start + 16 <= box.end else { return false }
         let version = bytes[start]
@@ -197,11 +284,11 @@ public enum Mp4Tagger {
         for _ in 0..<count {
             let offsetAt = p + (wide ? 8 : 4)
             if wide {
-                writeU64(&out, moved(offsetAt), shifted(readU64(bytes, offsetAt)))
+                put(shifted(readU64(bytes, offsetAt)), 8, offsetAt)
             } else {
                 let value = shifted(UInt64(readU32(bytes, offsetAt)))
                 guard value <= UInt64(UInt32.max) else { return false }
-                writeU32(&out, moved(offsetAt), UInt32(value))
+                put(value, 4, offsetAt)
             }
             p += entry
         }
@@ -209,7 +296,7 @@ public enum Mp4Tagger {
     }
 
     /// The items of an existing `meta/ilst` that this rewrite doesn't own.
-    private static func existingItems(_ bytes: [UInt8], meta: BoxRef) -> [[UInt8]] {
+    private static func existingItems<Bytes: RandomAccessCollection>(_ bytes: Bytes, meta: BoxRef) -> [[UInt8]] where Bytes.Element == UInt8, Bytes.Index == Int {
         // meta is a FullBox: four bytes of version/flags before its children.
         let children = parseBoxes(bytes, meta.contentOffset + 4, meta.end)
         guard let ilst = children.first(where: { $0.type == "ilst" }) else { return [] }
@@ -220,7 +307,7 @@ public enum Mp4Tagger {
         }
     }
 
-    private static func freeformName(_ bytes: [UInt8], _ item: BoxRef) -> (String, String)? {
+    private static func freeformName<Bytes: RandomAccessCollection>(_ bytes: Bytes, _ item: BoxRef) -> (String, String)? where Bytes.Element == UInt8, Bytes.Index == Int {
         var mean: String?
         var name: String?
         for child in parseBoxes(bytes, item.contentOffset, item.end) where child.contentOffset + 4 <= child.end {
@@ -232,7 +319,7 @@ public enum Mp4Tagger {
         return (mean, name)
     }
 
-    private static func collectOffsetBoxes(_ bytes: [UInt8], _ box: BoxRef, _ out: inout [BoxRef]) {
+    private static func collectOffsetBoxes<Bytes: RandomAccessCollection>(_ bytes: Bytes, _ box: BoxRef, _ out: inout [BoxRef]) where Bytes.Element == UInt8, Bytes.Index == Int {
         if box.type == "stco" || box.type == "co64" {
             out.append(box)
             return
@@ -259,7 +346,7 @@ public enum Mp4Tagger {
         var end: Int { offset + size }
     }
 
-    static func parseBoxes(_ bytes: [UInt8], _ start: Int, _ end: Int) -> [BoxRef] {
+    static func parseBoxes<Bytes: RandomAccessCollection>(_ bytes: Bytes, _ start: Int, _ end: Int) -> [BoxRef] where Bytes.Element == UInt8, Bytes.Index == Int {
         var out: [BoxRef] = []
         var pos = start
         while pos + 8 <= end {
@@ -344,11 +431,11 @@ public enum Mp4Tagger {
 
 // MARK: - Byte helpers (module-internal)
 
-func readU32(_ b: [UInt8], _ off: Int) -> UInt32 {
+func readU32<Bytes: RandomAccessCollection>(_ b: Bytes, _ off: Int) -> UInt32 where Bytes.Element == UInt8, Bytes.Index == Int {
     UInt32(b[off]) << 24 | UInt32(b[off + 1]) << 16 | UInt32(b[off + 2]) << 8 | UInt32(b[off + 3])
 }
 
-func readU64(_ b: [UInt8], _ off: Int) -> UInt64 {
+func readU64<Bytes: RandomAccessCollection>(_ b: Bytes, _ off: Int) -> UInt64 where Bytes.Element == UInt8, Bytes.Index == Int {
     var value: UInt64 = 0
     for i in 0..<8 { value = value << 8 | UInt64(b[off + i]) }
     return value
@@ -365,7 +452,7 @@ func writeU64(_ b: inout [UInt8], _ off: Int, _ value: UInt64) {
     for i in 0..<8 { b[off + i] = UInt8(truncatingIfNeeded: value >> (8 * UInt64(7 - i))) }
 }
 
-func fourCC(_ b: [UInt8], _ off: Int) -> String {
+func fourCC<Bytes: RandomAccessCollection>(_ b: Bytes, _ off: Int) -> String where Bytes.Element == UInt8, Bytes.Index == Int {
     String(decoding: [UInt16](b[off..<(off + 4)].map { UInt16($0) }), as: UTF16.self)
 }
 

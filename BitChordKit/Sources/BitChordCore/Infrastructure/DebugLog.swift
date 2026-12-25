@@ -64,6 +64,7 @@ public enum DebugLog {
 
     static func describe(_ message: String, _ error: Error?) -> String {
         guard let error else { return message }
-        return "\(message)\n\(String(reflecting: error))"
+        // A network error carries the address it was for, whole.
+        return "\(message)\n\(DiagnosticLog.scrub(String(reflecting: error)))"
     }
 }

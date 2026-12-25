@@ -149,6 +149,7 @@ public final class SourceRegistry {
         var candidate = original
         candidate.baseUrl = AddonClient.normalizeBase(url)
         let source = AddonSource(config: candidate, environment: environment, renewal: renewal)
+        source.askAnyway()
         let health = await source.health()
         if case .ok(let name) = health { candidate.label = name ?? "" }
         return (candidate, health)
@@ -321,6 +322,7 @@ public final class SourceRegistry {
     public nonisolated func probeCandidate(_ config: SourceConfig) async -> SourceHealth {
         let source = factory(config, environment)
         defer { source.release() }
+        (source as? AddonSource)?.askAnyway()
         return await source.health()
     }
 

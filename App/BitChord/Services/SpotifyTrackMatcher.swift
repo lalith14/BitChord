@@ -57,6 +57,15 @@ enum SpotifySongMarker {
     }
 }
 
+/// What an import found on YouTube Music.
+struct SpotifyMatchedTracks: Sendable {
+    /// In the playlist's order, ``unsure`` ones included.
+    var songs: [Song] = []
+    /// Tracks nothing matched properly, saved as the first search result instead: worth a look.
+    var unsure: [(track: SpotifyImportTrack, saved: Song)] = []
+    var unmatched: [SpotifyImportTrack] = []
+}
+
 /// Searches YouTube Music and selects the best catalogue match for a Spotify track.
 enum SpotifyTrackMatcher {
     private static let knownLanguages = [
@@ -72,7 +81,7 @@ enum SpotifyTrackMatcher {
             album: track.album,
             isExplicit: track.isExplicit ? true : nil
         )
-        return await resolve(title: track.title, artist: track.artist, target: target, language: nil, using: repository)
+        return await resolve(title: track.title, artist: track.artist, target: target, language: nil, using: repository)?.song
     }
 
     static func resolveImportedTracks(
@@ -80,24 +89,23 @@ enum SpotifyTrackMatcher {
         language: String?,
         using repository: YTMusicRepository,
         onProgress: @MainActor @Sendable (Int, Int) -> Void
-    ) async -> (songs: [Song], unmatched: [SpotifyImportTrack]) {
+    ) async -> SpotifyMatchedTracks {
         let total = tracks.count
-        guard total > 0 else { return ([], []) }
+        guard total > 0 else { return SpotifyMatchedTracks() }
 
         let cleanedLang = normalizedLanguage(language)
         let concurrencyLimit = 4
-        var matchedPairs: [(Int, Song?, SpotifyImportTrack?)] = []
+        var matchedPairs: [(Int, SpotifyImportTrack, Match?)] = []
         matchedPairs.reserveCapacity(total)
         var completed = 0
 
-        await withTaskGroup(of: (Int, Song?, SpotifyImportTrack?).self) { group in
+        await withTaskGroup(of: (Int, SpotifyImportTrack, Match?).self) { group in
             var iterator = tracks.enumerated().makeIterator()
             for _ in 0..<concurrencyLimit {
                 guard let (idx, track) = iterator.next() else { break }
                 group.addTask {
                     let target = TrackMatcher.Target(track.title, track.artist)
-                    let song = await resolve(title: track.title, artist: track.artist, target: target, language: cleanedLang, using: repository)
-                    return (idx, song, song == nil ? track : nil)
+                    return (idx, track, await resolve(title: track.title, artist: track.artist, target: target, language: cleanedLang, using: repository))
                 }
             }
 
@@ -113,15 +121,22 @@ enum SpotifyTrackMatcher {
                 if let (idx, track) = iterator.next() {
                     group.addTask {
                         let target = TrackMatcher.Target(track.title, track.artist)
-                        let song = await resolve(title: track.title, artist: track.artist, target: target, language: cleanedLang, using: repository)
-                        return (idx, song, song == nil ? track : nil)
+                        return (idx, track, await resolve(title: track.title, artist: track.artist, target: target, language: cleanedLang, using: repository))
                     }
                 }
             }
         }
 
-        let ordered = matchedPairs.sorted { $0.0 < $1.0 }
-        return (ordered.compactMap(\.1), ordered.compactMap(\.2))
+        var found = SpotifyMatchedTracks()
+        for (_, track, match) in matchedPairs.sorted(by: { $0.0 < $1.0 }) {
+            guard let match else {
+                found.unmatched.append(track)
+                continue
+            }
+            found.songs.append(match.song)
+            if !match.isSure { found.unsure.append((track, match.song)) }
+        }
+        return found
     }
 
     private static func normalizedLanguage(_ raw: String?) -> String? {
@@ -134,13 +149,31 @@ enum SpotifyTrackMatcher {
         return trimmed
     }
 
+    private struct Match: Sendable {
+        let song: Song
+        /// Whether ``TrackMatcher`` accepted it, rather than its being the first result.
+        let isSure: Bool
+
+        init?(_ candidates: [Song], _ target: TrackMatcher.Target) {
+            if let best = TrackMatcher.best(candidates, target) {
+                song = best
+                isSure = true
+            } else if let first = candidates.first {
+                song = first
+                isSure = false
+            } else {
+                return nil
+            }
+        }
+    }
+
     private static func resolve(
         title: String,
         artist: String,
         target: TrackMatcher.Target,
         language: String?,
         using repository: YTMusicRepository
-    ) async -> Song? {
+    ) async -> Match? {
         var components = [title, artist].filter { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
         if let language { components.append(language) }
         let query = components.joined(separator: " ").trimmingCharacters(in: .whitespacesAndNewlines)
@@ -155,7 +188,7 @@ enum SpotifyTrackMatcher {
                     return nil
                 }
             }
-            let bestMatch = TrackMatcher.best(candidates, target) ?? candidates.first
+            let bestMatch = Match(candidates, target)
             guard let language, !candidates.isEmpty else {
                 return bestMatch
             }
@@ -168,7 +201,7 @@ enum SpotifyTrackMatcher {
                     meta.contains("(\(lang))") || meta.contains("\(lang) version") || meta.contains("\(lang) song")
                 }
             }
-            return TrackMatcher.best(filtered, target) ?? filtered.first ?? bestMatch
+            return Match(filtered, target) ?? bestMatch
         } catch is CancellationError {
             return nil
         } catch {

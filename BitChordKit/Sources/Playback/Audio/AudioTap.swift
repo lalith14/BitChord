@@ -32,12 +32,11 @@ final class DeckProcessorBinding: Sendable {
         }
     }
 
-    func release(by context: TapContext) -> Bool {
+    /// Lets go of the processor, if `context` still has it.
+    func release(by context: TapContext) {
         let id = ObjectIdentifier(context)
-        return owner.withLock { current in
-            guard current?.context == id else { return false }
-            current = nil
-            return true
+        owner.withLock { current in
+            if current?.context == id { current = nil }
         }
     }
 }
@@ -79,7 +78,10 @@ final class TapContext: Sendable {
     }
 
     fileprivate func unprepare() {
-        if binding.release(by: self) { binding.processor?.reset() }
+        // The processor is left as it is: AVFoundation calls this on a thread of its own, and by now
+        // the next item's tap may have claimed the processor and be rendering through it. Whoever
+        // claims it prepares it from scratch, so nothing here needs clearing.
+        binding.release(by: self)
     }
 
     fileprivate func process(_ list: UnsafeMutablePointer<AudioBufferList>, frames: Int, range: CMTimeRange, endOfStream: Bool) {

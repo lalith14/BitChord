@@ -58,6 +58,8 @@ actor AudioCacheStore {
         var directory: URL
         var limitBytes: Int64
         var minimumFreeBytes: Int64
+        /// What the cache may hold however little space is left (see ``AudioStreamCache/Configuration``).
+        var workingBytes: Int64
         var headBytes: Int64
         var headBudgetBytes: Int64
         var availableCapacity: @Sendable (URL) -> Int64?
@@ -164,6 +166,8 @@ actor AudioCacheStore {
     /// pruned; drop a key's count with its entry if this ever shows up in memory.
     private var openingLookups: [AudioCacheKey: Int] = [:]
     private var capacityReading: (at: Date, available: Int64, cacheSize: Int64)?
+    /// Whether free space alone would leave less than ``Configuration/workingBytes``; for the log.
+    private var phoneIsNearlyFull = false
     private var openFiles: [AudioCacheKey] = []
     private var flushTask: Task<Void, Never>?
     private var indexLoaded = false
@@ -254,7 +258,17 @@ actor AudioCacheStore {
         var ceiling = limitBytes
         if let reading = capacityReading {
             let room = max(0, reading.available - configuration.minimumFreeBytes)
-            ceiling = min(ceiling, reading.cacheSize + room)
+            // Never below what the song playing and the next one need. At zero every piece was dropped
+            // as it landed, and read-ahead fetched it again, and again.
+            let left = reading.cacheSize + room
+            ceiling = min(ceiling, max(left, configuration.workingBytes))
+            let isTight = left < min(limitBytes, configuration.workingBytes)
+            if isTight != phoneIsNearlyFull {
+                phoneIsNearlyFull = isTight
+                TrackLog.i(Self.category, isTight
+                    ? "the phone is nearly full (\(reading.available / 1_048_576) MB free): \(ceiling / 1_048_576) MB is still kept for the song playing and the next one"
+                    : "the phone has room again (\(reading.available / 1_048_576) MB free)", about: nil)
+            }
         }
         evictor.maxBytes = max(0, ceiling)
     }

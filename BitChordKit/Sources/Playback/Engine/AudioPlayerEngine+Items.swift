@@ -9,7 +9,14 @@ extension AudioPlayerEngine {
 
     /// Opens `item` on the session deck at `start`. `reason` nil is a retry of the same item
     /// (no announcement, and the retry budget carries over).
-    func openItem(_ item: PlayableItem, at start: TimeInterval, reason: ItemChangeReason?, source: PlayableItem.Source? = nil) {
+    func openItem(_ item: PlayableItem, at requested: TimeInterval, reason: ItemChangeReason?, source: PlayableItem.Source? = nil) {
+        // A seek made since the copy failed: the retry was given the position it failed at.
+        let sought = reason == nil ? seekWhileOpening.flatMap { $0.itemID == item.id ? $0.time : nil } : nil
+        let start = sought ?? requested
+        if let sought {
+            PlaybackLog.info("\(item.id) starts at \(String(format: "%.1f", sought))s, where the bar was dragged to before it could play", about: item.trackID)
+        }
+        seekWhileOpening = nil
         loadGeneration += 1
         pendingAdvancedFailure = nil
         let generation = loadGeneration
@@ -56,6 +63,17 @@ extension AudioPlayerEngine {
                 }
                 PlaybackLog.debug("\(item.id) opened in \(opened)ms (source and tracks); starting at \(at)s", about: item.trackID)
                 guard generation == self.loadGeneration, deck === self.active else { return }
+                if let sought = self.seekWhileOpening, sought.itemID == item.id {
+                    if sought.time > 0, !entry.isPreciselyTimed {
+                        // Opened for a play from the top: a seek in it would leave the clock off from
+                        // the sound. The source is open already, so this costs little.
+                        self.openItem(item, at: sought.time, reason: nil, source: source)
+                        return
+                    }
+                    self.seekWhileOpening = nil
+                    at = sought.time
+                    PlaybackLog.info("\(item.id) starts at \(String(format: "%.1f", at))s, where the bar was dragged to while it was loading", about: item.trackID)
+                }
                 deck.rate = self.rate
                 deck.volume = 1
                 #if os(iOS)
@@ -278,6 +296,7 @@ extension AudioPlayerEngine {
         logMove(from: currentItem, at: positionBeforeChange ?? position, length: duration, to: item, reason: reason)
         positionBeforeChange = nil
         let previousItemID = currentItem?.id
+        if connectionHold?.itemID != item.id { connectionHold = nil }
         currentItem = item
         duration = item.duration ?? 0
         hasEnded = false

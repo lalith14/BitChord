@@ -275,6 +275,29 @@ final class SourceResolverTests: XCTestCase {
         XCTAssertLessThan(Date().timeIntervalSince(started), 1, "it waited out a patience timer")
     }
 
+    /// The first copy of an add-on gave its link at once and is only slow to send sound: the same
+    /// server would answer the backup, at the cost of the backup's own daily limit.
+    @MainActor
+    func testABackupCopyIsNotAskedWhileTheFirstCopysSoundIsOnItsWay() async throws {
+        let slowSound = URLProtocolStub()
+        slowSound.register(matching: { _ in true }) { _ in
+            Thread.sleep(forTimeInterval: SourceResolver.turnPatience + 0.6)
+            return .data(Data(repeating: 0, count: 64), status: 206)
+        }
+        let environment = SourceEnvironment(session: slowSound.makeSession(), deviceCodecs: .fixed(true), dolbyAtmosEnabled: { true })
+        let registry = SourceRegistry(store: nil, environment: environment, factory: { config, _ in
+            FakeSource(config.id, after: 0, format: nil, kind: config.kind)
+        })
+        let main = FakeSource("main", after: 5, format: StreamFormat(codec: "flac"), kind: .addon,
+                              config: SourceConfig(kind: .addon, label: "main", baseUrl: "https://addon.example/a"))
+        let backup = FakeSource("backup", after: 5, format: StreamFormat(codec: "flac"), kind: .addon,
+                                config: SourceConfig(kind: .addon, label: "backup", baseUrl: "https://addon.example/b"))
+        let found = try await SourceResolver(registry: registry)
+            .bestAcross([main, backup], raceTarget(), .lossless, provesFirstBytes: true)
+        XCTAssertEqual(found?.0.displayName, "main")
+        XCTAssertFalse(backup.asked, "the backup's daily limit was spent for nothing")
+    }
+
     @MainActor
     func testHasNothingWhenNoSourceHoldsTheTrack() async throws {
         let (resolver, _) = resolver()

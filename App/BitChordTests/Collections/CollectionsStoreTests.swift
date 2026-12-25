@@ -78,6 +78,23 @@ final class AlbumPlaylistPageTests: XCTestCase {
         XCTAssertEqual(store.page(CollectionsFixtures.albumId)?.library?.saved, true, "a refused write is rolled back")
     }
 
+    /// An evening's browsing isn't all kept in memory, but a page still in a tab is, however old.
+    func testThePagesOpenedLongestAgoAreForgottenUnlessStillInATab() async {
+        let (store, service) = makeCollectionsStore()
+        let last = CollectionsStore.keptPages + 5
+        store.pagesInNavigation = { ["VLPL0", "VLPL\(last)"] }
+        for index in 0...last {
+            service.songPages["VLPL\(index)"] = .init(songs: [CollectionsFixtures.song("s\(index)", "S")], continuation: nil)
+            await store.openPage("VLPL\(index)", seed: nil, type: .playlist)
+        }
+        XCTAssertEqual(store.pages.count, CollectionsStore.keptPages)
+        XCTAssertNotNil(store.page("VLPL0"), "still in a tab, behind the others")
+        XCTAssertNil(store.page("VLPL1"))
+        XCTAssertNotNil(store.page("VLPL\(last - 1)"))
+        await store.openPage("VLPL1", seed: nil, type: .playlist)
+        XCTAssertEqual(store.page("VLPL1")?.songs.value?.count, 1, "opened again, it is asked for again")
+    }
+
     /// An empty page says so rather than drawing nothing; a failed one shows its error.
     func testAnEmptyOrFailedPageSaysSo() async {
         let (store, service) = makeCollectionsStore()

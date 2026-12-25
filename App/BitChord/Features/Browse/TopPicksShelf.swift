@@ -254,11 +254,15 @@ private struct TopPickCardView: View {
     private var cardBackground: some View {
         switch pick.kind {
         case .personalStation:
-            PersonalStationArt(animate: animate)
+            MovesOnce("personal", wanted: animate, period: 9) { PersonalStationArt(animate: $0) }
         case .discoveryStation:
-            DiscoveryStationArt(animate: animate)
+            MovesOnce("discovery", wanted: animate, period: 9) { DiscoveryStationArt(animate: $0) }
         case .mood:
-            MoodArt(mood: pick.mood ?? .feelGood, square: false, animate: animate)
+            let mood = pick.mood ?? .feelGood
+            MovesOnce("mood-\(mood.rawValue)", wanted: animate, period: MoodArtStyle.forMood(mood).periodSeconds,
+                      rest: Double(mood.restingPhase)) {
+                MoodArt(mood: mood, square: false, animate: $0)
+            }
         case .artistAndSimilar:
             ArtistCollageArt(
                 images: pick.images,

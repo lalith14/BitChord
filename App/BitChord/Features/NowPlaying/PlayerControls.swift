@@ -292,6 +292,9 @@ struct PlayerShimmerText: View {
     /// sheen, the lyrics skeleton): smooth for a slow band of light, and a quarter of the work of
     /// redrawing it on every frame of a 120 Hz display.
     static let frameInterval: TimeInterval = 1.0 / 30
+    static let sweep: TimeInterval = 3
+    /// How often it shines before it rests. It shone for the whole of every hi-res song.
+    static let sweeps = 3
 
     let text: String
     var font: Font = .caption.weight(.semibold)
@@ -299,20 +302,27 @@ struct PlayerShimmerText: View {
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(AppSettings.self) private var settings
+    @State private var rested = false
 
     var body: some View {
         Text(text)
             .font(font)
             .foregroundStyle(.white.opacity(baseAlpha))
+            .task(id: text) {
+                rested = false
+                // Until the band is off the text, so nothing is seen to stop.
+                let now = Date().timeIntervalSinceReferenceDate
+                let end = ((now / Self.sweep).rounded(.down) + Double(Self.sweeps) + 1) * Self.sweep
+                guard (try? await Task.sleep(for: .seconds(end - now))) != nil else { return }
+                rested = true
+            }
             .overlay {
-                if !reduceMotion && !settings.reduceAnimation {
-                    // Capped like the other sweeps: this one runs for as long as the badge or the
-                    // output caption shines, which is the whole of every hi-res song.
+                if !reduceMotion && !settings.reduceAnimation && !rested {
                     TimelineView(.animation(minimumInterval: Self.frameInterval)) { context in
                         GeometryReader { proxy in
                             let width = proxy.size.width
                             let band = width * 0.6
-                            let progress = context.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 3) / 3
+                            let progress = context.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: Self.sweep) / Self.sweep
                             let center = -band + progress * (width + 2 * band)
                             LinearGradient(
                                 stops: [
@@ -1126,12 +1136,25 @@ struct PlayerMarqueeText: View {
     @State private var textWidth: CGFloat = 0
     @State private var boxWidth: CGFloat = 0
     @State private var started = Date()
+    /// The text is on its way across; it stands at its start the rest of the time, drawing nothing.
+    @State private var travelling = false
+    /// ``scroll(moving:travel:)`` is going round.
+    @State private var looping = false
+    /// Counts the times the music started again after the scrolling had stopped, to take it up.
+    @State private var resumed = 0
+    @Environment(PlayerController.self) private var player: PlayerController?
+    @Environment(\.scenePhase) private var scenePhase
 
+    /// Nobody listening leaves it standing still.
+    private var playing: Bool { player?.playWhenReady ?? true }
     private var overflowing: Bool { textWidth > boxWidth + 0.5 && boxWidth > 0 }
-    private var scrolls: Bool { enabled && !reduceMotion && !settings.reduceAnimation && overflowing }
+    private var scrolls: Bool {
+        enabled && !reduceMotion && !settings.reduceAnimation && overflowing && scenePhase != .background
+    }
 
     var body: some View {
         let moving = scrolls
+        let running = moving && travelling
         let origin = started
         let travel = textWidth + Self.gap
         Text(text)
@@ -1139,11 +1162,11 @@ struct PlayerMarqueeText: View {
             .lineLimit(1)
             .hidden()
             .overlay(alignment: .leading) {
-                TimelineView(.animation(paused: !moving)) { context in
-                    let elapsed = max(0, context.date.timeIntervalSince(origin) - startDelay)
-                    let duration = Double(travel / Self.pointsPerSecond)
-                    let phase = elapsed.truncatingRemainder(dividingBy: duration + Self.rest)
-                    let moved = moving && phase < duration ? CGFloat(phase) * Self.pointsPerSecond : 0
+                // 60 frames a second, and only on its way across: it redrew itself up to 120 times
+                // a second for as long as the player was open, standing still or not.
+                TimelineView(.animation(minimumInterval: 1.0 / 60, paused: !running)) { context in
+                    let elapsed = max(0, context.date.timeIntervalSince(origin))
+                    let moved = running ? min(CGFloat(elapsed) * Self.pointsPerSecond, travel) : 0
                     HStack(spacing: Self.gap) {
                         line
                         if moving { line }
@@ -1165,7 +1188,31 @@ struct PlayerMarqueeText: View {
                 if onArtist != nil { line } else { Text(text) }
             }
             .onChange(of: overflowing, initial: true) { _, value in onOverflowChange(value) }
-            .onChange(of: "\(text)|\(moving)|\(textWidth)|\(startDelay)") { _, _ in started = Date() }
+            .onChange(of: playing) { _, now in
+                if now, !looping { resumed += 1 }
+            }
+            .task(id: "\(text)|\(moving)|\(textWidth)|\(startDelay)|\(resumed)") { await scroll(moving: moving, travel: travel) }
+    }
+
+    /// Across, a rest, and across again, for as long as the music plays. Paused halfway, the text
+    /// finishes its way and stands still.
+    private func scroll(moving: Bool, travel: CGFloat) async {
+        travelling = false
+        looping = moving
+        guard moving else { return }
+        do {
+            try await Task.sleep(for: .seconds(startDelay))
+            while playing {
+                started = Date()
+                travelling = true
+                try await Task.sleep(for: .seconds(Double(travel / Self.pointsPerSecond)))
+                travelling = false
+                try await Task.sleep(for: .seconds(Self.rest))
+            }
+            looping = false
+        } catch {
+            // Another song or size: the run that replaced this one is already going round.
+        }
     }
 
     @ViewBuilder

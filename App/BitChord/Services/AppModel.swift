@@ -110,6 +110,10 @@ final class AppModel {
 
     /// Coordinates automatic offline downloads for liked songs and selected auto-synced playlists.
     @ObservationIgnored let offlineSync = OfflineSyncController()
+    /// Likes made without a connection, sent to YouTube once there is one.
+    @ObservationIgnored private(set) lazy var pendingLikes = PendingLikes(
+        defaults: launch.integratesWithSystem && !launch.isUITest ? .standard : nil
+    )
     /// Lyrics from the sixteen providers, with InnerTube's signed-in client behind the two YouTube ones.
     @ObservationIgnored private(set) lazy var lyrics = LyricsRepository(
         session: BitChordHTTP.session,
@@ -498,6 +502,7 @@ final class AppModel {
             onRefused: { url, status in Task { await resolver.onPlaybackRefused(url: url, statusCode: status) } }
         )
         sources.isOffline = { [network] in !network.status.isOnline }
+        engine.isOffline = { [network] in !network.status.isOnline }
         // An add-on's lossless and Atmos arrive as playlists: laid out as one file each, so the
         // cache fetches them once and keeps them.
         sources.segmented = SegmentedSources(session: BitChordHTTP.session) { SourceManifestFiles.standard.playlistText(for: $0) }
@@ -567,7 +572,16 @@ final class AppModel {
         sources.networkSource = { [weak self] song in self?.networkSource(for: song) }
         sources.canSubstitute = { [sourceResolver] request in sourceResolver.canSubstituteForYouTube(request) }
         player.localPlaylistStore = { [weak self] in self?.localPlaylists }
+        pendingLikes.account = { [weak self] in
+            guard let accounts = self?.accounts, accounts.isSignedIn else { return nil }
+            return accounts.listenerKey ?? "signed in"
+        }
+        pendingLikes.isOnline = { [network] in network.status.isOnline }
         player.rate = { [weak self] song, status in
+            guard let self else { return }
+            try await self.pendingLikes.rate(song, status)
+        }
+        pendingLikes.deliver = { [weak self] song, status in
             guard let self, await self.innerTube.isSignedIn else { return }
             var videoId = song.videoId
             // An add-on song has no YouTube id: the like goes to its YouTube match, so YouTube
@@ -575,6 +589,8 @@ final class AppModel {
             if SourceRegistry.parseTrackKey(videoId) != nil {
                 guard let matched = await InnerTubeRadioSource.youtubeMatch(for: song, repository: self.repository,
                                                                              purpose: "Like", closeOnly: true) else {
+                    // The search for a match fails without a connection too, which isn't "no match".
+                    guard self.network.status.isOnline else { throw URLError(.notConnectedToInternet) }
                     TrackLog.i("History", "\(status) not sent to YouTube: no close YouTube match for '\(song.title)'",
                                about: song.videoId)
                     if status == .like {
@@ -612,6 +628,7 @@ final class AppModel {
     static func live(launch: AppLaunchOptions = .current) -> AppModel {
         // Before anything that logs: the file opens with the build and the device, or stays off.
         DiagnosticLog.shared.setEnabled(AppSettings.shared.keepDiagnosticLog, header: DiagnosticLog.launchHeader())
+        LastRun.shared.begin(build: Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "?")
         VersionUpdateWipe.run(settings: .shared)
         // Migrate legacy songs before the store checks each entry's format and cached ranges.
         AudioStreamCache.moveCache()
@@ -680,19 +697,6 @@ final class AppModel {
         TrackLog.i("Player", "player theme switched to Color (one colour from the cover); Settings, Player theme switches back")
     }
 
-    /// Once per install: music videos play as their song version (so the lossless add-on can serve
-    /// them) and show square pictures like songs. Either can be switched back in Settings.
-    private func introduceSongsOverVideos() {
-        let flag = "bitchord.songsOverVideosIntroduced"
-        let defaults = UserDefaults.standard
-        guard !defaults.bool(forKey: flag) else { return }
-        defaults.set(true, forKey: flag)
-        settings.preferMusicOnly = true
-        settings.squareVideoThumbnails = true
-        TrackLog.i("Player", "turned on \"Prefer music-only version\" (music videos play as their song) and "
-            + "\"Square video thumbnails\"; both can be switched off in Settings")
-    }
-
     private func applyRecommendationsLocale(changed: Bool) {
         InnerTubeLocale.setRecommendations(region: settings.recommendationsCountry, language: settings.recommendationsLanguage)
         let language = InnerTubeLocale.currentLanguage()
@@ -707,7 +711,6 @@ final class AppModel {
         started = true
         if UIApplication.shared.applicationState == .background { isInForeground = false }
         introduceCoverColorTheme()
-        introduceSongsOverVideos()
         // YouTube's recommendations: the country and language picked in Settings, from the first
         // request on, and again whenever either changes (Home reloads on a pull).
         applyRecommendationsLocale(changed: false)
@@ -741,7 +744,10 @@ final class AppModel {
         })
         // A renewed sign-in may have the same listener key. Reset only after the session is active.
         accounts.onIdentityChange = { [weak self] _ in
-            Task { [weak self] in await self?.refreshStreamSession() }
+            Task { [weak self] in
+                await self?.refreshStreamSession()
+                self?.pendingLikes.send()
+            }
         }
         if let audioCache { _ = audioCache.followLimit(of: settings) }
         // The settings switch: off deletes the log file, on starts a fresh one.
@@ -799,13 +805,16 @@ final class AppModel {
         listenTogether.start()
         // An add-on that seemed dead on the old connection may be fine on this one, and so may a way
         // of asking YouTube that was being refused.
-        addonRestTask = Task { [network, sourceRegistry, streamResolver] in
+        addonRestTask = Task { [weak self, network, sourceRegistry, streamResolver] in
             var last = network.status.interface
             for await status in network.statusUpdates() {
                 defer { last = status.interface }
                 if status.interface != nil, status.interface != last {
                     sourceRegistry.connectionChanged()
                     await streamResolver.connectionChanged()
+                    // A song waiting for a signal is tried at once, and likes made without one are sent.
+                    self?.player.engine.connectionCameBack()
+                    self?.pendingLikes.send()
                 }
             }
         }
@@ -913,7 +922,7 @@ final class AppModel {
                 MainActor.assumeIsolated {
                     guard let windowScene = note.object as? UIWindowScene,
                           windowScene.session.role == .windowApplication else { return }
-                    self?.handleWindowSceneRemoved(excludingSessions: [windowScene.session], disconnectedScene: windowScene)
+                    self?.windowSceneDisconnected(windowScene)
                 }
             }
         }
@@ -932,7 +941,10 @@ final class AppModel {
             guard let self else { return }
             await self.accounts.restore()
             if self.accounts.isSignedIn {
-                await self.refreshStreamSession()
+                // The same listener as before the app was closed: nothing to start over.
+                await self.streamResolver.sessionRestored()
+                self.pendingLikes.showHearts(in: self.likeState)
+                self.pendingLikes.send()
                 Task { await self.accounts.loadChannels() }
             }
             self.offlineSync.start(in: self)
@@ -956,6 +968,16 @@ final class AppModel {
         Task.detached(priority: .utility) { [streamResolver] in
             await streamResolver.prewarm()
         }
+    }
+
+    /// Returns once the stored sign-in is back (a few hundredths of a second after launch), or at once
+    /// when it already is. Home used to be loaded before it and again after it at every launch.
+    func signInReady() async {
+        // Home can appear just before `start()` has run.
+        for _ in 0..<20 where accountStartup == nil {
+            guard (try? await Task.sleep(for: .milliseconds(5))) != nil else { return }
+        }
+        await accountStartup?.value
     }
 
     func networkProxyChanged() {
@@ -992,6 +1014,18 @@ final class AppModel {
         widgetObserver?.flushReload()
     }
 
+    /// iOS also disconnects a window that has been in the background for a while, to have its memory
+    /// back, and the app goes on running. Music that is playing goes on too: a listener closing the
+    /// app reaches it as ``handleTermination()`` from `applicationWillTerminate`, which an app
+    /// playing in the background is sent, or as a discarded session.
+    private func windowSceneDisconnected(_ scene: UIWindowScene) {
+        guard !player.playWhenReady else {
+            TrackLog.i("Activation", "iOS let go of the app's window; the music plays on")
+            return
+        }
+        handleWindowSceneRemoved(excludingSessions: [scene.session], disconnectedScene: scene)
+    }
+
     /// Handles an iPhone/iPad window scene being swiped away or disconnected when no CarPlay/window scene remains.
     func handleWindowSceneRemoved(excludingSessions discardedSessions: Set<UISceneSession> = [], disconnectedScene: UIScene? = nil) {
         let otherInterfaceActive = UIApplication.shared.connectedScenes.contains { scene in
@@ -1010,6 +1044,7 @@ final class AppModel {
 
     /// Stops playback, deactivates the audio session, and returns widgets/Live Activities to idle when the app is terminated.
     func handleTermination() {
+        LastRun.shared.note(isPlaying: false, closed: true)
         streamFacts.flushLoudness()
         let needsWidgetReset = hasActiveWidgetSession || NowPlayingSnapshot.load() != nil
         hasActiveWidgetSession = false
@@ -1024,17 +1059,32 @@ final class AppModel {
         }
         if let liveActivity = liveActivityController {
             liveActivity.end()
-            let taskId = UIApplication.shared.beginBackgroundTask(withName: "end-live-activity")
-            if taskId != .invalid {
-                Task { @MainActor in
-                    await liveActivity.endAllImmediately()
-                    UIApplication.shared.endBackgroundTask(taskId)
-                }
-            }
+            keepingTheAppAwake("end-live-activity") { await liveActivity.endAllImmediately() }
+        }
+    }
+
+    /// Runs `work` with iOS asked not to suspend the app meanwhile. The time is handed back as soon as
+    /// it is done, or when iOS wants it back first: an app that keeps it past then is closed.
+    private func keepingTheAppAwake(_ name: String, _ work: @escaping @MainActor @Sendable () async -> Void) {
+        let token = LockedValue<UIBackgroundTaskIdentifier>(.invalid)
+        let end: @MainActor @Sendable () -> Void = {
+            let current = token.value
+            guard current != .invalid else { return }
+            token.value = .invalid
+            UIApplication.shared.endBackgroundTask(current)
+        }
+        token.value = UIApplication.shared.beginBackgroundTask(withName: name) {
+            TrackLog.i("Activation", "iOS wanted its background time back before '\(name)' was done; handed back", about: nil)
+            MainActor.assumeIsolated { end() }
+        }
+        Task { @MainActor in
+            await work()
+            end()
         }
     }
 
     private func playbackIntentChanged(_ playing: Bool) {
+        LastRun.shared.note(isPlaying: playing)
         if playing {
             let becameActive = !hasActiveWidgetSession
             hasActiveWidgetSession = true
@@ -1046,6 +1096,7 @@ final class AppModel {
 
     func scenePhaseChanged(_ phase: ScenePhase) {
         isInForeground = phase == .active
+        if phase != .inactive { LastRun.shared.note(isOpen: phase == .active) }
         player.engine.slowsClock = phase == .background
         if phase == .inactive { streamFacts.flushLoudness() }
         if phase == .active {
@@ -1078,11 +1129,7 @@ final class AppModel {
         }
         if phase == .background {
             // Held open until the list is on disk: the process may be suspended a moment from now.
-            let token = UIApplication.shared.beginBackgroundTask(withName: "offline-backup")
-            Task {
-                await offlineBackup.flush()
-                UIApplication.shared.endBackgroundTask(token)
-            }
+            keepingTheAppAwake("offline-backup") { [offlineBackup] in await offlineBackup.flush() }
             if downloadsInitialized {
                 downloads.appDidEnterBackground()
             }

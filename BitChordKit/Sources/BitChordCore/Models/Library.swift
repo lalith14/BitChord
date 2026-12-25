@@ -68,8 +68,23 @@ public struct LibraryPage: Codable, Hashable, Sendable {
     /// whoever owns the library's lifecycle to finish syncing likes into ``LikeState``; never
     /// stored as page state.
     public var likedContinuation: String?
+    /// What couldn't be loaded, as opposed to being empty (see ``keeping(from:shelfOrder:)``). Not part
+    /// of a saved page.
+    public var failedParts: Set<Part> = []
 
-    public init(likedSongs: [Song], librarySongs: [Song], shelves: [HomeShelf], likedContinuation: String? = nil) {
+    public enum Part: Hashable, Sendable {
+        case likedSongs, librarySongs
+        /// By title.
+        case shelf(String)
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case likedSongs, librarySongs, shelves, likedContinuation
+    }
+
+    public init(likedSongs: [Song], librarySongs: [Song], shelves: [HomeShelf], likedContinuation: String? = nil,
+                failedParts: Set<Part> = []) {
+        self.failedParts = failedParts
         self.likedSongs = likedSongs
         self.librarySongs = librarySongs
         self.shelves = shelves
@@ -77,6 +92,23 @@ public struct LibraryPage: Codable, Hashable, Sendable {
     }
 
     public var isEmpty: Bool { likedSongs.isEmpty && librarySongs.isEmpty && shelves.isEmpty }
+
+    /// This page with the parts that failed to load taken from `old`: a dropped request must not make
+    /// somebody's albums vanish. `shelfOrder` is the order shelves are shown in.
+    public func keeping(from old: LibraryPage?, shelfOrder: [String]) -> LibraryPage {
+        guard let old, !failedParts.isEmpty else { return self }
+        var page = self
+        if failedParts.contains(.likedSongs) { page.likedSongs = old.likedSongs }
+        if failedParts.contains(.librarySongs) { page.librarySongs = old.librarySongs }
+        page.shelves += old.shelves.filter { kept in
+            failedParts.contains(.shelf(kept.title)) && !shelves.contains { $0.title == kept.title }
+        }
+        func rank(_ shelf: HomeShelf) -> Int { shelfOrder.firstIndex(of: shelf.title) ?? shelfOrder.count }
+        page.shelves = page.shelves.enumerated()
+            .sorted { (rank($0.element), $0.offset) < (rank($1.element), $1.offset) }
+            .map(\.element)
+        return page
+    }
 }
 
 /// A browsed album, artist or playlist page.

@@ -126,7 +126,9 @@ public actor ScrobbleQueue {
         isFlushing = true
         defer { isFlushing = false }
 
-        var remaining: [PendingScrobble] = []
+        // Sent or refused for good. Anything queued while a send is awaited stays: the actor takes other
+        // calls then, so what is left can't be worked out from the list this started with.
+        var settled = Set<UUID>()
         var sentCount = 0
         var lastFMBlocked = !canSendLastFM || lastFM == nil
         let token = listenBrainzToken ?? ""
@@ -136,7 +138,6 @@ public actor ScrobbleQueue {
             switch item.service {
             case .lastFM:
                 guard !lastFMBlocked, let lastFM else {
-                    remaining.append(item)
                     continue
                 }
                 let outcome = await lastFM.scrobbleOutcome(
@@ -149,16 +150,16 @@ public actor ScrobbleQueue {
                 switch outcome {
                 case .sent:
                     sentCount += 1
+                    settled.insert(item.id)
                 case .retryLater:
                     lastFMBlocked = true
-                    remaining.append(item)
                 case .rejectedPermanent:
+                    settled.insert(item.id)
                     TrackLog.w("Scrobbling", "dropped rejected queued Last.fm scrobble '\(item.title)'")
                 }
 
             case .listenBrainz:
                 guard !listenBrainzBlocked, let listenBrainz else {
-                    remaining.append(item)
                     continue
                 }
                 let durationMsOverride = item.durationSeconds.map { Int64($0) * 1_000 }
@@ -173,17 +174,18 @@ public actor ScrobbleQueue {
                 switch outcome {
                 case .sent:
                     sentCount += 1
+                    settled.insert(item.id)
                 case .retryLater:
                     listenBrainzBlocked = true
-                    remaining.append(item)
                 case .rejectedPermanent:
+                    settled.insert(item.id)
                     TrackLog.w("Scrobbling", "dropped rejected queued ListenBrainz scrobble '\(item.title)'")
                 }
             }
         }
 
-        if remaining != entries {
-            entries = remaining
+        if !settled.isEmpty {
+            entries.removeAll { settled.contains($0.id) }
             await save()
             if sentCount > 0 {
                 TrackLog.d("Scrobbling", "flushed \(sentCount) queued scrobble(s); \(entries.count) remaining")

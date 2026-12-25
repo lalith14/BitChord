@@ -114,18 +114,22 @@ public final class DiagnosticLog: @unchecked Sendable {
         message.count > limit ? String(message.prefix(limit)) + "…(\(message.count - limit) more)" : message
     }
 
-    private static let queryString = try! NSRegularExpression(pattern: #"(https?://[^\s"'<>?#]*)\?[^\s"'<>]*"#)
+    /// Everything after a link's host, and any `user:password@` before it.
+    private static let linkDetail = try! NSRegularExpression(
+        pattern: #"(?i)\b(https?://)(?:[^\s"'<>/?#@]*@)?([^\s"'<>/?#@]+)(?:[/?#][^\s"'<>]+)"#)
+    private static let linkUser = try! NSRegularExpression(pattern: #"(?i)\b(https?://)[^\s"'<>/?#@]*@"#)
     private static let secretPair = try! NSRegularExpression(
         pattern: #"(?i)\b((?:[a-z_]*(?:token|cookie|password|passwd|secret|sapisid|spdc|api[_-]?key|api[_-]?sig|authorization|session[_-]?key)|sk)["']?\s*[:=]\s*["']?)[^\s"',;&)\]}]+"#
     )
     private static let bearer = try! NSRegularExpression(pattern: #"(?i)\b(bearer|basic)\s+[A-Za-z0-9._~+/=-]+"#)
 
-    /// Takes what must not sit in a file or pasted log the owner shares: a URL's query string
-    /// (signatures and tokens ride there; a reflected `URLError` carries the whole URL),
+    /// Takes what must not sit in a file or pasted log the owner shares: all of a link but its host
+    /// (signatures and tokens ride in the query, an add-on's personal key in the path, a server's
+    /// password before the host; a reflected `URLError` carries the whole URL),
     /// `token=`/`api_key=`/`sk=`/`api_sig=`-style pairs, and bearer credentials.
     public static func scrub(_ text: String) -> String {
         var out = text
-        for (expression, template) in [(queryString, "$1?***"), (bearer, "$1 ***"), (secretPair, "$1***")] {
+        for (expression, template) in [(linkDetail, "$1$2/***"), (linkUser, "$1"), (bearer, "$1 ***"), (secretPair, "$1***")] {
             out = expression.stringByReplacingMatches(
                 in: out, range: NSRange(out.startIndex..., in: out), withTemplate: template)
         }

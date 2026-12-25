@@ -16,8 +16,8 @@ import os
 ///  - YouTube captions and the YouTube Music Lyrics tab — keyed on the playing video.
 ///  - Genius — plain text, last resort.
 ///
-/// Every enabled source is asked *at the same time*, but their answers are taken in order:
-/// the loop awaits them one at a time in that sequence, so a lower-priority source finishing
+/// The first few enabled sources are asked *at the same time*, the rest once those have missed or
+/// are taking too long, and the answers are taken in order: the loop awaits them one at a time in that sequence, so a lower-priority source finishing
 /// first never preempts one still pending ahead of it. Asked one after another instead, a
 /// miss on each source would cost its own round trip before the next was even tried, and a
 /// track with no lyrics anywhere would spend the best part of a minute finding that out.
@@ -101,6 +101,16 @@ public final class LyricsRepository: Sendable {
         preferences: LyricsPreferences,
         onEvent: (@Sendable (LyricsProviderEvent) async -> Void)? = nil
     ) async -> LyricsResult? {
+        // Found not long ago by asking these same sources: a song played every day isn't looked up
+        // everywhere every day. Reported as a live answer is, so the picker shows its row.
+        let asked = await Self.signature(of: preferences)
+        if !preferences.activeSources.isEmpty,
+           let recent = store?.recent(track.videoId, asked: asked, wantsWordSync: preferences.prioritizeSyllableSync),
+           preferences.activeSources.contains(recent.source) {
+            TrackLog.d("Lyrics", "lyrics from the copy kept on the phone (\(recent.source.rawValue)); no source was asked", about: track.videoId)
+            await onEvent?(.finished(recent.source, recent))
+            return recent
+        }
         let found = await lyrics(
             for: track,
             sources: preferences.activeSources,
@@ -109,7 +119,7 @@ public final class LyricsRepository: Sendable {
             onEvent: onEvent
         )
         if let found {
-            store?.save(found, for: track.videoId)
+            store?.save(found, for: track.videoId, asked: asked)
             return found
         }
         // Nothing came back (no connection, usually): what was found last time, if lyrics are on.
@@ -119,6 +129,22 @@ public final class LyricsRepository: Sendable {
         await onEvent?(.finished(saved.source, saved))
         return saved
     }
+
+    /// Which sources `preferences` asks, in what order, and what they are asked for. A saved answer
+    /// found under other settings doesn't stand in for a lookup.
+    private static func signature(of preferences: LyricsPreferences) async -> String {
+        let sources = preferences.sourceOrder.filter { preferences.activeSources.contains($0) }
+            + LyricsSource.allCases.filter { preferences.activeSources.contains($0) && !preferences.sourceOrder.contains($0) }
+        var parts = sources.map(\.rawValue)
+        if preferences.prioritizeSyllableSync { parts.append("words") }
+        // Spicy Lyrics answers only once verified, which is worth a fresh look.
+        if sources.contains(.spicyLyrics), await BetterLyricsConnection.shared.token != nil { parts.append("verified") }
+        return parts.joined(separator: ",")
+    }
+
+    /// How many sources are asked at once to begin with, and how long the others then wait.
+    static let firstWave = 4
+    static let secondWaveDelay: Duration = .seconds(2)
 
     /// Lyrics for `track`.
     ///
@@ -180,9 +206,16 @@ public final class LyricsRepository: Sendable {
             }
             // Genius is a plain text web scraper. To preserve bandwidth and avoid rate limits, it
             // starts lazily and is only contacted if every higher-priority source missed.
-            for source in sequence where source != .genius {
-                bag.insert(source, launch(source))
+            let eager = sequence.filter { $0 != .genius }
+            for source in eager.prefix(Self.firstWave) { bag.launch(source, launch) }
+            // Most songs are found by the first few. The others follow when the loop gets to them,
+            // or on this clock, so a slow host at the top doesn't hold everyone behind it up.
+            let rest = eager.dropFirst(Self.firstWave)
+            let secondWave = rest.isEmpty ? nil : Task {
+                guard (try? await Task.sleep(for: Self.secondWaveDelay)) != nil else { return }
+                rest.forEach { bag.launch($0, launch) }
             }
+            defer { secondWave?.cancel() }
 
             return await withTaskCancellationHandler {
                 var lineSynced: LyricsResult?
@@ -191,8 +224,8 @@ public final class LyricsRepository: Sendable {
                     if Task.isCancelled { break }
                     // Already holding a line-synced (or plain) answer: Genius has nothing to add.
                     if lineSynced != nil && source == .genius { continue }
-                    let task = bag.task(for: source) ?? bag.insert(source, launch(source))
-                    guard let found = await task.value else { continue }
+                    if rest.contains(source) { rest.forEach { bag.launch($0, launch) } }
+                    guard let task = bag.launch(source, launch), let found = await task.value else { continue }
                     if found.isWordSynced {
                         winner = found
                         break
@@ -305,24 +338,42 @@ final class LyricsISRCMemory: Sendable {
 
 /// The race's provider tasks, cancellable from a cancellation handler.
 private final class LyricsTaskBag: Sendable {
-    private let tasks = OSAllocatedUnfairLock(initialState: [(LyricsSource, Task<LyricsResult?, Never>)]())
-
-    @discardableResult
-    func insert(_ source: LyricsSource, _ task: Task<LyricsResult?, Never>) -> Task<LyricsResult?, Never> {
-        tasks.withLock { $0.append((source, task)) }
-        return task
+    private struct State {
+        var tasks: [(source: LyricsSource, task: Task<LyricsResult?, Never>)] = []
+        /// The race is over: nobody else is asked.
+        var isClosed = false
     }
 
-    func task(for source: LyricsSource) -> Task<LyricsResult?, Never>? {
-        tasks.withLock { list in list.first { $0.0 == source }?.1 }
+    private let state = OSAllocatedUnfairLock(initialState: State())
+
+    /// The task asking `source`, started now if nothing had; nil once the race is over.
+    @discardableResult
+    func launch(
+        _ source: LyricsSource,
+        _ start: @Sendable (LyricsSource) -> Task<LyricsResult?, Never>
+    ) -> Task<LyricsResult?, Never>? {
+        state.withLock { state in
+            if let running = state.tasks.first(where: { $0.source == source }) { return running.task }
+            guard !state.isClosed else { return nil }
+            let task = start(source)
+            state.tasks.append((source, task))
+            return task
+        }
+    }
+
+    private func close() -> [Task<LyricsResult?, Never>] {
+        state.withLock { state in
+            state.isClosed = true
+            return state.tasks.map(\.task)
+        }
     }
 
     func cancelAll() {
-        tasks.withLock { list in list.forEach { $0.1.cancel() } }
+        close().forEach { $0.cancel() }
     }
 
     func cancelAndDrain() async {
-        let all = tasks.withLock { list in list.map(\.1) }
+        let all = close()
         all.forEach { $0.cancel() }
         for task in all { _ = await task.value }
     }

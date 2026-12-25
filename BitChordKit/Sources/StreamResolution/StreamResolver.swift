@@ -68,6 +68,8 @@ public actor StreamResolver {
     /// that happens once.
     private var unplayable: [String: Verdict] = [:]
     private var sessionRevision: UInt64 = 0
+    /// How many times the stored sign-in was put back (see ``sessionRestored()``).
+    private var signIns = 0
     /// One walk per videoId at a time.
     private var inFlight: [String: SharedWalk<ResolvedYouTubeStream>] = [:]
 
@@ -136,8 +138,23 @@ public actor StreamResolver {
         // the first is told so without a request being sent.
         if let reason = unplayableReason(videoId) { throw StreamResolutionError.permanentlyUnplayable(reason: reason) }
 
-        return try await coalescedResolve(videoId)
+        // The account can change while a song is being looked up. That says nothing about the song, so
+        // it is looked up again with the new account rather than failed, which skipped it.
+        for _ in 0..<Self.sessionRetries {
+            do {
+                return try await coalescedResolve(videoId)
+            } catch is SessionReplaced {
+                try Task.checkCancellation()
+                TrackLog.i(Self.logCategory, "YouTube: the account changed while this song was being looked up; looking it up again with the new one",
+                           about: videoId)
+            }
+        }
+        throw StreamResolutionError.noPlayableStream(detail: "YouTube account changed")
     }
+
+    /// A walk let go of because the account it was made with was replaced.
+    private struct SessionReplaced: Error {}
+    static let sessionRetries = 3
 
     /// How many bytes the whole track is, or nil if neither the URL nor the format says. Read
     /// from the resolved URL's `clen`, falling back to the format's declared `contentLength`
@@ -181,15 +198,38 @@ public actor StreamResolver {
     /// it belonged to the session that just left.
     public func onSessionChanged() async {
         sessionRevision &+= 1
-        // Release old waiters with a retryable failure. A new request must use the new account.
-        for walk in inFlight.values {
-            walk.fulfil(.failure(StreamResolutionError.noPlayableStream(detail: "YouTube account changed")))
-        }
+        let replaced = Array(inFlight.values)
         inFlight.removeAll()
         unplayable.removeAll()
         recent.removeAll()
         await extractor.onSessionChanged()
         await visitorData.invalidate()
+        // Whoever was waiting asks again (see `resolve`), now that everything is the new account's.
+        for walk in replaced { walk.fulfil(.failure(SessionReplaced())) }
+    }
+
+    /// The stored sign-in was put back at launch. Nobody left, so nothing is thrown away: this used to
+    /// go through ``onSessionChanged()``, which cut off the first song's lookup (two songs were skipped
+    /// for it on 2026-12-25) and dropped a visitor id YouTube was accepting for a new one it refused
+    /// half the time. Only a verdict reached before the sign-in was back is asked again.
+    public func sessionRestored() async {
+        signIns += 1
+        unplayable.removeAll()
+        let visitor = await visitorData.summary
+        let running = inFlight.count
+        TrackLog.i(Self.logCategory, "YouTube: signed in as before; the visitor id (\(visitor)) and \(running) running lookup(s) are kept", about: nil)
+    }
+
+    /// The walk, and once more if it failed while the stored sign-in was still being put back.
+    private func lookUp(_ videoId: String) async throws -> ResolvedYouTubeStream {
+        let signInsBefore = signIns
+        do {
+            return try await resolveUncached(videoId)
+        } catch let error as StreamResolutionError {
+            guard signInsBefore != signIns else { throw error }
+            TrackLog.i(Self.logCategory, "YouTube: this song was asked for before the sign-in was back; asking once more", about: videoId)
+            return try await resolveUncached(videoId)
+        }
     }
 
     /// The phone moved between Wi-Fi and mobile: every way of asking gets a new hearing.
@@ -320,7 +360,11 @@ public actor StreamResolver {
                     TrackLog.w(Self.logCategory, "YouTube download: \(reason)", about: videoId)
                     throw StreamResolutionError.permanentlyUnplayable(reason: reason)
                 }
-                streamLog.warning("no downloadable copy of \(videoId, privacy: .public): \(detail, privacy: .public)")
+                streamLog.warning("no downloadable copy of \(videoId, privacy: .public): \(detail.summary, privacy: .public)")
+                if skip.isEmpty, let code = detail.connection {
+                    TrackLog.w(Self.logCategory, "YouTube download: \(detail.summary)", about: videoId)
+                    throw StreamResolutionError.connectionFailed(code)
+                }
                 if permanent != nil { checks.retryProfile = nil }
                 break clients
             }
@@ -364,10 +408,21 @@ public actor StreamResolver {
     private struct MediaChecks {
         private var denied = false
         private var otherFailure = false
+        private var refused = false
+        private var unreachable = false
+        var failureSummary: String {
+            if !unreachable { return "every client's URL was refused" }
+            return refused ? "media checks failed (refused and unreachable)" : "media checks could not reach a usable response"
+        }
+        /// Clients handed over a link and none of their servers could be reached: the connection went
+        /// between the answer and the audio.
+        var onlyUnreachable: Bool { unreachable && !refused && !denied }
         var retryProfile: String?
         var signedInDenied: Bool { denied && !otherFailure }
 
         mutating func record(_ check: StreamURLProbe.Check, for stream: ExtractedStream) {
+            if check.verdict == .refused { refused = true }
+            if check.verdict == .unreachable { unreachable = true }
             if stream.usedAccount && check.statusCode == 403 {
                 denied = true
             } else if check.verdict != .ok {
@@ -432,7 +487,7 @@ public actor StreamResolver {
         Task {
             let result: Result<ResolvedYouTubeStream, Error>
             do {
-                let stream = try await self.resolveUncached(videoId)
+                let stream = try await self.lookUp(videoId)
                 // Remembered by the walk itself, before it stops being in flight, so no caller
                 // can slip between the two and start a second walk — and a result nobody is
                 // waiting for any more (read-ahead the queue moved past) still warms the cache.
@@ -535,14 +590,21 @@ public actor StreamResolver {
                     streamLog.warning("\(videoId, privacy: .public) is not playable: \(reason, privacy: .public); not asking again for \(Int(self.configuration.unplayableTTL / 60)) minutes")
                     throw StreamResolutionError.permanentlyUnplayable(reason: reason)
                 }
-                streamLog.warning("resolve failed for \(videoId, privacy: .public): \(detail, privacy: .public)")
-                TrackLog.w(Self.logCategory, "YouTube: no client could play it (\(Int(now().timeIntervalSince(started) * 1000))ms): \(detail)",
+                streamLog.warning("resolve failed for \(videoId, privacy: .public): \(detail.summary, privacy: .public)")
+                let lost: URLError.Code? = checks.onlyUnreachable ? URLError.Code.networkConnectionLost : sawStream ? nil : detail.connection
+                if let code = lost {
+                    TrackLog.w(Self.logCategory, "YouTube: the connection failed, not the song (\(Int(now().timeIntervalSince(started) * 1000))ms): "
+                        + detail.summary, about: videoId)
+                    throw StreamResolutionError.connectionFailed(code)
+                }
+                TrackLog.w(Self.logCategory, "YouTube: no client could play it (\(Int(now().timeIntervalSince(started) * 1000))ms): \(detail.summary)",
                            about: videoId)
-                throw StreamResolutionError.noPlayableStream(detail: detail)
+                throw StreamResolutionError.noPlayableStream(detail: detail.summary)
             }
         }
         if let warmingUp, let stream = await waitOut(warmingUp, videoId: videoId, started: started) { return stream }
-        throw StreamResolutionError.noPlayableStream(detail: "every client's URL was refused")
+        if checks.onlyUnreachable { throw StreamResolutionError.connectionFailed(.networkConnectionLost) }
+        throw StreamResolutionError.noPlayableStream(detail: checks.failureSummary)
     }
 
     /// The embedded player's URL asked again until it serves: now, then up to
