@@ -60,7 +60,7 @@ protocol CollectionsService: AnyObject {
         _ tracks: [SpotifyImportTrack],
         language: String?,
         onProgress: @MainActor @Sendable (Int, Int) -> Void
-    ) async -> (songs: [Song], unmatched: [SpotifyImportTrack])
+    ) async -> SpotifyMatchedTracks
     var localPlaylists: [LocalPlaylistStore.LocalPlaylist] { get }
     func suggestionStations(for seeds: [String]) async -> [[Song]]
     func appendLocalSong(_ song: Song, to browseId: String) throws
@@ -134,8 +134,8 @@ extension CollectionsService {
         _ tracks: [SpotifyImportTrack],
         language: String?,
         onProgress: @MainActor @Sendable (Int, Int) -> Void
-    ) async -> (songs: [Song], unmatched: [SpotifyImportTrack]) {
-        ([], tracks)
+    ) async -> SpotifyMatchedTracks {
+        SpotifyMatchedTracks(unmatched: tracks)
     }
     var localPlaylists: [LocalPlaylistStore.LocalPlaylist] { [] }
     func suggestionStations(for seeds: [String]) async -> [[Song]] { [] }
@@ -227,7 +227,7 @@ final class LiveCollectionsService: CollectionsService {
         _ tracks: [SpotifyImportTrack],
         language: String?,
         onProgress: @MainActor @Sendable (Int, Int) -> Void
-    ) async -> (songs: [Song], unmatched: [SpotifyImportTrack]) {
+    ) async -> SpotifyMatchedTracks {
         await SpotifyTrackMatcher.resolveImportedTracks(tracks, language: language, using: repository, onProgress: onProgress)
     }
     var localPlaylists: [LocalPlaylistStore.LocalPlaylist] { localPlaylistStore().playlists }

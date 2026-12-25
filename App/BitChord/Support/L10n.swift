@@ -2385,4 +2385,6 @@ enum L10n {
     }
     /// %1$d track(s) couldn't be matched on YouTube Music:
     static func spotifyImportUnmatched(_ count: Int) -> String { String(format: tr("spotify_import_unmatched"), locale: LanguageBundle.locale, count) }
+    /// Not sure about these: saved the closest match (%1$d)
+    static func spotifyImportUnsure(_ count: Int) -> String { String(format: tr("spotify_import_unsure"), locale: LanguageBundle.locale, count) }
 }
