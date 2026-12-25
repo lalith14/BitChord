@@ -402,9 +402,12 @@ public final class YTMusicRepository: Sendable {
     public func resolveAudio(for song: Song, using matcher: some SongVersionMatching) async -> Song {
         guard song.isVideo else { return song }
         if let cached = await caches.audioVersion(song.videoId) { return cached }
+        var everySearchAnswered = true
         for query in matcher.searchQueries(for: song) {
             guard !Task.isCancelled else { return song }
-            let candidates = ((try? await search(query: query, filter: .songs)) ?? []).compactMap { result -> Song? in
+            let results = try? await search(query: query, filter: .songs)
+            if results == nil { everySearchAnswered = false }
+            let candidates = (results ?? []).compactMap { result -> Song? in
                 if case .track(let found) = result, !found.isVideo, !found.isPodcast, found.videoId != song.videoId { return found }
                 return nil
             }
@@ -423,6 +426,8 @@ public final class YTMusicRepository: Sendable {
         }
         guard !Task.isCancelled else { return song }
         DebugLog.w(Self.log, "audio switch: no official song match for '\(song.title)' by '\(song.artist)'")
+        // A search that failed says nothing about what YouTube has: the next play asks again.
+        guard everySearchAnswered else { return song }
         await caches.storeAudioVersion(song, for: song.videoId)
         return song
     }
@@ -432,8 +437,11 @@ public final class YTMusicRepository: Sendable {
     public func resolveVideo(for song: Song, using matcher: some SongVersionMatching) async -> Song? {
         guard !song.isVideo else { return nil }
         if let cached = await caches.videoVersion(song.videoId) { return cached.song }
+        var everySearchAnswered = true
         for query in matcher.searchQueries(for: song) {
-            let candidates = ((try? await search(query: query, filter: .videos)) ?? []).compactMap { result -> Song? in
+            let results = try? await search(query: query, filter: .videos)
+            if results == nil { everySearchAnswered = false }
+            let candidates = (results ?? []).compactMap { result -> Song? in
                 if case .track(let found) = result { return found }
                 return nil
             }
@@ -444,6 +452,7 @@ public final class YTMusicRepository: Sendable {
             }
         }
         DebugLog.w(Self.log, "video switch: no video match for '\(song.title)' by '\(song.artist)'")
+        guard everySearchAnswered else { return nil }
         await caches.storeVideoVersion(nil, for: song.videoId)
         return nil
     }
@@ -510,7 +519,8 @@ public final class YTMusicRepository: Sendable {
     ///
     /// YouTube Music has no single "my library" feed: Liked Music is the `LM` auto-playlist, library
     /// songs are a separate feed, and every saved collection has its own browse id. They're fetched
-    /// in parallel, and a feed that fails or is simply empty is dropped rather than failing the page.
+    /// in parallel. An empty feed is dropped; one that fails is named in ``LibraryPage/failedParts``,
+    /// so whoever shows the page can keep what it had, and fails the page only when nothing came back.
     ///
     /// Liked Music is read one page at a time: the first page fills the Library tab and seeds
     /// ``LikeState``; the rest is synced in the background with ``syncLikedMusic(from:loadNext:)``
@@ -518,31 +528,52 @@ public final class YTMusicRepository: Sendable {
     /// liked without holding this page open.
     public func library() async throws -> LibraryPage {
         try await call("library") {
-            async let liked = try? self.browseSongs(browseId: Self.likedMusicBrowseId)
-            async let added = (try? self.songsPaged(Self.librarySongsBrowseId)) ?? []
-            let shelves = await withTaskGroup(of: (Int, HomeShelf).self) { group -> [HomeShelf] in
+            async let liked = Self.outcome { try await self.browseSongs(browseId: Self.likedMusicBrowseId) }
+            async let added = Self.outcome { try await self.songsPaged(Self.librarySongsBrowseId) }
+            let feeds = await withTaskGroup(of: (Int, Result<[ShelfItem], Error>).self) { group in
                 for (index, feed) in Self.libraryFeeds.enumerated() {
-                    group.addTask {
-                        (index, HomeShelf(title: feed.title, items: (try? await self.itemsPaged(feed.browseId)) ?? []))
-                    }
+                    group.addTask { (index, await Self.outcome { try await self.itemsPaged(feed.browseId) }) }
                 }
-                var collected: [(Int, HomeShelf)] = []
+                var collected: [(Int, Result<[ShelfItem], Error>)] = []
                 for await result in group { collected.append(result) }
-                return collected.sorted { $0.0 < $1.0 }.map(\.1).filter { !$0.items.isEmpty }
+                return collected.sorted { $0.0 < $1.0 }
             }
-            let likedPage = await liked
+            var failed = Set<LibraryPage.Part>()
+            var fault: Error?
+            func value<T>(_ result: Result<T, Error>, _ part: LibraryPage.Part) -> T? {
+                switch result {
+                case .success(let value): return value
+                case .failure(let error):
+                    failed.insert(part)
+                    fault = fault ?? error
+                    return nil
+                }
+            }
+            let shelves = feeds.map { index, result in
+                let title = Self.libraryFeeds[index].title
+                return HomeShelf(title: title, items: value(result, .shelf(title)) ?? [])
+            }.filter { !$0.items.isEmpty }
+            let likedPage = value(await liked, .likedSongs)
+            let librarySongs = value(await added, .librarySongs) ?? []
             let likedSongs = likedPage?.songs ?? []
             let likedIds = Set(likedSongs.map(\.videoId))
             await self.seedLiked(likedIds)
+            // Nothing at all, and not because there is nothing: that is a failure, not an empty library.
+            if likedSongs.isEmpty, librarySongs.isEmpty, shelves.isEmpty, let fault { throw fault }
             return LibraryPage(
                 likedSongs: likedSongs,
                 // Thumbs-up'd tracks are also in the library feed; only what Liked Music doesn't
                 // already cover is worth a second section.
-                librarySongs: await added.filter { !likedIds.contains($0.videoId) },
+                librarySongs: librarySongs.filter { !likedIds.contains($0.videoId) },
                 shelves: shelves,
-                likedContinuation: likedPage?.continuation
+                likedContinuation: likedPage?.continuation,
+                failedParts: failed
             )
         }
+    }
+
+    private static func outcome<T: Sendable>(_ work: @Sendable () async throws -> T) async -> Result<T, Error> {
+        do { return .success(try await work()) } catch { return .failure(error) }
     }
 
     /// Finishes syncing the liked collection into ``LikeState``, following `firstToken` page by page

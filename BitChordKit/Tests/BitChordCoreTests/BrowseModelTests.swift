@@ -6,6 +6,21 @@ import XCTest
 final class BrowseModelTests: XCTestCase {
     // MARK: BrowseType.of (BrowseTypeTest.kt)
 
+    func testAPartThatFailedToLoadIsKeptFromThePageBefore() {
+        func shelf(_ title: String, _ id: String) -> HomeShelf {
+            HomeShelf(title: title, items: [ShelfItem(title: id, subtitle: "", thumbnailUrl: nil, videoId: nil, browseId: id)])
+        }
+        let order = ["Playlists", "Albums", "Artists"]
+        let song = Song(videoId: "a", title: "A", artist: "X")
+        let old = LibraryPage(likedSongs: [song], librarySongs: [song], shelves: [shelf("Playlists", "old"), shelf("Albums", "old"), shelf("Artists", "old")])
+        let new = LibraryPage(likedSongs: [], librarySongs: [], shelves: [shelf("Playlists", "new")], failedParts: [.likedSongs, .shelf("Albums")])
+        let merged = new.keeping(from: old, shelfOrder: order)
+        XCTAssertEqual(merged.likedSongs, [song], "it failed, so the last answer stands")
+        XCTAssertEqual(merged.librarySongs, [], "it answered: there are none")
+        XCTAssertEqual(merged.shelves, [shelf("Playlists", "new"), shelf("Albums", "old")], "in order, and the emptied one gone")
+        XCTAssertEqual(new.keeping(from: nil, shelfOrder: order), new)
+    }
+
     func testResolvesVLOLAKAndOLAKAlbumReleaseIdsAsAlbums() {
         XCTAssertEqual(BrowseType.of(browseId: "VLOLAK5uy_kX123456789"), .album)
         XCTAssertEqual(BrowseType.of(browseId: "OLAK5uy_kX123456789"), .album)

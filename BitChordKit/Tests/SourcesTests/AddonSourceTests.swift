@@ -601,6 +601,12 @@ final class AddonSourceTests: XCTestCase {
         XCTAssertEqual(AddonClient.retryAfter(nil, attempt: 0), 0.5)
         XCTAssertEqual(AddonClient.retryAfter(nil, attempt: 1), 1)
         XCTAssertEqual(AddonClient.retryAfter("600", attempt: 0), 8)
+        // It may also be a date.
+        let now = Date(timeIntervalSince1970: 1_445_412_420)
+        XCTAssertEqual(AddonClient.stated("Wed, 21 Oct 2015 07:28:00 GMT", now: now), 60)
+        XCTAssertEqual(AddonClient.stated(" 120 ", now: now), 120)
+        XCTAssertNil(AddonClient.stated("soon", now: now))
+        XCTAssertNil(AddonClient.stated(nil, now: now))
     }
 
     // MARK: Fallback quality inference

@@ -310,7 +310,7 @@ final class DriveDownloadsBackup {
                 statusText = nil
                 return
             }
-            let token = try await DriveBackupManager.shared.accessToken(requiringFileScope: true, interactive: interactive)
+            var token = try await DriveBackupManager.shared.accessToken(requiringFileScope: true, interactive: interactive)
             flushedToken = token
             guard let folders = try await resolveFolders(token: token, createIfMissing: true),
                   let downloadsFolderId = folders.downloadsId,
@@ -380,6 +380,10 @@ final class DriveDownloadsBackup {
 
             for (index, item) in localTracks.enumerated() {
                 try Task.checkCancellation()
+                // Google's tokens last an hour and a large library takes longer: the same one while it
+                // is good, a new one after that.
+                token = try await DriveBackupManager.shared.accessToken(requiringFileScope: true, interactive: interactive)
+                flushedToken = token
                 let record = item.primary
                 completedCount = index
 
@@ -571,7 +575,7 @@ final class DriveDownloadsBackup {
         do {
             try Task.checkCancellation()
             try library.store.prepare()
-            let token = try await DriveBackupManager.shared.accessToken(requiringFileScope: true, interactive: true)
+            var token = try await DriveBackupManager.shared.accessToken(requiringFileScope: true, interactive: true)
             try Task.checkCancellation()
             guard let folders = try await resolveFolders(token: token, createIfMissing: false),
                   let downloadsFolderId = folders.downloadsId else {
@@ -606,6 +610,7 @@ final class DriveDownloadsBackup {
 
             for (index, entry) in missingEntries.enumerated() {
                 try Task.checkCancellation()
+                token = try await DriveBackupManager.shared.accessToken(requiringFileScope: true, interactive: true)
                 completedCount = index
                 statusText = "Restoring \(index + 1)/\(missingEntries.count): \(entry.record.title)"
 
