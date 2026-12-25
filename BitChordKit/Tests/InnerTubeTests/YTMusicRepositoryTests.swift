@@ -341,6 +341,26 @@ final class YTMusicRepositoryTests: XCTestCase {
         ])
     }
 
+    /// One feed failing is told apart from one being empty; all of them failing is an error, not an
+    /// empty library.
+    func testALibraryPartThatFailsIsNamed() async throws {
+        try await signIn()
+        stub.stub.register(host: "music.youtube.com", path: "/youtubei/v1/browse", response: .failure(.notConnectedToInternet))
+        do {
+            _ = try await repository.library()
+            XCTFail("nothing loaded, so nothing can be said about the library")
+        } catch {}
+
+        try stub.onBrowse("VLLM", fixture: "signed_in/liked_music.json")
+        try stub.onBrowse("FEmusic_liked_videos", fixture: "signed_in/library_songs.json")
+        for empty in ["FEmusic_liked_playlists", "FEmusic_library_corpus_track_artists", "FEmusic_library_corpus_artists", "FEmusic_library_non_music_audio_list"] {
+            try stub.onBrowse(empty, fixture: "signed_in/library_empty.json")
+        }
+        let partial = try await repository.library()
+        XCTAssertEqual(partial.failedParts, [.shelf("Albums")])
+        XCTAssertFalse(partial.likedSongs.isEmpty)
+    }
+
     func testUserPlaylistsArePagedAndFiltered() async throws {
         try await signIn()
         try stub.onBrowse("FEmusic_liked_playlists", fixture: "signed_in/library_playlists.json")
@@ -509,6 +529,24 @@ final class YTMusicRepositoryTests: XCTestCase {
         XCTAssertNil(none)
         _ = await repository.resolveVideo(for: track, using: TitleMatcher())
         XCTAssertEqual(stub.requests(to: "search").count, 1)
+    }
+
+    /// A dropped connection is not "YouTube has no such version".
+    func testAFailedSearchIsNotRememberedAsNoVersion() async throws {
+        let video = Song(videoId: "a5uQMwRMHcs", title: "Instant Crush", artist: "Daft Punk", isVideo: true)
+        let track = Song(videoId: "khnokW3Mw24", title: "No such video", artist: "Nobody")
+        stub.stub.register(host: "music.youtube.com", path: "/youtubei/v1/search", response: .failure(.networkConnectionLost))
+        let unchanged = await repository.resolveAudio(for: video, using: TitleMatcher())
+        XCTAssertEqual(unchanged, video)
+        let nothing = await repository.resolveVideo(for: track, using: TitleMatcher())
+        XCTAssertNil(nothing)
+
+        try stub.on("search", fixture: "search_songs.json")
+        let found = await repository.resolveAudio(for: video, using: TitleMatcher())
+        XCTAssertEqual(found.videoId, "khnokW3Mw24", "asked again once there is a connection")
+        let before = stub.requests(to: "search").count
+        _ = await repository.resolveVideo(for: track, using: TitleMatcher())
+        XCTAssertEqual(stub.requests(to: "search").count, before + 1)
     }
 
     // MARK: - Samples

@@ -502,7 +502,7 @@ final class AddonClient: @unchecked Sendable {
             throw failure
         case 429:
             let header = (response as? HTTPURLResponse)?.value(forHTTPHeaderField: "Retry-After")
-            let stated = header.flatMap { Double($0.trimmingCharacters(in: .whitespaces)) }
+            let stated = Self.stated(header)
             let rest = min(max(stated ?? 0, Self.restAfterRateLimit), Self.restAfterRateLimitCap)
             let until = Date().addingTimeInterval(rest)
             rests.rest(restName, until: until)
@@ -521,8 +521,19 @@ final class AddonClient: @unchecked Sendable {
     }
 
     /// Seconds to wait after a 429, from the header when it sent one.
+    /// What a `Retry-After` asks for, in seconds from `now`: it comes as a number or as a date.
+    static func stated(_ header: String?, now: Date = Date()) -> TimeInterval? {
+        guard let text = header?.trimmingCharacters(in: .whitespaces), !text.isEmpty else { return nil }
+        if let seconds = Double(text) { return seconds.isFinite ? seconds : nil }
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = TimeZone(identifier: "GMT")
+        formatter.dateFormat = "EEE, dd MMM yyyy HH:mm:ss zzz"
+        return formatter.date(from: text).map { $0.timeIntervalSince(now) }
+    }
+
     static func retryAfter(_ header: String?, attempt: Int) -> TimeInterval {
-        let stated = header.flatMap { Double($0.trimmingCharacters(in: .whitespaces)) }
+        let stated = Self.stated(header)
         let backoff = backoffBase * Double(1 << attempt)
         return min(max(stated ?? backoff, backoffBase), backoffCap)
     }

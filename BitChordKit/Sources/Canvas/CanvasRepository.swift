@@ -57,6 +57,8 @@ public actor CanvasRepository {
     struct Entry: Sendable {
         var artwork: CanvasArtwork?
         var withAlbum: Bool
+        /// Set on a miss reached while a service couldn't be: it stands only until then.
+        var askAgainAt: Date? = nil
 
         /// Whether this answer can stand in for a lookup that now knows `withAlbum`.
         /// A hit is a hit — the album could only have confirmed it. A miss stands too, unless
@@ -226,9 +228,22 @@ public actor CanvasRepository {
         spotifyEnabled ? "\(base)|spotifyFirst=\(spotifyFirst)" : "\(base)|spotifyDisabled"
     }
 
+    /// When a miss for `song` is due to be looked into again (tests).
+    func askAgainAt(for song: Song) -> Date? {
+        cache.first { $0.key.hasPrefix("song|\(song.videoId)|") }?.value.askAgainAt
+    }
+
+    /// How long a miss stands when a service couldn't be reached: long enough that a service that is
+    /// down isn't asked at every song, short enough that the connection coming back is noticed.
+    static let faultyMissLife: TimeInterval = 10 * 60
+
     private func resolve(
         key: String, withAlbum: Bool, spotifyEnabled: Bool, lookUp: @escaping @Sendable () async -> CanvasArtwork?
     ) async -> CanvasArtwork? {
+        if let until = cache[key]?.askAgainAt, Date() >= until {
+            cache[key] = nil
+            recency.removeAll { $0 == key }
+        }
         if let entry = cache[key], entry.isReusable(nowWithAlbum: withAlbum) {
             touch(key)
             return entry.artwork
@@ -239,14 +254,17 @@ public actor CanvasRepository {
         }
         let id = UUID()
         let task = Task { () -> CanvasArtwork? in
-            let found = await lookUp()
+            let faults = CanvasLookupFaults()
+            let found = await CanvasLookupFaults.$current.withValue(faults) { await lookUp() }
             // A policy change can interrupt a fallback. Don't cache that partial result
             // as a miss, or a later opt-in would keep skipping Spotify for this track.
             guard await self.spotify.isEnabled() == spotifyEnabled else {
                 if self.inFlight[key]?.id == id { self.inFlight[key] = nil }
                 return nil
             }
-            self.settle(key: key, id: id, entry: Entry(artwork: found, withAlbum: withAlbum))
+            self.settle(key: key, id: id, entry: Entry(
+                artwork: found, withAlbum: withAlbum,
+                askAgainAt: found == nil && faults.any ? Date().addingTimeInterval(Self.faultyMissLife) : nil))
             return found
         }
         inFlight[key] = InFlight(id: id, task: task, withAlbum: withAlbum)
