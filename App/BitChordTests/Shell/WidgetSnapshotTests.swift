@@ -6,6 +6,21 @@ import XCTest
 /// The widget's now-playing snapshot in the App Group (PORTING.md "Home-screen widgets", app side).
 @MainActor
 final class WidgetSnapshotTests: XCTestCase {
+    /// iOS closing the app leaves "playing" behind. Once the song would have ended, the widget stops
+    /// believing it.
+    func testASongThatWouldHaveEndedIsShownPaused() {
+        let start = Date()
+        var snapshot = NowPlayingSnapshot(videoId: "v", title: "T", artist: "A", isPlaying: true, isLiked: false, shuffleEnabled: false,
+                                          repeatMode: "OFF", hasNext: true, hasPrevious: false, positionMs: 60_000, durationMs: 200_000, updatedAt: start)
+        XCTAssertEqual(snapshot.settled(at: start.addingTimeInterval(100)), snapshot, "still playing")
+        XCTAssertEqual(snapshot.settled(at: start.addingTimeInterval(145)), snapshot, "the next song may be a moment away")
+        let left = snapshot.settled(at: start.addingTimeInterval(3_600))
+        XCTAssertFalse(left.isPlaying)
+        XCTAssertEqual(left.positionMs, 200_000)
+        snapshot.isPlaying = false
+        XCTAssertEqual(snapshot.settled(at: start.addingTimeInterval(3_600)), snapshot)
+    }
+
     func testPlayingWritesWhatTheWidgetShows() async throws {
         let suite = "bitchord.shell.widget.\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))

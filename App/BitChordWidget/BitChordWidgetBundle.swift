@@ -293,7 +293,7 @@ struct NowPlayingStaticProvider: TimelineProvider {
 
     func getTimeline(in context: Context, completion: @escaping (Timeline<NowPlayingStyleEntry>) -> Void) {
         let now = Date()
-        let liveSnapshot = NowPlayingSnapshot.load()
+        let liveSnapshot = NowPlayingSnapshot.load()?.settled(at: now)
         let art = WidgetArt.load(for: liveSnapshot)
         let style = WidgetStyle.loadPreferred()
 
@@ -311,8 +311,7 @@ struct NowPlayingStaticProvider: TimelineProvider {
         let status = liveSnapshot?.playbackStatus
         let activelyPlaying = (status != "resolving" && status != "buffering" && status != "failed" && status != "ended")
         if let snap = liveSnapshot, snap.isPlaying, snap.durationMs > 0, activelyPlaying {
-            let elapsedAtNow = max(0, Double(snap.positionMs) / 1_000 + max(0, now.timeIntervalSince(snap.updatedAt)))
-            let remainingSeconds = max(0, Double(snap.durationMs) / 1_000 - elapsedAtNow)
+            let remainingSeconds = max(0, Double(snap.durationMs) / 1_000 - snap.elapsed(at: now))
             let stepSeconds: TimeInterval = 8
             let stepsNeeded = max(1, Int(ceil(remainingSeconds / stepSeconds)) + 1)
             let count = min(12, stepsNeeded)
@@ -324,7 +323,9 @@ struct NowPlayingStaticProvider: TimelineProvider {
                     style: style
                 )
             }
-            completion(Timeline(entries: entries, policy: .atEnd))
+            // At the end of the song there is nothing left to step through: leave the app a moment to
+            // write the next one rather than ask again at once.
+            completion(Timeline(entries: entries, policy: remainingSeconds > 0 ? .atEnd : .after(now.addingTimeInterval(20))))
             return
         }
 
@@ -386,7 +387,7 @@ struct LockNowPlayingStaticProvider: TimelineProvider {
 
     func getTimeline(in context: Context, completion: @escaping (Timeline<LockNowPlayingStyleEntry>) -> Void) {
         let now = Date()
-        let liveSnapshot = NowPlayingSnapshot.load()
+        let liveSnapshot = NowPlayingSnapshot.load()?.settled(at: now)
         let art = context.family == .accessoryInline ? nil : WidgetArt.loadCompact(for: liveSnapshot)
         let lockStyle = LockWidgetStyle.loadPreferred()
 
@@ -394,8 +395,7 @@ struct LockNowPlayingStaticProvider: TimelineProvider {
         let status = liveSnapshot?.playbackStatus
         let activelyPlaying = (status != "resolving" && status != "buffering" && status != "failed" && status != "ended")
         if let snap = liveSnapshot, snap.isPlaying, snap.durationMs > 0, activelyPlaying {
-            let elapsedAtNow = max(0, Double(snap.positionMs) / 1_000 + max(0, now.timeIntervalSince(snap.updatedAt)))
-            let remainingSeconds = max(0, Double(snap.durationMs) / 1_000 - elapsedAtNow)
+            let remainingSeconds = max(0, Double(snap.durationMs) / 1_000 - snap.elapsed(at: now))
             let stepSeconds: TimeInterval = 10
             let stepsNeeded = max(1, Int(ceil(remainingSeconds / stepSeconds)) + 1)
             let count = min(12, stepsNeeded)
@@ -407,7 +407,9 @@ struct LockNowPlayingStaticProvider: TimelineProvider {
                     lockStyle: lockStyle
                 )
             }
-            completion(Timeline(entries: entries, policy: .atEnd))
+            // At the end of the song there is nothing left to step through: leave the app a moment to
+            // write the next one rather than ask again at once.
+            completion(Timeline(entries: entries, policy: remainingSeconds > 0 ? .atEnd : .after(now.addingTimeInterval(20))))
             return
         }
 
