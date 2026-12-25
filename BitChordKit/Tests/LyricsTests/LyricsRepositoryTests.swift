@@ -44,6 +44,78 @@ final class LyricsProviderPriorityTests: XCTestCase {
         XCTAssertNil(disabled, "lyrics switched off stay off")
     }
 
+    /// A song played every day is looked up once in a while, not at every play.
+    func testARecentCopyIsUsedWithoutAskingAnyone() async throws {
+        let directory = FileManager.default.temporaryDirectory.appending(path: "lyrics-recent-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = LyricsDiskStore(directory: directory)
+        func ask(_ provider: FakeLyricsProvider, _ preferences: LyricsPreferences = LyricsPreferences(), onEvent: (@Sendable (LyricsProviderEvent) async -> Void)? = nil) async -> LyricsResult? {
+            var all = [LyricsSource: any LyricsProvider]()
+            for source in LyricsSource.allCases { all[source] = FakeLyricsProvider(lines: nil) }
+            all[.betterLyrics] = provider
+            return await LyricsRepository(session: StubURLProtocol.session { _ in nil }.0, overrides: all, identifier: NoIdentifier(), store: store)
+                .lyrics(for: track, preferences: preferences, onEvent: onEvent)
+        }
+        let first = FakeLyricsProvider(lines: wordSynced("one"))
+        _ = await ask(first)
+        XCTAssertEqual(first.calls, 1)
+
+        let second = FakeLyricsProvider(lines: wordSynced("two"))
+        let log = LyricsEventLog()
+        let again = await ask(second, onEvent: log.handler)
+        XCTAssertEqual(again?.lines.map(\.text), ["one"])
+        XCTAssertEqual(second.calls, 0, "nobody is asked again")
+        XCTAssertEqual(log.events.count, 1, "the picker is told whose lines these are")
+
+        // Other settings are another question.
+        var fewer = LyricsPreferences()
+        fewer.enabledSources.remove(.kuGou)
+        let changed = FakeLyricsProvider(lines: wordSynced("three"))
+        _ = await ask(changed, fewer)
+        XCTAssertEqual(changed.calls, 1)
+    }
+
+    func testASavedCopyIsRecentForAsLongAsItIsWorth() {
+        let directory = FileManager.default.temporaryDirectory.appending(path: "lyrics-age-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = LyricsDiskStore(directory: directory)
+        let day: TimeInterval = 86_400
+        let now = Date()
+        func recent(_ lines: [LyricLine], daysOld: Double, wantsWordSync: Bool) -> Bool {
+            store.save(LyricsResult(source: .lrcLib, lines: lines), for: "v", asked: "a", at: now.addingTimeInterval(-daysOld * day))
+            return store.recent("v", asked: "a", wantsWordSync: wantsWordSync, now: now) != nil
+        }
+        XCTAssertTrue(recent(wordSynced("w"), daysOld: 13, wantsWordSync: true))
+        XCTAssertFalse(recent(wordSynced("w"), daysOld: 15, wantsWordSync: true))
+        XCTAssertTrue(recent(lineSynced("l"), daysOld: 13, wantsWordSync: false))
+        XCTAssertFalse(recent(lineSynced("l"), daysOld: 4, wantsWordSync: true), "word timings may have turned up")
+        XCTAssertFalse(recent([LyricLine(timeMs: 0, text: "plain")], daysOld: 0, wantsWordSync: false), "timed lines may have")
+        XCTAssertFalse(recent(lineSynced("l"), daysOld: -1, wantsWordSync: false), "a clock that was put back")
+    }
+
+    /// The first few usually know: the rest are asked only when those don't.
+    func testTheRestAreAskedOnlyWhenTheFirstFewDontAnswer() async throws {
+        let order = LyricsSource.allCases.filter { $0 != .genius }
+        let last = try XCTUnwrap(order.last)
+        let early = FakeLyricsProvider(lines: lineSynced("early")), late = FakeLyricsProvider(lines: lineSynced("late"))
+        let hit = await repository([order[1]: early, last: late]).lyrics(for: track, sources: Set(order), order: order)
+        XCTAssertEqual(hit?.source, order[1])
+        XCTAssertEqual(late.calls, 0)
+
+        let start = Date()
+        let miss = await repository([last: late]).lyrics(for: track, sources: Set(order), order: order)
+        XCTAssertEqual(miss?.source, last)
+        XCTAssertLessThan(Date().timeIntervalSince(start), 1, "misses don't wait for the clock")
+
+        // One slow host at the top holds the others up for a moment only.
+        let slow = FakeLyricsProvider(lines: lineSynced("slow"), delay: 3)
+        let started = Date()
+        let patient = await repository([order[0]: slow, last: late]).lyrics(for: track, sources: Set(order), order: order)
+        XCTAssertEqual(patient?.source, order[0], "order still decides")
+        XCTAssertLessThan(Date().timeIntervalSince(started), 4)
+        XCTAssertEqual(late.calls, 2, "asked meanwhile")
+    }
+
     func testTheHighestPrioritySourceThatAnswersWins() async throws {
         let repo = repository([.lrcLib: FakeLyricsProvider(lines: lineSynced("from lrclib")), .kuGou: FakeLyricsProvider(lines: lineSynced("from kugou"))])
         let result = await repo.lyrics(for: track, sources: [.lrcLib, .kuGou], order: [.kuGou, .lrcLib])
