@@ -167,6 +167,10 @@ public enum StillCoverClip {
             for index in 0..<frames {
                 // Offline writing is ready at once; this only waits out a busy encoder.
                 while !input.isReadyForMoreMediaData {
+                    // One that failed never gets ready again: waited for, it was asked 500 times a second for good.
+                    guard writer.status == .writing else {
+                        throw WriteError.writer(writer.error?.localizedDescription ?? "the encoder stopped")
+                    }
                     try await Task.sleep(nanoseconds: 2_000_000)
                 }
                 try Task.checkCancellation()

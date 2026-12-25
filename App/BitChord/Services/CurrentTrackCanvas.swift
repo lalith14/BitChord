@@ -446,6 +446,9 @@ final class CurrentTrackCanvas {
                 try await StillCoverClip.write(image, to: destination)
                 return true
             } catch {
+                if !(error is CancellationError), !Task.isCancelled {
+                    TrackLog.w("Canvas", "a moving cover made from the still one was given up on; the plain cover stays", error: error, about: nil)
+                }
                 return false
             }
         }
