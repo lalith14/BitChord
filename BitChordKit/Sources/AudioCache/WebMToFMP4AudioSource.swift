@@ -498,6 +498,11 @@ enum WebMParser {
         let durationSeconds = rawDuration > 0
             ? (rawDuration * Double(timestampScaleNs) / 1_000_000_000.0)
             : Double(cues.last!.timeTicks) * Double(timestampScaleNs) / 1_000_000_000.0
+        let lastCueSeconds = Double(cues.map(\.timeTicks).max() ?? 0) * Double(timestampScaleNs) / 1_000_000_000.0
+        // Longer than a week, or not a number: the times below couldn't be written out.
+        guard max(durationSeconds, lastCueSeconds) < 604_800, !durationSeconds.isNaN else {
+            throw AudioCacheError.badResponse("Implausible WebM duration")
+        }
 
         return Metadata(
             segmentDataOffset: segDataOffset,
@@ -532,7 +537,7 @@ enum WebMParser {
             let end = child.unknownSize ? clusterEnd : min(clusterEnd, child.dataStart + Int(child.size))
             switch child.id {
             case ID.simpleBlock:
-                let payload = data.subdata(in: child.dataStart..<end)
+                let payload = bytes(data, child.dataStart, end)
                 extractBlockFrames(payload, trackNumber: opusTrackNumber, blockDurationTicks: nil, into: &frames)
             case ID.blockGroup:
                 var blockPayload: Data?
@@ -542,9 +547,9 @@ enum WebMParser {
                     guard let gc = readElementHeader(in: data, at: gp) else { break }
                     let ge = gc.unknownSize ? end : min(end, gc.dataStart + Int(gc.size))
                     if gc.id == ID.block {
-                        blockPayload = data.subdata(in: gc.dataStart..<ge)
+                        blockPayload = bytes(data, gc.dataStart, ge)
                     } else if gc.id == ID.blockDuration {
-                        blockDuration = readUnsignedInt(in: data.subdata(in: gc.dataStart..<ge))
+                        blockDuration = readUnsignedInt(in: bytes(data, gc.dataStart, ge))
                     }
                     guard !gc.unknownSize else { break }
                     gp = ge
@@ -552,7 +557,7 @@ enum WebMParser {
                 if let blockPayload {
                     let durationSamples = blockDuration.map { ticks -> UInt32 in
                         let samples = (Double(ticks) * Double(timestampScaleNs) / 1_000_000_000.0) * 48_000.0
-                        return UInt32(max(1, Int(samples.rounded())))
+                        return UInt32(min(max(1, samples.rounded()), Double(UInt32.max)))
                     }
                     extractBlockFrames(blockPayload, trackNumber: opusTrackNumber, blockDurationTicks: durationSamples, into: &frames)
                 }
@@ -566,6 +571,17 @@ enum WebMParser {
     }
 
     // MARK: - Element Parsing Helpers
+
+    /// `data` from `start` to `end`, or nothing when a damaged file's child starts past the end of
+    /// the element it is in.
+    private static func bytes(_ data: Data, _ start: Int, _ end: Int) -> Data {
+        start < end ? data.subdata(in: start..<end) : Data()
+    }
+
+    /// A position within the file, or nil for a number no file reaches.
+    private static func filePosition(_ value: UInt64) -> Int64? {
+        value < UInt64(1) << 60 ? Int64(value) : nil
+    }
 
     private static func readElementPayload(
         start: Int,
@@ -606,11 +622,11 @@ enum WebMParser {
                 while sp < end {
                     guard let sc = readElementHeader(in: data, at: sp), !sc.unknownSize else { break }
                     let se = min(end, sc.dataStart + Int(sc.size))
-                    let payload = data.subdata(in: sc.dataStart..<se)
+                    let payload = bytes(data, sc.dataStart, se)
                     if sc.id == ID.seekID {
                         idVal = UInt32(truncatingIfNeeded: readUnsignedInt(in: payload))
                     } else if sc.id == ID.seekPosition {
-                        posVal = Int64(readUnsignedInt(in: payload))
+                        posVal = filePosition(readUnsignedInt(in: payload))
                     }
                     sp = se
                 }
@@ -627,7 +643,7 @@ enum WebMParser {
         while pos < data.count {
             guard let child = readElementHeader(in: data, at: pos), !child.unknownSize else { break }
             let end = min(data.count, child.dataStart + Int(child.size))
-            let payload = data.subdata(in: child.dataStart..<end)
+            let payload = bytes(data, child.dataStart, end)
             if child.id == ID.timestampScale {
                 scale = max(1, readUnsignedInt(in: payload))
             } else if child.id == ID.duration {
@@ -649,7 +665,7 @@ enum WebMParser {
                 while tp < end {
                     guard let tc = readElementHeader(in: data, at: tp), !tc.unknownSize else { break }
                     let te = min(end, tc.dataStart + Int(tc.size))
-                    let payload = data.subdata(in: tc.dataStart..<te)
+                    let payload = bytes(data, tc.dataStart, te)
                     switch tc.id {
                     case ID.trackNumber: track.number = readUnsignedInt(in: payload)
                     case ID.trackType: track.type = readUnsignedInt(in: payload)
@@ -661,7 +677,7 @@ enum WebMParser {
                         while ap < te {
                             guard let ac = readElementHeader(in: data, at: ap), !ac.unknownSize else { break }
                             let ae = min(te, ac.dataStart + Int(ac.size))
-                            let apay = data.subdata(in: ac.dataStart..<ae)
+                            let apay = bytes(data, ac.dataStart, ae)
                             if ac.id == ID.samplingFrequency, let sr = readFloat(in: apay) { track.sampleRate = sr }
                             if ac.id == ID.channels { track.channels = UInt8(clamping: readUnsignedInt(in: apay)) }
                             ap = ae
@@ -694,7 +710,7 @@ enum WebMParser {
                     guard let cc = readElementHeader(in: data, at: cp), !cc.unknownSize else { break }
                     let ce = min(end, cc.dataStart + Int(cc.size))
                     if cc.id == ID.cueTime {
-                        cueTime = readUnsignedInt(in: data.subdata(in: cc.dataStart..<ce))
+                        cueTime = readUnsignedInt(in: bytes(data, cc.dataStart, ce))
                     } else if cc.id == ID.cueTrackPositions {
                         var trackNum: UInt64?
                         var cPos: Int64?
@@ -702,9 +718,9 @@ enum WebMParser {
                         while tp < ce {
                             guard let tc = readElementHeader(in: data, at: tp), !tc.unknownSize else { break }
                             let te = min(ce, tc.dataStart + Int(tc.size))
-                            let payload = data.subdata(in: tc.dataStart..<te)
+                            let payload = bytes(data, tc.dataStart, te)
                             if tc.id == ID.cueTrack { trackNum = readUnsignedInt(in: payload) }
-                            if tc.id == ID.cueClusterPosition { cPos = Int64(readUnsignedInt(in: payload)) }
+                            if tc.id == ID.cueClusterPosition { cPos = filePosition(readUnsignedInt(in: payload)) }
                             tp = te
                         }
                         if wantedTrack == nil || trackNum == nil || trackNum == wantedTrack {
@@ -730,7 +746,7 @@ enum WebMParser {
             let channels = codecPrivate[9] > 0 ? codecPrivate[9] : fallbackTrack.channels
             let headPreSkip = UInt16(codecPrivate[10]) | (UInt16(codecPrivate[11]) << 8)
             let delayPreSkip = fallbackTrack.codecDelayNs > 0
-                ? UInt16(clamping: (fallbackTrack.codecDelayNs * 48_000) / 1_000_000_000)
+                ? UInt16(min(Double(fallbackTrack.codecDelayNs) * 48_000 / 1_000_000_000, Double(UInt16.max)))
                 : 0
             let preSkip = headPreSkip > 0 ? headPreSkip : delayPreSkip
             let rawSR = UInt32(codecPrivate[12])
@@ -748,7 +764,7 @@ enum WebMParser {
             throw AudioCacheError.badResponse("Invalid WebM Opus CodecPrivate header")
         }
         let preSkip = fallbackTrack.codecDelayNs > 0
-            ? UInt16(clamping: (fallbackTrack.codecDelayNs * 48_000) / 1_000_000_000)
+            ? UInt16(min(Double(fallbackTrack.codecDelayNs) * 48_000 / 1_000_000_000, Double(UInt16.max)))
             : 312
         return (fallbackTrack.channels, preSkip, 48_000, 0, 0, Data())
     }
@@ -812,6 +828,11 @@ enum WebMParser {
             guard cursor < payload.count else { return }
             let frameCount = Int(payload[cursor]) + 1
             cursor += 1
+            // One frame has no sizes written before it.
+            guard frameCount > 1 else {
+                packets = cursor < payload.count ? [payload.subdata(in: cursor..<payload.count)] : []
+                break
+            }
             guard let first = readVINT(in: payload, at: cursor, keepMarker: false) else { return }
             cursor = first.next
             var sizes = [Int(first.value)]

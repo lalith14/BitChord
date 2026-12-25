@@ -109,6 +109,16 @@ final class TrackAnalyzerTests: XCTestCase {
         XCTAssertEqual(analyzer.analysis(for: "short").duration, 60)
     }
 
+    /// The whole of a track is decoded into memory to be measured, so an hour-long mix isn't.
+    func testAVeryLongTrackIsNotDecoded() async throws {
+        let file = try drumFile("mix.m4a", bpm: 120, seconds: 5)
+        let analyzer = dspAnalyzer()
+        analyzer.request(trackId: "mix", uri: file, durationSeconds: 3_600)
+        XCTAssertFalse(analyzer.isAnalysing("mix"))
+        await analyzer.waitUntilIdle()
+        XCTAssertFalse(analyzer.isAnalysed("mix"))
+    }
+
     func testNothingHappensWhileStopped() async throws {
         let file = try drumFile("party.wav", bpm: 120, seconds: 50)
         let analyzer = dspAnalyzer(isStopped: { true })
