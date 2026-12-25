@@ -21,6 +21,29 @@ struct GitHubRelease: Decodable, Equatable {
     }
 }
 
+/// A release's version and build: "lalith-1.8.0-47-bbdb3b4", as publish-ipa.yml tags them, or "v1.8.0".
+struct ReleaseVersion: Equatable, CustomStringConvertible {
+    let number: String
+    let build: Int?
+
+    init(number: String, build: Int?) {
+        self.number = number
+        self.build = build
+    }
+
+    init(tag: String) {
+        let parts = tag.split(separator: "-").map(String.init)
+        // Not every tag with a dash in it: "v1.8.0-beta2" is a version number as it stands.
+        if parts.count >= 3, parts[0].first?.isLetter == true, parts[1].first?.isNumber == true, let build = Int(parts[2]) {
+            self.init(number: parts[1], build: build)
+        } else {
+            self.init(number: tag.trimmingCharacters(in: CharacterSet(charactersIn: "vV")), build: nil)
+        }
+    }
+
+    var description: String { build.map { "\(number) (\($0))" } ?? number }
+}
+
 /// Separates the reader-facing parts of a GitHub release from packaging and contributor details.
 struct UpdateReleaseNotes {
     struct Group {
@@ -189,11 +212,19 @@ final class AppUpdateService {
         case updateAvailable(AvailableUpdate)
     }
 
-    let apiURL = "https://api.github.com/repos/K007-K/BitChord/releases/latest"
-    let releasesPageURL = "https://github.com/K007-K/BitChord/releases/latest"
+    /// The repository these builds are published from. The original project's releases are a different
+    /// app under the same name: installing one over this build would take this build's changes away.
+    static let repository = "lalith14/BitChord"
+    let apiURL = "https://api.github.com/repos/\(repository)/releases/latest"
+    let releasesPageURL = "https://github.com/\(repository)/releases/latest"
 
     var currentVersion: String {
         Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.0.0"
+    }
+
+    var installed: ReleaseVersion {
+        ReleaseVersion(number: currentVersion,
+                       build: (Bundle.main.infoDictionary?["CFBundleVersion"] as? String).flatMap { Int($0) })
     }
 
     private(set) var availableUpdate: AvailableUpdate?
@@ -221,15 +252,15 @@ final class AppUpdateService {
     func checkForUpdates() async throws -> CheckResult {
         do {
             let release = try await fetchLatestRelease()
-            let latestVersion = release.tagName.trimmingCharacters(in: CharacterSet(charactersIn: "vV"))
-            if isNewer(latestVersion, than: currentVersion) {
+            let latest = ReleaseVersion(tag: release.tagName)
+            if isNewer(latest, than: installed) {
                 let asset = selectIPAAsset(from: release)
-                let update = AvailableUpdate(version: latestVersion, release: release, asset: asset)
+                let update = AvailableUpdate(version: latest.description, release: release, asset: asset)
                 availableUpdate = update
                 return .updateAvailable(update)
             }
             availableUpdate = nil
-            return .upToDate(version: latestVersion)
+            return .upToDate(version: latest.description)
         } catch {
             updateServiceLog.error("checkForUpdates failed: \(error.localizedDescription, privacy: .public)")
             throw error
@@ -281,6 +312,14 @@ final class AppUpdateService {
         release.assets.first(where: {
             $0.name.lowercased().hasSuffix(".ipa") && ($0.state == nil || $0.state == "uploaded")
         }) ?? release.assets.first(where: { $0.name.lowercased().hasSuffix(".ipa") })
+    }
+
+    /// By version, then by build: every build here keeps the original's version number.
+    func isNewer(_ latest: ReleaseVersion, than current: ReleaseVersion) -> Bool {
+        if isNewer(latest.number, than: current.number) { return true }
+        guard !isNewer(current.number, than: latest.number),
+              let new = latest.build, let old = current.build else { return false }
+        return new > old
     }
 
     /// Numeric dotted comparison matching Android's AppUpdateChecker: pre-release builds (-betaN)
