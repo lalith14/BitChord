@@ -73,6 +73,24 @@ final class Mp4TaggerTests: XCTestCase {
         XCTAssertNotNil(indexOf(bytes, cover))
     }
 
+    /// Written straight to a file, the audio copied through in pieces, it is the same file.
+    func testTheFileWrittenInPiecesIsTheOneBuiltInMemory() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("tagger-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        // More than one piece's worth.
+        let audio = (0..<2_500_000).map { UInt8(truncatingIfNeeded: $0 &* 31) }
+        let udta = box("udta", box("name", Array("kept".utf8)))
+        for (index, file) in [fakeMp4(mdatPayload: audio).bytes, fakeMp4(mdatPayload: audio, withUdta: udta).bytes].enumerated() {
+            let original = Data(file)
+            let built = try XCTUnwrap(Mp4Tagger.tag(original, title: "T", artist: "A", album: "B", lyrics: "words", cover: Data([1, 2, 3]), coverIsPng: false))
+            let plan = try XCTUnwrap(Mp4Tagger.plan(original, title: "T", artist: "A", album: "B", lyrics: "words", cover: Data([1, 2, 3]), coverIsPng: false))
+            let url = directory.appendingPathComponent("\(index).m4a")
+            try Mp4Tagger.write(plan, of: original, to: url)
+            XCTAssertEqual(try Data(contentsOf: url), built)
+        }
+    }
+
     /// `moov` after `mdat` (a file written without the faststart pass, EmbeddedArtTest's "moov at
     /// end"): the samples sit before the splice, so no offset moves, and the cover is written.
     func testMoovAfterMdatLeavesTheSampleOffsetsAlone() throws {

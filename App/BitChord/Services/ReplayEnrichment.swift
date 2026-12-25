@@ -93,7 +93,8 @@ final class ReplayEnrichment {
                 }
                 self.extras[videoId] = found
                 // Credits what was already banked for the track before the answer landed.
-                self.stats.noteMetadata(found)
+                // Off the main thread: it reads every month on record from disk the first time.
+                await Task.detached(priority: .utility) { [stats] in stats.noteMetadata(found) }.value
             }
         }
         return song

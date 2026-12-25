@@ -65,6 +65,10 @@ public final class AudioStreamCache: Sendable {
         /// Free space the cache never eats into, whatever the limit says: a 10 GB limit on a phone
         /// with 3 GB free must not fill it.
         public var minimumFreeBytes: Int64
+        /// What the cache may hold however little space is left: the song playing and the next one,
+        /// lossless. (Without it a nearly full phone kept nothing and fetched the same bytes again.)
+        /// The user's own limit still wins.
+        public var workingBytes: Int64
         /// Head protection (see ``AudioCacheEvictor``).
         public var headBytes: Int64
         public var headBudgetBytes: Int64
@@ -90,6 +94,7 @@ public final class AudioStreamCache: Sendable {
             directory: URL,
             limitBytes: Int64 = AppSettings.defaultAudioCacheLimitBytes,
             minimumFreeBytes: Int64 = 1_024 * 1_024 * 1_024,
+            workingBytes: Int64 = 128 * 1_024 * 1_024,
             headBytes: Int64 = 4 * 1_024 * 1_024,
             headBudgetBytes: Int64 = 96 * 1_024 * 1_024,
             prefetchDelay: Duration = .seconds(2),
@@ -102,6 +107,7 @@ public final class AudioStreamCache: Sendable {
             self.directory = directory
             self.limitBytes = limitBytes
             self.minimumFreeBytes = minimumFreeBytes
+            self.workingBytes = workingBytes
             self.headBytes = headBytes
             self.headBudgetBytes = headBudgetBytes
             self.prefetchDelay = prefetchDelay
@@ -173,6 +179,7 @@ public final class AudioStreamCache: Sendable {
             directory: configuration.directory,
             limitBytes: configuration.limitBytes,
             minimumFreeBytes: configuration.minimumFreeBytes,
+            workingBytes: configuration.workingBytes,
             headBytes: configuration.headBytes,
             headBudgetBytes: configuration.headBudgetBytes,
             availableCapacity: configuration.availableCapacity,
