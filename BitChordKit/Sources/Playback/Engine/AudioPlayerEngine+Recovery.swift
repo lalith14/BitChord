@@ -128,8 +128,9 @@ extension AudioPlayerEngine {
             isLoadingItem = false
             updatePlayingState()
             guard let skipReason else {
-                // The deck is empty. Leave Play available to start a fresh attempt.
-                if active.current == nil, !isPlaying { pause() }
+                // The deck is empty or holds a copy that failed. Leave Play available to start a
+                // fresh attempt.
+                if !hasPlayableEntry, !isPlaying { pause() }
                 return
             }
             let generation = loadGeneration

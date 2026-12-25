@@ -101,7 +101,6 @@ final class RecordingProcessor: PlaybackAudioProcessor, @unchecked Sendable {
     var gain: Float = 1
     /// What ``altersSignal(for:loudnessDb:)`` answers.
     var alters = true
-    private(set) var resetCount = 0
 
     init(deck: PlaybackDeckID) {
         self.deck = deck
@@ -156,10 +155,6 @@ final class RecordingProcessor: PlaybackAudioProcessor, @unchecked Sendable {
     }
 
     func loudnessReadout(for item: PlayableItem, loudnessDb: Double?) -> LoudnessReadout? { readout }
-
-    func reset() {
-        lock.withLock { resetCount += 1 }
-    }
 }
 
 /// Records what the engine would show on the lock screen.

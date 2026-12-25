@@ -103,8 +103,6 @@ public protocol PlaybackAudioProcessor: AnyObject, Sendable {
     /// Main actor. Where this deck's transition filter should head; glide there rather than jump
     /// (a 24 dB/octave filter appearing in one buffer clicks). ``TransitionFilterCutoffs/open`` parks it.
     func setTransitionFilter(_ cutoffs: TransitionFilterCutoffs)
-    /// Render thread. The item stopped rendering on this deck.
-    func reset()
     /// Main actor. Whether the chain would change `item`'s samples at all as things stand: EQ,
     /// widening, a normalization gain other than 0 dB, or a transition filter an Automix plan may
     /// ride. Asked when an item is built and again after
@@ -122,7 +120,6 @@ extension PlaybackAudioProcessor {
     public func altersSignal(for item: PlayableItem, loudnessDb: Double?) -> Bool { true }
     public func beginItem(_ item: PlayableItem, loudnessDb: Double?) {}
     public func setTransitionFilter(_ cutoffs: TransitionFilterCutoffs) {}
-    public func reset() {}
     public func loudnessReadout(for item: PlayableItem, loudnessDb: Double?) -> LoudnessReadout? { nil }
 }
 
