@@ -4,7 +4,9 @@ name: Codemagic fallback
 #   Attempt 2 also finds no Mac → create branch codemagic/<sha7>-run<run id> at the same commit;
 #   Codemagic builds every new codemagic/ branch (codemagic.yaml), then hands the IPA to
 #   "Publish IPA for Feather", which deletes the branch when it's done.
-# Any other failure (a real build error) is left alone, to be read before retrying.
+# A build made because something was pushed is only retried: it is there to be tried, so it neither
+# uses up Codemagic's minutes nor gets published (see publish-ipa.yml).
+# Any other failure (a real build error, or a failed test) is left alone, to be read before retrying.
 # It runs on Linux, so it never waits for a Mac.
 run-name: "Fallback: ${{ github.event.workflow_run.display_title }} (attempt ${{ github.event.workflow_run.run_attempt }})"
 
@@ -34,13 +36,14 @@ jobs:
       RUN_ID: ${{ github.event.workflow_run.id }}
       ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
       SHA: ${{ github.event.workflow_run.head_sha }}
+      STARTED_BY: ${{ github.event.workflow_run.event }}
     steps:
       - name: Decide
         run: |
           set -euo pipefail
           R="repos/${GITHUB_REPOSITORY}"
 
-          no_mac() {  # attempt number → yes/no: did every job of that attempt fail for want of a Mac?
+          no_mac() {  # attempt number → yes/no: did a job of that attempt fail for want of a Mac?
             local found=no
             for job in $(gh api "${R}/actions/runs/${RUN_ID}/attempts/$1/jobs" --jq '.jobs[].id'); do
               if gh api "${R}/check-runs/${job}/annotations" --jq '.[].message' | grep -q "not acquired by Runner"; then
@@ -51,6 +54,10 @@ jobs:
           }
 
           to_codemagic() {
+            if [[ "${STARTED_BY}" != "workflow_dispatch" ]]; then
+              echo "fallback: no Mac twice, but this build was started by a push, so it isn't sent to Codemagic; run Build IPA by hand when you want it"
+              return
+            fi
             local branch="codemagic/${SHA:0:7}-run${RUN_ID}"
             if gh api "${R}/git/refs" -f ref="refs/heads/${branch}" -f sha="${SHA}" >/dev/null 2>&1; then
               echo "fallback: GitHub found no Mac twice for ${SHA:0:7}; created ${branch}, which starts the Codemagic build"
@@ -73,7 +80,7 @@ jobs:
           fi
 
           echo "fallback: no Mac on attempt 1; retrying on GitHub"
-          gh run rerun "${RUN_ID}" --repo "${GITHUB_REPOSITORY}"
+          gh run rerun "${RUN_ID}" --failed --repo "${GITHUB_REPOSITORY}"
           # Wait for attempt 2 here: a retry started by this workflow may not start a workflow of its own.
           while :; do
             sleep 60
@@ -86,6 +93,8 @@ jobs:
 
           if [[ "${conclusion}" == "cancelled" ]]; then
             echo "fallback: attempt ${now} was cancelled (a newer build replaced it); nothing to do"
+          elif [[ "${conclusion}" == "success" && "${STARTED_BY}" != "workflow_dispatch" ]]; then
+            echo "fallback: GitHub built it on attempt ${now}; started by a push, so it isn't published"
           elif [[ "${conclusion}" == "success" ]]; then
             echo "fallback: GitHub built it on attempt ${now}; starting Publish IPA for Feather"
             gh workflow run publish-ipa.yml --repo "${GITHUB_REPOSITORY}" --ref main -f run_id="${RUN_ID}"
