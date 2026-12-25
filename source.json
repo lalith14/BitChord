@@ -15,13 +15,23 @@
       "localizedDescription": "Listen on iPhone and iPad with synced lyrics, offline downloads and Listen Together rooms. Import local tracks from Files or connect to your SMB and WebDAV music libraries.",
       "iconURL": "https://raw.githubusercontent.com/lalith14/BitChord/main/docs/assets/bitchord-icon-192.png",
       "version": "1.8.0",
-      "versionDate": "2026-12-24T12:54:41Z",
-      "versionDescription": "What's new in this build:\n• Your add-on's daily limit lasts longer: only the next song is looked up, not the next four\n• Music videos no longer use up your add-on's searches when YouTube already has the song\n• The Live Activity says \"BitChord, tap to open\" instead of showing a song that has ended\n\nVersion 1.8.0 (46), the same number as the original BitChord 1.8.0, so Feather won't show it as an update over that one: install it from this source to get these changes.\n\nInstall: in Feather, sign it with the same certificate as your installed BitChord and install it over the existing app (don't delete the old one, or your downloads and settings go with it).",
-      "downloadURL": "https://github.com/lalith14/BitChord/releases/download/lalith-1.8.0-46-ab2b614/BitChord-1.8.0-46-ab2b614.ipa",
-      "size": 45497824,
-      "sha256": "88fc91d04d5c748391596d37c1e09ed42b9742d3fb74b65a1273c428eeae6c8f",
+      "versionDate": "2026-12-25T19:22:47Z",
+      "versionDescription": "What's new in this build:\n• Opening the app no longer cuts off the first song while it is being found\n• If you lose signal, the song waits and carries on when it's back, instead of skipping\n• When a song can't be found online, the copy saved on your phone plays\n• A lossless song you play again within a day doesn't use up your add-on's limit\n• Your add-on's daily limit is remembered after you close the app, and Test asks it again\n• Likes you make without internet are sent to YouTube later\n• Less battery used while the app is open: long titles, the cards on Home and the Hi-Res label stop moving when they're done\n• AutoPlay asks YouTube for new songs only when few are left\n• Home loads once when you open the app, not twice\n• Broken lyrics, songs and playlists from outside services no longer close the app\n• Some lossless downloads that stopped after a few seconds are saved whole\n• Dragging the scrubber while a song is still loading works\n• Play tries again after a song failed\n• Music no longer stops by itself after a long time in the background\n• The widget no longer shows a song as playing after the app was closed\n• Settings, lyrics sharing, add-on search and Spotify import are translated into 15 more languages\n• Songs with \"with\" in the title are found in lossless\n• Spotify import lists the songs it wasn't sure about\n• The diagnostic log no longer contains add-on links\n• You're warned when a WebDAV server's address isn't encrypted\n• Your library no longer loses a section when the connection drops while it loads\n• Plays are no longer missing from Last.fm and ListenBrainz\n• Large Google Drive backups finish\n• Lyrics of songs you've played before open at once\n• Songs no longer use mobile data again and again when your phone is almost full\n• Check for Updates tells you when the original BitChord has a new release\n• Songs start sooner when your add-on is slow to send them\n• Your backup add-on isn't asked for songs the main one already has\n• Less battery used when a moving cover can't be made\n• The log shows more of what the playback fixes do\n\nVersion 1.8.0 (49), the same number as the original BitChord 1.8.0, so Feather won't show it as an update over that one: install it from this source to get these changes.\n\nInstall: in Feather, sign it with the same certificate as your installed BitChord and install it over the existing app (don't delete the old one, or your downloads and settings go with it).",
+      "downloadURL": "https://github.com/lalith14/BitChord/releases/download/lalith-1.8.0-49-058b5c6/BitChord-1.8.0-49-058b5c6.ipa",
+      "size": 45708099,
+      "sha256": "c304a5e05bdb06d5b78a3914a7e24057c0d711d21e6c49801c910104cb22bca1",
       "minOSVersion": "17.0",
       "versions": [
+        {
+          "version": "1.8.0",
+          "buildVersion": "49",
+          "date": "2026-12-25T19:22:47Z",
+          "localizedDescription": "What's new in this build:\n• Opening the app no longer cuts off the first song while it is being found\n• If you lose signal, the song waits and carries on when it's back, instead of skipping\n• When a song can't be found online, the copy saved on your phone plays\n• A lossless song you play again within a day doesn't use up your add-on's limit\n• Your add-on's daily limit is remembered after you close the app, and Test asks it again\n• Likes you make without internet are sent to YouTube later\n• Less battery used while the app is open: long titles, the cards on Home and the Hi-Res label stop moving when they're done\n• AutoPlay asks YouTube for new songs only when few are left\n• Home loads once when you open the app, not twice\n• Broken lyrics, songs and playlists from outside services no longer close the app\n• Some lossless downloads that stopped after a few seconds are saved whole\n• Dragging the scrubber while a song is still loading works\n• Play tries again after a song failed\n• Music no longer stops by itself after a long time in the background\n• The widget no longer shows a song as playing after the app was closed\n• Settings, lyrics sharing, add-on search and Spotify import are translated into 15 more languages\n• Songs with \"with\" in the title are found in lossless\n• Spotify import lists the songs it wasn't sure about\n• The diagnostic log no longer contains add-on links\n• You're warned when a WebDAV server's address isn't encrypted\n• Your library no longer loses a section when the connection drops while it loads\n• Plays are no longer missing from Last.fm and ListenBrainz\n• Large Google Drive backups finish\n• Lyrics of songs you've played before open at once\n• Songs no longer use mobile data again and again when your phone is almost full\n• Check for Updates tells you when the original BitChord has a new release\n• Songs start sooner when your add-on is slow to send them\n• Your backup add-on isn't asked for songs the main one already has\n• Less battery used when a moving cover can't be made\n• The log shows more of what the playback fixes do\n\nVersion 1.8.0 (49), the same number as the original BitChord 1.8.0, so Feather won't show it as an update over that one: install it from this source to get these changes.\n\nInstall: in Feather, sign it with the same certificate as your installed BitChord and install it over the existing app (don't delete the old one, or your downloads and settings go with it).",
+          "downloadURL": "https://github.com/lalith14/BitChord/releases/download/lalith-1.8.0-49-058b5c6/BitChord-1.8.0-49-058b5c6.ipa",
+          "size": 45708099,
+          "sha256": "c304a5e05bdb06d5b78a3914a7e24057c0d711d21e6c49801c910104cb22bca1",
+          "minOSVersion": "17.0"
+        },
         {
           "version": "1.8.0",
           "buildVersion": "46",
@@ -110,16 +120,6 @@
           "downloadURL": "https://github.com/lalith14/BitChord/releases/download/lalith-1.6.0-35-6d84813/BitChord-1.6.0-35-6d84813.ipa",
           "size": 54606245,
           "sha256": "be23f87ba1f38592889c19d742e0acbf81e1bb77363162868e521e937cd0a4b3",
-          "minOSVersion": "17.0"
-        },
-        {
-          "version": "1.6.0",
-          "buildVersion": "34",
-          "date": "2026-12-19T21:37:49Z",
-          "localizedDescription": "What's new in this build:\n• The player background now drifts with the cover's colours and pulses with the bass (switches under Settings > Now Playing).\n• Lyrics move and glow like Apple Music, with letter-by-letter highlighting.\n• Songs without a moving cover now fill the Lock Screen with their cover, and the sideways player shows the cover edge to edge.\n• New pure black (OLED) theme, and you can hide Artists, Subscriptions or Podcasts in Library.\n\nVersion 1.6.0 (34), the same number as the original BitChord 1.6.0, so Feather won't show it as an update over that one: install it from this source to get these changes.\n\nInstall: in Feather, sign it with the same certificate as your installed BitChord and install it over the existing app (don't delete the old one, or your downloads and settings go with it).",
-          "downloadURL": "https://github.com/lalith14/BitChord/releases/download/lalith-1.6.0-34-b08672a/BitChord-1.6.0-34-b08672a.ipa",
-          "size": 54629242,
-          "sha256": "400f0b8a068323727043a3cc6b7ee2cd63cdf74c66886029337d453800da2159",
           "minOSVersion": "17.0"
         }
       ],
