@@ -36,6 +36,19 @@ final class TrackMatcherTests: XCTestCase {
         XCTAssertTrue(matches(song("Believer", "Imagine Dragons"), "Imagine Dragons - Believer", "Imagine Dragons"))
     }
 
+    /// "with" introduces a credit only when an artist follows it. Cut there regardless, "Die With A
+    /// Smile" was looked up as "die", and "With or Without You" as nothing.
+    func testATitleWithTheWordWithKeepsAllOfIt() {
+        XCTAssertEqual(TrackMatcher.queries(.init("Die With A Smile", "Lady Gaga, Bruno Mars")).first, "die with a smile lady gaga")
+        XCTAssertEqual(TrackMatcher.queries(.init("With or Without You", "U2")).first, "with or without you u2")
+        XCTAssertTrue(matches(song("Die With A Smile", "Lady Gaga, Bruno Mars", "4:11"), "Die With A Smile", "Lady Gaga, Bruno Mars", 251))
+        XCTAssertFalse(matches(song("Stay", "Sam Smith"), "Stay With Me", "Sam Smith"))
+        // A credit after it still goes, bracketed or not.
+        XCTAssertTrue(matches(song("Sunflower", "Post Malone, Swae Lee"), "Sunflower with Swae Lee", "Post Malone, Swae Lee"))
+        XCTAssertTrue(matches(song("Dracula", "Tame Impala"), "Dracula (with JENNIE)", "Tame Impala"))
+        XCTAssertTrue(matches(song("Sunflower", "Post Malone"), "Sunflower feat. Swae Lee", "Post Malone"))
+    }
+
     func testRefusesADifferentSongBySameArtist() {
         XCTAssertFalse(matches(song("The Show Must Go On", "Queen"), "Bohemian Rhapsody", "Queen"))
     }
