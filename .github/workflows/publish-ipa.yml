@@ -16,9 +16,6 @@ run-name: "Publish: ${{ github.event.workflow_run.display_title || (inputs.stagi
 # publish one of those: "Publish IPA for Feather" > "Run workflow", with the ID of the run (the
 # number at the end of its address). Publishing the same build twice replaces its file and notes; the
 # Feather source never lists it twice.
-#
-# Whichever way it starts, the tests must have passed for that commit (tests.yml). For an older build
-# that was never tested, tick "without_tests".
 # It runs on a Linux machine, so it never waits for a Mac.
 
 on:
@@ -39,16 +36,10 @@ on:
         description: The codemagic/ branch that started that Codemagic build, deleted once published (Codemagic fills this in)
         required: false
         type: string
-      without_tests:
-        description: Publish although the tests haven't passed for this commit
-        required: false
-        type: boolean
-        default: false
 
 permissions:
   contents: write
   actions: read
-  checks: read
 
 concurrency:
   group: publish-ipa
@@ -107,21 +98,6 @@ jobs:
           fi
           echo "artifact=${artifact}" >> "${GITHUB_OUTPUT}"
           echo "sha=$(jq -r .head_sha <<<"${run_json}")" >> "${GITHUB_OUTPUT}"
-
-      # Read from GitHub rather than from the run, so a Codemagic build is held to it too.
-      - name: Make sure the tests passed
-        if: ${{ !inputs.without_tests }}
-        env:
-          SHA: ${{ steps.run.outputs.sha }}
-        run: |
-          passed="$(gh api --paginate "repos/${GITHUB_REPOSITORY}/commits/${SHA}/check-runs?per_page=100" \
-            --jq '.check_runs[] | select(.app.slug == "github-actions" and .conclusion == "success") | .name' \
-            | grep -cE '(^|/ )Build and test$' || true)"
-          if [[ "${passed}" == "0" ]]; then
-            echo "::error::The tests haven't passed for ${SHA:0:7}, so it isn't published. Run \"Tests\" on that branch, then publish again."
-            exit 1
-          fi
-          echo "The tests passed for ${SHA:0:7}"
 
       - name: Check out the built commit
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -187,10 +163,15 @@ jobs:
           git -C src log --first-parent --reverse \
             --format='%(trailers:key=Release-note,valueonly,separator=%x0A)' "${range}" \
             | sed '/^[[:space:]]*$/d' > notes.txt || true
+          # A change taken back before it was ever published names its line in "Release-note-undone:".
+          git -C src log --first-parent \
+            --format='%(trailers:key=Release-note-undone,valueonly,separator=%x0A)' "${range}" \
+            | sed '/^[[:space:]]*$/d' > undone.txt || true
           python3 - <<'PY'
           import os
           version, build, sha = os.environ["VERSION"], os.environ["BUILD"], os.environ["SHA"]
-          notes = list(dict.fromkeys(l.strip() for l in open("notes.txt", encoding="utf-8") if l.strip()))
+          undone = {l.strip() for l in open("undone.txt", encoding="utf-8")}
+          notes = list(dict.fromkeys(l.strip() for l in open("notes.txt", encoding="utf-8") if l.strip() and l.strip() not in undone))
           if not notes:
               notes = ["Rebuilt with no visible changes"]
           number = (f"Version {version} ({build}), the same number as the original BitChord {version}, "

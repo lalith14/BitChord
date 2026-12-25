@@ -4,9 +4,6 @@
 #
 # Run it from the Actions tab: "Build IPA" → "Run workflow" → pick a branch. When it finishes,
 # download the IPA from the "Artifacts" section at the bottom of the run's page.
-#
-# The tests run beside the build. The run only succeeds when both do, so a build that fails a test
-# can still be downloaded and tried, but isn't published ("Publish IPA for Feather").
 name: Build IPA
 
 on:
@@ -32,10 +29,6 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  tests:
-    name: Tests
-    uses: ./.github/workflows/tests.yml
-
   ipa:
     name: Build sideload IPA
     # xcode-27 (the same Mac type the Nuvio project builds on) unless a manual run picks macos-26,

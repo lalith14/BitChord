@@ -6,12 +6,9 @@
 # job for a few minutes of tests each. A cold run should fit well inside timeout-minutes below.
 name: Tests
 
-# On main, by hand, and as part of every "Build IPA" run (build-ipa.yml). It asks for GitHub's
-# standard Mac there, not the kind the IPA is built on, so the two don't wait for the same machine.
+# Only by hand: Actions > Tests > Run workflow. It needs a Mac of its own, and those are often not to be
+# had, so no build or publish waits for it.
 on:
-  push:
-    branches: [main]
-  workflow_call:
   workflow_dispatch:
     inputs:
       mac:
@@ -22,8 +19,6 @@ permissions:
   contents: read
 
 concurrency:
-  # Not github.workflow: called from "Build IPA", that is the caller's name, and the two would
-  # cancel each other.
   group: tests-${{ github.ref }}
   cancel-in-progress: true
 

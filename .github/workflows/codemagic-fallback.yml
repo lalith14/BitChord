@@ -6,7 +6,7 @@ name: Codemagic fallback
 #   "Publish IPA for Feather", which deletes the branch when it's done.
 # A build made because something was pushed is only retried: it is there to be tried, so it neither
 # uses up Codemagic's minutes nor gets published (see publish-ipa.yml).
-# Any other failure (a real build error, or a failed test) is left alone, to be read before retrying.
+# Any other failure (a real build error) is left alone, to be read before retrying.
 # It runs on Linux, so it never waits for a Mac.
 run-name: "Fallback: ${{ github.event.workflow_run.display_title }} (attempt ${{ github.event.workflow_run.run_attempt }})"
 
