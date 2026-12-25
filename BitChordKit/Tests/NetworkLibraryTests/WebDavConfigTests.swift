@@ -124,4 +124,15 @@ final class WebDavConfigTests: XCTestCase {
             "https://other.example.com/a.mp3"
         )
     }
+
+    /// A listing names its own addresses: only this server's get the password.
+    func testThePasswordGoesToThisServerOnly() throws {
+        let credentials = WebDavCredentials(url: "https://cloud.example.com/dav", username: "u", password: "p")
+        func sent(_ url: String) throws -> Bool { credentials.authorization(for: try XCTUnwrap(URL(string: url))) != nil }
+        XCTAssertTrue(try sent("https://cloud.example.com/dav/Album/"))
+        XCTAssertFalse(try sent("https://elsewhere.example.net/dav/"))
+        XCTAssertFalse(try sent("http://cloud.example.com/dav/"), "nor over plain HTTP, from a server reached over HTTPS")
+        let home = WebDavCredentials(url: "http://nas.local:5005", username: "u", password: "p")
+        XCTAssertNotNil(home.authorization(for: try XCTUnwrap(URL(string: "http://nas.local:5005/music"))))
+    }
 }
