@@ -256,6 +256,11 @@ final class CollectionsStore {
                 }
             }
             page.likedContinuation = nil
+            if !page.failedParts.isEmpty {
+                TrackLog.w("Library", "\(page.failedParts.count) part(s) of the library couldn't be loaded; "
+                    + (library.value == nil ? "asked for again on the next visit" : "what was there stays, and they are asked for again on the next visit"),
+                    about: nil)
+            }
             page = page.keeping(from: libraryListener == listener ? library.value : nil,
                                 shelfOrder: YTMusicRepository.libraryFeeds.map(\.title))
             next = page.isEmpty ? .error(L10n.libraryEmpty) : .success(page)

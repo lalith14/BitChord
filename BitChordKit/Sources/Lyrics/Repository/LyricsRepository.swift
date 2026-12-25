@@ -107,6 +107,7 @@ public final class LyricsRepository: Sendable {
         if !preferences.activeSources.isEmpty,
            let recent = store?.recent(track.videoId, asked: asked, wantsWordSync: preferences.prioritizeSyllableSync),
            preferences.activeSources.contains(recent.source) {
+            TrackLog.d("Lyrics", "lyrics from the copy kept on the phone (\(recent.source.rawValue)); no source was asked", about: track.videoId)
             await onEvent?(.finished(recent.source, recent))
             return recent
         }

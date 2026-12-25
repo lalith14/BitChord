@@ -535,6 +535,8 @@ public final class AudioPlayerEngine {
         // a failed copy on it that can't play again, so there is nothing to resume. Play opens it
         // again where it stopped, with a fresh budget.
         if !hasPlayableEntry, !isLoadingItem {
+            PlaybackLog.info("Play opens \(item.id) again at \(String(format: "%.1f", position))s: "
+                + (active.current == nil ? "nothing of it was loaded" : "the copy it had was broken"), about: item.trackID)
             cancelSwap()
             openItem(item, at: position, reason: nil)
             return

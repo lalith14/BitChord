@@ -13,6 +13,9 @@ extension AudioPlayerEngine {
         // A seek made since the copy failed: the retry was given the position it failed at.
         let sought = reason == nil ? seekWhileOpening.flatMap { $0.itemID == item.id ? $0.time : nil } : nil
         let start = sought ?? requested
+        if let sought {
+            PlaybackLog.info("\(item.id) starts at \(String(format: "%.1f", sought))s, where the bar was dragged to before it could play", about: item.trackID)
+        }
         seekWhileOpening = nil
         loadGeneration += 1
         pendingAdvancedFailure = nil
@@ -69,6 +72,7 @@ extension AudioPlayerEngine {
                     }
                     self.seekWhileOpening = nil
                     at = sought.time
+                    PlaybackLog.info("\(item.id) starts at \(String(format: "%.1f", at))s, where the bar was dragged to while it was loading", about: item.trackID)
                 }
                 deck.rate = self.rate
                 deck.volume = 1

@@ -1074,6 +1074,7 @@ final class AppModel {
             UIApplication.shared.endBackgroundTask(current)
         }
         token.value = UIApplication.shared.beginBackgroundTask(withName: name) {
+            TrackLog.i("Activation", "iOS wanted its background time back before '\(name)' was done; handed back", about: nil)
             MainActor.assumeIsolated { end() }
         }
         Task { @MainActor in
