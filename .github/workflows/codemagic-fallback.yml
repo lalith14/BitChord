@@ -1,7 +1,7 @@
 name: Codemagic fallback
 # GitHub's free Macs first; Codemagic only after two attempts found no Mac.
 #   Build IPA attempt 1 fails with "not acquired by Runner" → retry it on GitHub and wait for it.
-#   Attempt 2 also finds no Mac → create branch codemagic/<sha7>-run<run id> at the same commit;
+#   Attempt 2 also finds no Mac → create branch codemagic/build-<build number> at the same commit;
 #   Codemagic builds every new codemagic/ branch (codemagic.yaml), then hands the IPA to
 #   "Publish IPA for Feather", which deletes the branch when it's done.
 # A build made because something was pushed is only retried: it is there to be tried, so it neither
@@ -58,11 +58,20 @@ jobs:
               echo "fallback: no Mac twice, but this build was started by a push, so it isn't sent to Codemagic; run Build IPA by hand when you want it"
               return
             fi
-            local branch="codemagic/${SHA:0:7}-run${RUN_ID}"
-            if gh api "${R}/git/refs" -f ref="refs/heads/${branch}" -f sha="${SHA}" >/dev/null 2>&1; then
-              echo "fallback: GitHub found no Mac twice for ${SHA:0:7}; created ${branch}, which starts the Codemagic build"
-            else
+            # Named after the build ("codemagic/build-49"): the owner picks it from a list on his phone.
+            local number branch at
+            number="$(gh api "${R}/contents/App/BitChord.xcodeproj/project.pbxproj?ref=${SHA}" -H "Accept: application/vnd.github.raw" \
+              | sed -n 's/.*CURRENT_PROJECT_VERSION = \([0-9]*\);.*/\1/p' | sort -un | tail -n 1)"
+            branch="codemagic/build-${number:-${SHA:0:7}}"
+            at="$(gh api "${R}/git/ref/heads/${branch}" --jq .object.sha 2>/dev/null || true)"
+            if [[ "${at}" == "${SHA}" ]]; then
               echo "fallback: ${branch} already exists, so Codemagic was already asked to build ${SHA:0:7}"
+            elif [[ "${at}" =~ ^[0-9a-f]{40}$ ]] && gh api -X PATCH "${R}/git/refs/heads/${branch}" -f sha="${SHA}" >/dev/null 2>&1; then
+              echo "fallback: moved ${branch} on to ${SHA:0:7}, the newer try at the same build"
+            else
+              [[ ! "${at}" =~ ^[0-9a-f]{40}$ ]] || branch="${branch}-${SHA:0:7}"
+              gh api "${R}/git/refs" -f ref="refs/heads/${branch}" -f sha="${SHA}" >/dev/null
+              echo "fallback: GitHub found no Mac twice for ${SHA:0:7}; created ${branch} for Codemagic"
             fi
             echo "- Sent ${SHA:0:7} to Codemagic as \`${branch}\`" >> "${GITHUB_STEP_SUMMARY}"
           }

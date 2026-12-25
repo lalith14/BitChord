@@ -305,8 +305,8 @@ jobs:
           gh release delete "${STAGING_TAG}" --repo "${GITHUB_REPOSITORY}" --cleanup-tag --yes
           echo "Deleted the temporary release ${STAGING_TAG}"
           # Only the fallback's own branches, never a working branch.
-          if [[ "${CM_BRANCH}" =~ ^codemagic/[0-9a-f]{7}-run[0-9]+$ ]]; then
+          if [[ "${CM_BRANCH}" =~ ^codemagic/(build-[0-9]+(-[0-9a-f]{7})?|[0-9a-f]{7}-run[0-9]+)$ ]]; then
             gh api -X DELETE "repos/${GITHUB_REPOSITORY}/git/refs/heads/${CM_BRANCH}" && echo "Deleted the branch ${CM_BRANCH}"
           elif [[ -n "${CM_BRANCH}" ]]; then
-            echo "Kept ${CM_BRANCH}: not a codemagic/<sha7>-run<id> branch"
+            echo "Kept ${CM_BRANCH}: not one of the fallback's branches"
           fi

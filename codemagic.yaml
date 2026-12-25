@@ -1,6 +1,6 @@
 # The backup builder for the sideload IPA (free personal plan: Mac mini M2, 500 macOS minutes a
 # month). GitHub's free Macs come first: when a "Build IPA" run fails twice for want of a Mac, the
-# "Codemagic fallback" workflow creates a branch codemagic/<sha7>-run<run id> at that commit, and a
+# "Codemagic fallback" workflow creates a branch codemagic/build-<build number> at that commit, and a
 # push to any codemagic/ branch starts this build. Same script as the GitHub workflow. It can also
 # be started by hand ("Start new build", any branch, the "BitChord IPA" workflow). The IPA is always
 # under the build's Artifacts.
