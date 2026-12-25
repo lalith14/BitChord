@@ -1,0 +1,96 @@
+name: Codemagic fallback
+# GitHub's free Macs first; Codemagic only after two attempts found no Mac.
+#   Build IPA attempt 1 fails with "not acquired by Runner" → retry it on GitHub and wait for it.
+#   Attempt 2 also finds no Mac → create branch codemagic/<sha7>-run<run id> at the same commit;
+#   Codemagic builds every new codemagic/ branch (codemagic.yaml), then hands the IPA to
+#   "Publish IPA for Feather", which deletes the branch when it's done.
+# Any other failure (a real build error) is left alone, to be read before retrying.
+# It runs on Linux, so it never waits for a Mac.
+run-name: "Fallback: ${{ github.event.workflow_run.display_title }} (attempt ${{ github.event.workflow_run.run_attempt }})"
+
+on:
+  workflow_run:
+    workflows: ["Build IPA"]
+    types: [completed]
+
+permissions:
+  contents: write
+  actions: write
+
+concurrency:
+  group: codemagic-fallback-${{ github.event.workflow_run.id }}
+  cancel-in-progress: false
+
+jobs:
+  fallback:
+    name: Retry, then Codemagic
+    if: >-
+      github.event.workflow_run.conclusion == 'failure' &&
+      github.event.workflow_run.head_repository.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    env:
+      GH_TOKEN: ${{ github.token }}
+      RUN_ID: ${{ github.event.workflow_run.id }}
+      ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+      SHA: ${{ github.event.workflow_run.head_sha }}
+    steps:
+      - name: Decide
+        run: |
+          set -euo pipefail
+          R="repos/${GITHUB_REPOSITORY}"
+
+          no_mac() {  # attempt number → yes/no: did every job of that attempt fail for want of a Mac?
+            local found=no
+            for job in $(gh api "${R}/actions/runs/${RUN_ID}/attempts/$1/jobs" --jq '.jobs[].id'); do
+              if gh api "${R}/check-runs/${job}/annotations" --jq '.[].message' | grep -q "not acquired by Runner"; then
+                found=yes
+              fi
+            done
+            echo "${found}"
+          }
+
+          to_codemagic() {
+            local branch="codemagic/${SHA:0:7}-run${RUN_ID}"
+            if gh api "${R}/git/refs" -f ref="refs/heads/${branch}" -f sha="${SHA}" >/dev/null 2>&1; then
+              echo "fallback: GitHub found no Mac twice for ${SHA:0:7}; created ${branch}, which starts the Codemagic build"
+            else
+              echo "fallback: ${branch} already exists, so Codemagic was already asked to build ${SHA:0:7}"
+            fi
+            echo "- Sent ${SHA:0:7} to Codemagic as \`${branch}\`" >> "${GITHUB_STEP_SUMMARY}"
+          }
+
+          attempt="${ATTEMPT}"
+          echo "fallback: Build IPA run ${RUN_ID} attempt ${attempt} (${SHA:0:7}) failed"
+          if [[ "$(no_mac "${attempt}")" != "yes" ]]; then
+            echo "fallback: that was a real build failure, not a missing Mac; leaving it to be read"
+            exit 0
+          fi
+
+          if (( attempt >= 2 )); then
+            to_codemagic
+            exit 0
+          fi
+
+          echo "fallback: no Mac on attempt 1; retrying on GitHub"
+          gh run rerun "${RUN_ID}" --repo "${GITHUB_REPOSITORY}"
+          # Wait for attempt 2 here: a retry started by this workflow may not start a workflow of its own.
+          while :; do
+            sleep 60
+            read -r status conclusion now <<<"$(gh api "${R}/actions/runs/${RUN_ID}" --jq '"\(.status) \(.conclusion // "none") \(.run_attempt)"')"
+            (( now >= 2 )) || continue
+            [[ "${status}" == "completed" ]] || continue
+            echo "fallback: attempt ${now} finished: ${conclusion}"
+            break
+          done
+
+          if [[ "${conclusion}" == "cancelled" ]]; then
+            echo "fallback: attempt ${now} was cancelled (a newer build replaced it); nothing to do"
+          elif [[ "${conclusion}" == "success" ]]; then
+            echo "fallback: GitHub built it on attempt ${now}; starting Publish IPA for Feather"
+            gh workflow run publish-ipa.yml --repo "${GITHUB_REPOSITORY}" --ref main -f run_id="${RUN_ID}"
+          elif [[ "$(no_mac "${now}")" == "yes" ]]; then
+            to_codemagic
+          else
+            echo "fallback: attempt ${now} was a real build failure, not a missing Mac; leaving it to be read"
+          fi
