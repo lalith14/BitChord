@@ -75,7 +75,7 @@ private enum DirectInstaller: CaseIterable, Identifiable {
 // MARK: - UpdaterScreen
 
 /// Settings → Updates → Check for Updates screen.
-/// Fetches the latest release of ``AppUpdateService/repository``, downloads the IPA via
+/// Fetches api.github.com/repos/K007-K/BitChord/releases/latest, downloads the IPA via
 /// URLSessionDownloadTask with size + SHA-256 verification, and hands off to eSign / Files or
 /// direct sideloader URL schemes when installed.
 struct UpdaterScreen: View {
@@ -85,7 +85,7 @@ struct UpdaterScreen: View {
 
     private let updater = AppUpdateService.shared
     private var releasesPageURL: String { updater.releasesPageURL }
-    private var currentVersion: String { updater.installed.description }
+    private var currentVersion: String { updater.currentVersion }
 
     var body: some View {
         List {
@@ -306,7 +306,7 @@ struct UpdaterScreen: View {
 
     private func releaseHeaderSection(release: GitHubRelease, asset: GitHubAsset?) -> some View {
         let shape = RoundedRectangle(cornerRadius: 24, style: .continuous)
-        let version = ReleaseVersion(tag: release.tagName).description
+        let version = release.tagName.trimmingCharacters(in: CharacterSet(charactersIn: "vV"))
         return Section {
             VStack(alignment: .leading, spacing: 18) {
                 HStack(spacing: 14) {
