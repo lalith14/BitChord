@@ -697,19 +697,6 @@ final class AppModel {
         TrackLog.i("Player", "player theme switched to Color (one colour from the cover); Settings, Player theme switches back")
     }
 
-    /// Once per install: music videos play as their song version (so the lossless add-on can serve
-    /// them) and show square pictures like songs. Either can be switched back in Settings.
-    private func introduceSongsOverVideos() {
-        let flag = "bitchord.songsOverVideosIntroduced"
-        let defaults = UserDefaults.standard
-        guard !defaults.bool(forKey: flag) else { return }
-        defaults.set(true, forKey: flag)
-        settings.preferMusicOnly = true
-        settings.squareVideoThumbnails = true
-        TrackLog.i("Player", "turned on \"Prefer music-only version\" (music videos play as their song) and "
-            + "\"Square video thumbnails\"; both can be switched off in Settings")
-    }
-
     private func applyRecommendationsLocale(changed: Bool) {
         InnerTubeLocale.setRecommendations(region: settings.recommendationsCountry, language: settings.recommendationsLanguage)
         let language = InnerTubeLocale.currentLanguage()
@@ -724,7 +711,6 @@ final class AppModel {
         started = true
         if UIApplication.shared.applicationState == .background { isInForeground = false }
         introduceCoverColorTheme()
-        introduceSongsOverVideos()
         // YouTube's recommendations: the country and language picked in Settings, from the first
         // request on, and again whenever either changes (Home reloads on a pull).
         applyRecommendationsLocale(changed: false)
@@ -936,7 +922,7 @@ final class AppModel {
                 MainActor.assumeIsolated {
                     guard let windowScene = note.object as? UIWindowScene,
                           windowScene.session.role == .windowApplication else { return }
-                    self?.handleWindowSceneRemoved(excludingSessions: [windowScene.session], disconnectedScene: windowScene)
+                    self?.windowSceneDisconnected(windowScene)
                 }
             }
         }
@@ -1028,6 +1014,18 @@ final class AppModel {
         widgetObserver?.flushReload()
     }
 
+    /// iOS also disconnects a window that has been in the background for a while, to have its memory
+    /// back, and the app goes on running. Music that is playing goes on too: a listener closing the
+    /// app reaches it as ``handleTermination()`` from `applicationWillTerminate`, which an app
+    /// playing in the background is sent, or as a discarded session.
+    private func windowSceneDisconnected(_ scene: UIWindowScene) {
+        guard !player.playWhenReady else {
+            TrackLog.i("Activation", "iOS let go of the app's window; the music plays on")
+            return
+        }
+        handleWindowSceneRemoved(excludingSessions: [scene.session], disconnectedScene: scene)
+    }
+
     /// Handles an iPhone/iPad window scene being swiped away or disconnected when no CarPlay/window scene remains.
     func handleWindowSceneRemoved(excludingSessions discardedSessions: Set<UISceneSession> = [], disconnectedScene: UIScene? = nil) {
         let otherInterfaceActive = UIApplication.shared.connectedScenes.contains { scene in
@@ -1061,13 +1059,26 @@ final class AppModel {
         }
         if let liveActivity = liveActivityController {
             liveActivity.end()
-            let taskId = UIApplication.shared.beginBackgroundTask(withName: "end-live-activity")
-            if taskId != .invalid {
-                Task { @MainActor in
-                    await liveActivity.endAllImmediately()
-                    UIApplication.shared.endBackgroundTask(taskId)
-                }
-            }
+            keepingTheAppAwake("end-live-activity") { await liveActivity.endAllImmediately() }
+        }
+    }
+
+    /// Runs `work` with iOS asked not to suspend the app meanwhile. The time is handed back as soon as
+    /// it is done, or when iOS wants it back first: an app that keeps it past then is closed.
+    private func keepingTheAppAwake(_ name: String, _ work: @escaping @MainActor @Sendable () async -> Void) {
+        let token = LockedValue<UIBackgroundTaskIdentifier>(.invalid)
+        let end: @MainActor @Sendable () -> Void = {
+            let current = token.value
+            guard current != .invalid else { return }
+            token.value = .invalid
+            UIApplication.shared.endBackgroundTask(current)
+        }
+        token.value = UIApplication.shared.beginBackgroundTask(withName: name) {
+            MainActor.assumeIsolated { end() }
+        }
+        Task { @MainActor in
+            await work()
+            end()
         }
     }
 
@@ -1117,11 +1128,7 @@ final class AppModel {
         }
         if phase == .background {
             // Held open until the list is on disk: the process may be suspended a moment from now.
-            let token = UIApplication.shared.beginBackgroundTask(withName: "offline-backup")
-            Task {
-                await offlineBackup.flush()
-                UIApplication.shared.endBackgroundTask(token)
-            }
+            keepingTheAppAwake("offline-backup") { [offlineBackup] in await offlineBackup.flush() }
             if downloadsInitialized {
                 downloads.appDidEnterBackground()
             }

@@ -46,6 +46,24 @@ struct NowPlayingSnapshot: Codable, Hashable {
     static let defaultsKey = "now_playing_snapshot"
     static let artworkFileName = "now_playing_artwork.jpg"
 
+    /// Where the song is at `now`, in seconds, counting on from ``positionMs`` while it plays.
+    func elapsed(at now: Date) -> TimeInterval {
+        max(0, Double(positionMs) / 1_000 + max(0, now.timeIntervalSince(updatedAt)))
+    }
+
+    /// What a widget should show at `now`. A song that would have ended a while ago and still says it
+    /// plays was left by an app that iOS closed, which had no chance to say otherwise: it is shown
+    /// paused at its end. The app writes the next song, or the same one over again, as it starts, so
+    /// `slack` only has to cover that change.
+    func settled(at now: Date, slack: TimeInterval = 15) -> NowPlayingSnapshot {
+        guard isPlaying, durationMs > 0, elapsed(at: now) > Double(durationMs) / 1_000 + slack else { return self }
+        var paused = self
+        paused.isPlaying = false
+        paused.positionMs = durationMs
+        paused.playbackStatus = "paused"
+        return paused
+    }
+
     static var sharedDefaults: UserDefaults? { UserDefaults(suiteName: SharedConstants.appGroup) }
 
     static var containerURL: URL? {
