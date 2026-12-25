@@ -16,7 +16,7 @@ workflows:
     instance_type: mac_mini_m2
     max_build_duration: 60
     environment:
-      xcode: latest
+      xcode: 27.1   # the version build-ipa.yml picks first, so both builders use the same one
       groups:
         - github   # GITHUB_TOKEN, saved in Codemagic by the owner (never in this repository)
     triggering:
