@@ -984,6 +984,16 @@ final class AppModel {
         }
     }
 
+    /// Returns once the stored sign-in is back (a few hundredths of a second after launch), or at once
+    /// when it already is. Home used to be loaded before it and again after it at every launch.
+    func signInReady() async {
+        // Home can appear just before `start()` has run.
+        for _ in 0..<20 where accountStartup == nil {
+            guard (try? await Task.sleep(for: .milliseconds(5))) != nil else { return }
+        }
+        await accountStartup?.value
+    }
+
     func networkProxyChanged() {
         sourceRegistry.reloadAddonRoutes()
         Task { await refreshStreamSession() }

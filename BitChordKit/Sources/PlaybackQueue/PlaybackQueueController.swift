@@ -911,9 +911,8 @@ public final class PlaybackQueueController {
             reason: request.reason,
             playback: next.isEmpty ? .pause : request.playback
         ))
-        // A different track is a fresh start for AutoPlay: it tops the queue back up to its ten
-        // suggestions on every transition, so a freshly played suggestion is replaced by a new one
-        // appended after those still waiting, instead of everything arriving at once at the end.
+        // A different track is a fresh start for AutoPlay: once few of its suggestions are left it
+        // tops the queue back up to ten, appended after those still waiting.
         cancelAutoplayLoad()
         loadAutoplayForCurrentTrack()
         timelineDidChange()
@@ -1000,7 +999,7 @@ public final class PlaybackQueueController {
     // MARK: - AutoPlay
 
     /// Tops the queue back up to ``AutoplayLoader/maxQueuedAutoplay`` suggestions ahead of the
-    /// playing track.
+    /// playing track, once no more than ``AutoplayLoader/refillAt`` are left.
     private func loadAutoplayForCurrentTrack() {
         guard autoplayLoader != nil, autoplayWanted() else { return }
         guard let current = state.currentSong else { return }
@@ -1008,6 +1007,11 @@ public final class PlaybackQueueController {
         let queued = state.upcoming.filter(\.fromAutoplay).count
         let needed = AutoplayLoader.maxQueuedAutoplay - queued
         guard needed > 0, autoplaySeed != current.videoId else { return }
+        guard queued <= AutoplayLoader.refillAt else {
+            TrackLog.d("PlaybackQueue", "AutoPlay has \(queued) songs waiting; YouTube isn't asked until \(AutoplayLoader.refillAt) are left",
+                       about: current.videoId)
+            return
+        }
         autoplaySeed = current.videoId
         autoplayGeneration += 1
         let generation = autoplayGeneration

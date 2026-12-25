@@ -46,6 +46,9 @@ extension AutoplayRadioSource {
 public struct AutoplayLoader: Sendable {
     /// Most AutoPlay-suggested tracks kept queued ahead of the current one at once.
     public static let maxQueuedAutoplay = 10
+    /// How few of them are left when YouTube is asked for more. It was asked at every song: fifty
+    /// suggestions sent, to add the one that had just been played.
+    public static let refillAt = 3
     /// A full first page for an explicitly requested station ("Start radio"), before AutoPlay tops
     /// it up.
     public static let initialStationTracks = 24

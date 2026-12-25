@@ -74,7 +74,8 @@ struct PlayingBars: View {
         let still = reduceMotion || settings.reduceAnimation || scenePhase != .active || router.nowPlaying.isPresented
         let origin = started
         let frozen = suspendedAt
-        TimelineView(.animation(minimumInterval: 0.025, paused: still)) { context in
+        // 20 frames a second is plenty for three bars this small.
+        TimelineView(.animation(minimumInterval: 0.05, paused: still)) { context in
             let ms = max(0, Int((frozen ?? context.date).timeIntervalSince(origin) * 1_000))
             SwiftUI.Canvas { canvas, size in
                 for (index, minimum) in [0.38, 0.78, 0.52].enumerated() {

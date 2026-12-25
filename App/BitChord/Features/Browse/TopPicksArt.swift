@@ -193,6 +193,50 @@ struct ArtistCollageArt: View {
     }
 }
 
+// MARK: - Moving once
+
+/// Lets a Top Picks drawing move when Home opens, for one or two of its turns, and then stand still
+/// until the app is opened again. It moved, at 30 frames a second, for as long as Home was open.
+struct MovesOnce<Content: View>: View {
+    let name: String
+    /// Whether it may move just now: on screen, and nothing asking for less.
+    let wanted: Bool
+    /// Seconds a turn takes, and how far into one (0 to 1) the drawing at rest stands: it stops there.
+    let period: Double
+    let rest: Double
+    let content: (Bool) -> Content
+
+    @State private var rested: Bool
+
+    init(_ name: String, wanted: Bool, period: Double, rest: Double = 0, @ViewBuilder content: @escaping (Bool) -> Content) {
+        self.name = name
+        self.wanted = wanted
+        self.period = period
+        self.rest = rest
+        self.content = content
+        _rested = State(initialValue: MovedDrawings.names.contains(name))
+    }
+
+    var body: some View {
+        let moving = wanted && !rested
+        content(moving)
+            .task(id: moving) {
+                guard moving, period > 0 else { return }
+                let now = Date().timeIntervalSinceReferenceDate
+                let end = ((now / period - rest).rounded(.down) + 2 + rest) * period
+                guard (try? await Task.sleep(for: .seconds(end - now))) != nil else { return }
+                MovedDrawings.names.insert(name)
+                rested = true
+            }
+    }
+}
+
+/// The drawings that have had their turn since the app was opened.
+@MainActor
+private enum MovedDrawings {
+    static var names = Set<String>()
+}
+
 // MARK: - Personal & Discovery Vector Stations
 
 /// Warm coral/pink folded-chevron station graphic (`PersonalStationArt`).
@@ -954,7 +998,7 @@ private func spiralPath(_ f: EmblemFrame) -> Path {
     return p
 }
 
-private extension TopPickMood {
+extension TopPickMood {
     var restingPhase: CGFloat {
         switch self {
         case .fitness: return 0.55
