@@ -158,6 +158,16 @@ final class SourcesScreenModelTests: XCTestCase {
         XCTAssertFalse(RemoteLibraryKind.webDAV.isConfigured(settings))
     }
 
+    func testAPlainHTTPServerOnTheInternetIsWarnedAbout() {
+        func warns(_ url: String) -> Bool { RemoteLibraryKind.webDAV.warning([url, "u", "p"]) != nil }
+        XCTAssertTrue(warns("http://cloud.example.com/dav"))
+        XCTAssertTrue(warns(" HTTP://cloud.example.com "))
+        for fine in ["https://cloud.example.com/dav", "cloud.example.com", "http://192.168.1.4:5005", "http://nas.local", "http://nas", "http://", ""] {
+            XCTAssertFalse(warns(fine), fine)
+        }
+        XCTAssertNil(RemoteLibraryKind.smb.warning(["cloud.example.com", "Music", "", "", ""]))
+    }
+
     func testATestSaysConnectedOrWhyNot() async {
         struct Refused: LocalizedError { var errorDescription: String? { "login refused" } }
         let ok = await remoteLibraryTestResult(.smb, values: []) { _, _ in }

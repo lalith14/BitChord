@@ -1,5 +1,6 @@
 import BitChordCore
 import Foundation
+import NetworkLibrary
 import Observation
 import Sources
 
@@ -321,6 +322,16 @@ enum RemoteLibraryKind: String, Identifiable {
     func canSubmit(_ values: [String]) -> Bool {
         let filled = values.map { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
         return self == .webDAV ? filled.first == true : filled.count >= 2 && filled[0] && filled[1]
+    }
+
+    /// Said while a WebDAV address on the open internet is plain `http`: the password and the music
+    /// would travel unencrypted. Nothing is refused, since some servers offer no more than that. A
+    /// bare name such as `http://nas` can only be on the local network.
+    func warning(_ values: [String]) -> String? {
+        guard self == .webDAV, let address = values.first?.trimmingCharacters(in: .whitespacesAndNewlines),
+              let url = URL(string: WebDavConfig.normalizeUrl(address)), url.host()?.contains(".") == true,
+              AddonAddress.issue(for: url) == .httpsRequired else { return nil }
+        return L10n.tr("webdav_http_warning")
     }
 
     /// Stores the fields, trimmed (passwords as typed).

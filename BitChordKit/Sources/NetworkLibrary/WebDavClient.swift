@@ -135,7 +135,7 @@ public struct WebDavClient: Sendable {
         request.setValue(depth, forHTTPHeaderField: "Depth")
         request.setValue("application/xml; charset=utf-8", forHTTPHeaderField: "Content-Type")
         request.httpBody = Data(Self.propfindBody.utf8)
-        if let auth = credentials.authHeader {
+        if let auth = request.url.flatMap(credentials.authorization) {
             request.setValue(auth, forHTTPHeaderField: "Authorization")
         }
         return request
@@ -161,7 +161,7 @@ public struct WebDavClient: Sendable {
         guard let url = URL(string: fileUrl) else { throw WebDavError("Bad URL: \(fileUrl)") }
         var request = URLRequest(url: url)
         request.httpMethod = "HEAD"
-        if let auth = credentials.authHeader {
+        if let auth = request.url.flatMap(credentials.authorization) {
             request.setValue(auth, forHTTPHeaderField: "Authorization")
         }
         let (_, response) = try await session.data(for: request)
@@ -196,7 +196,7 @@ public struct WebDavClient: Sendable {
         request.httpMethod = "PUT"
         request.setValue(mimeType, forHTTPHeaderField: "Content-Type")
         if !overwrite { request.setValue("*", forHTTPHeaderField: "If-None-Match") }
-        if let auth = credentials.authHeader {
+        if let auth = request.url.flatMap(credentials.authorization) {
             request.setValue(auth, forHTTPHeaderField: "Authorization")
         }
         onProgress?(0)
@@ -229,7 +229,7 @@ public struct WebDavClient: Sendable {
         request.httpMethod = "PUT"
         request.setValue(mimeType, forHTTPHeaderField: "Content-Type")
         if !overwrite { request.setValue("*", forHTTPHeaderField: "If-None-Match") }
-        if let auth = credentials.authHeader {
+        if let auth = request.url.flatMap(credentials.authorization) {
             request.setValue(auth, forHTTPHeaderField: "Authorization")
         }
         let total = (try? FileManager.default.attributesOfItem(atPath: fileURL.path)[.size] as? NSNumber)?.int64Value ?? -1
@@ -254,7 +254,7 @@ public struct WebDavClient: Sendable {
         guard let url = URL(string: dirUrl) else { throw WebDavError("Bad URL: \(dirUrl)") }
         var request = URLRequest(url: url)
         request.httpMethod = "MKCOL"
-        if let auth = credentials.authHeader {
+        if let auth = request.url.flatMap(credentials.authorization) {
             request.setValue(auth, forHTTPHeaderField: "Authorization")
         }
         let (_, response) = try await session.data(for: request)
@@ -359,7 +359,7 @@ extension WebDavClient {
         guard let url = URL(string: fileURL) else { throw WebDavError("Bad URL: \(fileURL)") }
         var head = URLRequest(url: url)
         head.httpMethod = "HEAD"
-        if let auth = credentials.authHeader {
+        if let auth = credentials.authorization(for: url) {
             head.setValue(auth, forHTTPHeaderField: "Authorization")
         }
         if let info = try? await contentInfoFromHead(head, fileURL: fileURL) {
@@ -414,7 +414,7 @@ extension WebDavClient {
     private func getRange(url: URL, range: Range<Int64>, credentials: WebDavCredentials) async throws -> (data: Data, response: HTTPURLResponse) {
         var request = URLRequest(url: url)
         request.setValue("bytes=\(range.lowerBound)-\(range.upperBound - 1)", forHTTPHeaderField: "Range")
-        if let auth = credentials.authHeader {
+        if let auth = request.url.flatMap(credentials.authorization) {
             request.setValue(auth, forHTTPHeaderField: "Authorization")
         }
         let (data, response) = try await session.data(for: request)

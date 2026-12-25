@@ -121,12 +121,17 @@ final class DiagnosticLogTests: XCTestCase {
         log.waitUntilWritten()
         let written = text(log.fileURL)
         XCTAssertFalse(written.contains("SECRET"), written)
-        XCTAssertTrue(written.contains("https://rr1.googlevideo.com/videoplayback?*** failed"))
+        XCTAssertTrue(written.contains("https://rr1.googlevideo.com/*** failed"))
     }
 
     func testOrdinaryTextSurvivesTheScrub() {
-        XCTAssertEqual(DiagnosticLog.scrub("no token in localStorage after 3 tries, 2 cookies, https://a.b/c"),
-                       "no token in localStorage after 3 tries, 2 cookies, https://a.b/c")
+        XCTAssertEqual(DiagnosticLog.scrub("no token in localStorage after 3 tries, 2 cookies, https://a.b"),
+                       "no token in localStorage after 3 tries, 2 cookies, https://a.b")
+        // An add-on's personal key sits in the path, a server's password before the host.
+        XCTAssertEqual(DiagnosticLog.scrub("GET https://addon.example/u/PERSONALKEY/stream/1.json failed"),
+                       "GET https://addon.example/*** failed")
+        XCTAssertEqual(DiagnosticLog.scrub("https://me:hunter2@nas.local:5006/music and http://me:hunter2@nas.local"),
+                       "https://nas.local:5006/*** and http://nas.local")
     }
 
     func testTheOpeningLineNamesTheBuildTheDeviceAndTheTimeZone() {

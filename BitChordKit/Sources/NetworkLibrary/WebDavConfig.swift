@@ -115,6 +115,15 @@ public struct WebDavCredentials: Hashable, Sendable {
         WebDavConfig.basicAuthHeader(username: username, password: password)
     }
 
+    /// The header for a request to `url`, or nil when it is not for this server: a listing names its
+    /// own addresses, and one elsewhere, or over plain HTTP from a server reached over HTTPS, must
+    /// not be sent the password.
+    public func authorization(for url: URL) -> String? {
+        guard let host = url.host(percentEncoded: false), shouldAuthorize(requestHost: host) else { return nil }
+        if rootUrl.lowercased().hasPrefix("https://"), url.scheme?.lowercased() != "https" { return nil }
+        return authHeader
+    }
+
     /// Whether requests to `requestHost` should carry this credential.
     public func shouldAuthorize(requestHost: String) -> Bool {
         guard let expected = host, let header = authHeader, !header.isEmpty else { return false }
