@@ -60,6 +60,8 @@ enum OfflineDash {
     /// single-audio-representation, `SegmentTemplate` manifests the source modules actually serve,
     /// and refuses everything else instead of guessing.
     static func parse(_ manifest: String) throws -> Plan {
+        // Two days of two-second segments: anything longer is a damaged manifest.
+        let maxSegments = 100_000.0
         if manifest.range(of: "<ContentProtection", options: .caseInsensitive) != nil {
             throw OfflinePackageError("Encrypted DASH cannot be saved")
         }
@@ -88,7 +90,7 @@ enum OfflineDash {
             guard let number else { return resolved }
             resolved = resolved.replacingOccurrences(of: "$Number$", with: String(number))
             for match in matches(#"\$Number%0(\d+)d\$"#, in: resolved) {
-                if let width = Int(match[1]) {
+                if let width = Int(match[1]), width <= 20 {
                     let formatted = String(format: "%0\(width)d", number)
                     resolved = resolved.replacingOccurrences(of: match[0], with: formatted)
                 }
@@ -113,16 +115,38 @@ enum OfflineDash {
 
         // A SegmentTimeline states each segment's real length, including the short final one.
         var ticks: [Int64] = []
+        let presentation = firstGroup(#"mediaPresentationDuration\s*=\s*"([^"]*)""#, in: manifest).flatMap(isoSeconds)
         if let timeline = firstGroup("<SegmentTimeline>(.*?)</SegmentTimeline>", in: manifest,
                                      options: [.caseInsensitive, .dotMatchesLineSeparators]) {
-            for entry in matches(#"<S\b([^>]*)/?>"#, in: timeline, options: .caseInsensitive) {
-                let body = entry[1]
-                func of(_ name: String) -> String? { firstGroup(#"\b"# + name + #"\s*=\s*"([^"]*)""#, in: body) }
-                guard let d = of("d").flatMap({ Int64($0) }) else { continue }
+            func of(_ name: String, _ body: String) -> Int64? {
+                firstGroup(#"\b"# + name + #"\s*=\s*"([^"]*)""#, in: body).flatMap { Int64($0) }
+            }
+            let entries = matches(#"<S\b([^>]*)/?>"#, in: timeline, options: .caseInsensitive).map { $0[1] }
+            var clock = Double(entries.first.flatMap { of("t", $0) } ?? 0)
+            let opening = clock
+            for (index, body) in entries.enumerated() {
+                guard let d = of("d", body), d > 0 else { continue }
+                if let stated = of("t", body) { clock = Double(stated) }
                 // `r` is how many times the entry *repeats*, so r="56" is 57 segments. Reading it as
                 // a count drops one segment and truncates every download by a few seconds.
-                let repeats = of("r").flatMap { Int($0) } ?? 0
-                ticks += Array(repeating: d, count: max(repeats, 0) + 1)
+                let repeats = of("r", body) ?? 0
+                var count = 1.0
+                if repeats >= 0 {
+                    count += Double(repeats)
+                } else {
+                    // Below zero it repeats up to the next entry, or to the end of the track.
+                    let next = index + 1 < entries.count ? of("t", entries[index + 1]).map(Double.init) : nil
+                    guard let end = next ?? presentation.map({ opening + $0 * timescale }) else {
+                        throw OfflinePackageError("DASH manifest states no duration")
+                    }
+                    // A sliver left by rounding is not a segment.
+                    count = max(1, ((end - clock) / Double(d) - 0.01).rounded(.up))
+                }
+                guard Double(ticks.count) + count <= maxSegments else {
+                    throw OfflinePackageError("DASH manifest lists too many segments")
+                }
+                ticks += Array(repeating: d, count: Int(count))
+                clock += count * Double(d)
             }
         }
         if ticks.isEmpty {
@@ -131,15 +155,14 @@ enum OfflineDash {
             guard let d = attr("duration").flatMap({ Int64($0) }), d > 0 else {
                 throw OfflinePackageError("DASH manifest has neither a timeline nor a segment duration")
             }
-            guard let total = firstGroup(#"mediaPresentationDuration\s*=\s*"([^"]*)""#, in: manifest).flatMap(isoSeconds) else {
-                throw OfflinePackageError("DASH manifest states no duration")
-            }
-            let count = max(1, Int((total / (Double(d) / timescale)).rounded(.up)))
-            ticks = Array(repeating: d, count: count)
+            guard let presentation else { throw OfflinePackageError("DASH manifest states no duration") }
+            let count = max(1, (presentation / (Double(d) / timescale)).rounded(.up))
+            guard count <= maxSegments else { throw OfflinePackageError("DASH manifest lists too many segments") }
+            ticks = Array(repeating: d, count: Int(count))
         }
 
         let media = ticks.indices.map { at in
-            substituteTokens(mediaTemplate, number: startNumber + at)
+            substituteTokens(mediaTemplate, number: startNumber &+ at)
         }
         guard !media.isEmpty else { throw OfflinePackageError("DASH manifest has no segments") }
         return Plan(initialization: initialization, media: media, seconds: ticks.map { Double($0) / timescale })

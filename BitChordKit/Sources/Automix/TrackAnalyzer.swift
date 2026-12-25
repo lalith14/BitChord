@@ -203,6 +203,7 @@ public final class TrackAnalyzer: @unchecked Sendable {
         // Before anything else this would spend: resolving a source URI alone can put a catalogue
         // match on the network for a track that will never be mixed.
         if stopped { return }
+        if durationSeconds > Self.longestAnalysedSeconds { return }
         if isAnalysing(trackId) { return }
         guard let analysisURI = analysisURI(for: trackId, playbackURI: uri) else { return }
 
@@ -264,6 +265,10 @@ public final class TrackAnalyzer: @unchecked Sendable {
             )
         }
     }
+
+    /// Longer than this a track isn't measured, and gets the plain crossfade: the whole of it is
+    /// decoded into memory, about 11 MB a minute, and an hour-long mix would have iOS close the app.
+    static let longestAnalysedSeconds: Double = 15 * 60
 
     private func runPass(
         trackId: String,
@@ -637,6 +642,11 @@ public final class TrackAnalyzer: @unchecked Sendable {
         if effectiveDuration <= 0 {
             Self.logger.debug("Skipping \(trackId, privacy: .public): \(copy.key, privacy: .public) has no readable duration")
             return WholeTrack(analysis: empty(trackId, 0))
+        }
+
+        // A length nobody knew until the file was open.
+        if effectiveDuration > Self.longestAnalysedSeconds {
+            return WholeTrack(analysis: empty(trackId, effectiveDuration))
         }
 
         // Pass 1 (DSP): the whole track at the analyzer's low rate — the energy curve, phrase
