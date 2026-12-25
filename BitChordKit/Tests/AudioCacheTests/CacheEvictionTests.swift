@@ -220,6 +220,19 @@ final class CacheEvictionTests: XCTestCase {
         XCTAssertFalse(a, "room for the new track came out of the old one, not the last free megabyte")
     }
 
+    /// With nothing to spare the cache still holds the song playing: at zero, every piece was dropped as
+    /// it landed and fetched again.
+    func testANearlyFullPhoneStillKeepsTheSongPlaying() async throws {
+        let cache = try makeCache(limit: 512 * mb, minimumFree: 1_024 * mb, working: 4 * mb, capacity: { _ in 0 }, headBytes: 0, headBudget: 0)
+        await assertCachesCompletely(cache, .youtube(videoId: "playing"), source: MemoryAudioSource(patternData(count: 1_500_000)))
+        let usage = await cache.usage()
+        XCTAssertEqual(usage.ceilingBytes, 4 * mb)
+        // The listener's own limit still comes first.
+        let small = try makeCache(limit: 2 * mb, minimumFree: 1_024 * mb, working: 4 * mb, capacity: { _ in 0 })
+        let capped = await small.usage()
+        XCTAssertEqual(capped.ceilingBytes, 2 * mb)
+    }
+
     func testUnknownFreeSpaceLeavesTheUserLimit() async throws {
         let cache = try makeCache(limit: 42 * mb, capacity: { _ in nil })
         let usage = await cache.usage()

@@ -175,19 +175,23 @@ actor MediaTagger {
             DebugLog.w("Downloads", "could not read \(file.lastPathComponent) for tagging")
             return false
         }
-        let tagged: Data?
+        let write: (URL) throws -> Void
         switch ext.lowercased() {
         case "m4a":
-            tagged = Mp4Tagger.tag(original, title: track.title, artist: track.artist, album: track.albumName,
-                                   lyrics: plain, cover: artwork?.data, coverIsPng: isPng, wordLyrics: words)
+            // Mapped and copied through in pieces: a lossless album track, or several at once, held
+            // whole in memory is what gets an app in the background closed.
+            guard let plan = Mp4Tagger.plan(original, title: track.title, artist: track.artist, album: track.albumName,
+                                            lyrics: plain, cover: artwork?.data, coverIsPng: isPng, wordLyrics: words) else { return false }
+            write = { try Mp4Tagger.write(plan, of: original, to: $0) }
         default:
-            tagged = FlacTagger.tag(original, title: track.title, artist: track.artist, album: track.albumName,
-                                    lyrics: plain, cover: artwork?.data, coverMime: artwork?.mime ?? "image/jpeg", wordLyrics: words)
+            guard let tagged = FlacTagger.tag(original, title: track.title, artist: track.artist, album: track.albumName,
+                                              lyrics: plain, cover: artwork?.data, coverMime: artwork?.mime ?? "image/jpeg",
+                                              wordLyrics: words) else { return false }
+            write = { try tagged.write(to: $0) }
         }
-        guard let tagged else { return false }
         do {
             let temp = file.deletingLastPathComponent().appending(path: ".\(file.lastPathComponent).tagging")
-            try tagged.write(to: temp)
+            try write(temp)
             _ = try FileManager.default.replaceItemAt(file, withItemAt: temp)
             return true
         } catch {

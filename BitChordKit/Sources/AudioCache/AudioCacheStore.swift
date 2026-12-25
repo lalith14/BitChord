@@ -58,6 +58,8 @@ actor AudioCacheStore {
         var directory: URL
         var limitBytes: Int64
         var minimumFreeBytes: Int64
+        /// What the cache may hold however little space is left (see ``AudioStreamCache/Configuration``).
+        var workingBytes: Int64
         var headBytes: Int64
         var headBudgetBytes: Int64
         var availableCapacity: @Sendable (URL) -> Int64?
@@ -254,7 +256,9 @@ actor AudioCacheStore {
         var ceiling = limitBytes
         if let reading = capacityReading {
             let room = max(0, reading.available - configuration.minimumFreeBytes)
-            ceiling = min(ceiling, reading.cacheSize + room)
+            // Never below what the song playing and the next one need. At zero every piece was dropped
+            // as it landed, and read-ahead fetched it again, and again.
+            ceiling = min(ceiling, max(reading.cacheSize + room, configuration.workingBytes))
         }
         evictor.maxBytes = max(0, ceiling)
     }

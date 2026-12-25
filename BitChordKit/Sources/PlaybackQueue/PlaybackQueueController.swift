@@ -106,7 +106,12 @@ public final class PlaybackQueueController {
     @ObservationIgnored private var repeatAllStashSeed: String?
     /// Every song AutoPlay has offered or played this session, for "Don't repeat suggestions" once
     /// a song scrolls out of the live queue. Never persisted: a fresh launch is a fresh session.
-    @ObservationIgnored private var sessionSongHistory: [Song] = []
+    @ObservationIgnored private var sessionSongHistory: [Song] = [] {
+        didSet {
+            // Days of listening: past this the oldest may be suggested again.
+            if sessionSongHistory.count > 2_000 { sessionSongHistory.removeFirst(sessionSongHistory.count - 1_500) }
+        }
+    }
 
     /// - Parameters:
     ///   - settings: shuffle, repeat and AutoPlay are read from and written back to it.

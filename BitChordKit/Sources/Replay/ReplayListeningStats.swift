@@ -329,15 +329,16 @@ public final class ReplayListeningStats: ReplayListeningSink, @unchecked Sendabl
     /// minutes it already banked to that album's row — as if the album had been known when they
     /// played. Calling twice is a no-op: only nil fields fill.
     public func noteMetadata(_ song: Song) {
-        lock.withLock {
-            for key in monthsLocked() {
+        // One month at a time, so a sample arriving meanwhile waits for one file at most.
+        for key in lock.withLock({ monthsLocked() }) {
+            lock.withLock {
                 let bucket = bucketFor(key)
-                guard var track = bucket.tracks[song.videoId] else { continue }
+                guard var track = bucket.tracks[song.videoId] else { return }
                 if song.isPodcast { bucket.markPodcast(&track) }
                 if track.podcast {
                     bucket.tracks[song.videoId] = track
                     dirty.insert(bucket.key)
-                    continue
+                    return
                 }
                 if track.album == nil, let album = song.albumName {
                     track.album = album
@@ -377,7 +378,9 @@ public final class ReplayListeningStats: ReplayListeningSink, @unchecked Sendabl
                 }
                 bucket.tracks[song.videoId] = track
             }
-            // monthsLocked also covers open buckets with no file yet.
+        }
+        // monthsLocked also covers open buckets with no file yet.
+        lock.withLock {
             for (key, bucket) in open where bucket.tracks[song.videoId] != nil {
                 dirty.insert(key)
             }
