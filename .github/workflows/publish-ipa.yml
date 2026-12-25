@@ -152,8 +152,11 @@ jobs:
         run: |
           # What changed since the last published build: the "Release-note:" lines of the commits.
           # The first time, everything since this fork's main branch.
+          # Never this same build's own release: publishing a build a second time (its first try found
+          # no Mac, say) compared it with itself, and its notes became "no visible changes".
           prev="$(gh api "repos/${GITHUB_REPOSITORY}/releases?per_page=10" \
-            --jq '[.[] | select(.prerelease | not)][0].body // ""' | grep -oE 'built-from: [0-9a-f]{40}' | head -n 1 | cut -d' ' -f2 || true)"
+            --jq '.[] | select(.prerelease | not) | .body // ""' | grep -oE 'built-from: [0-9a-f]{40}' | cut -d' ' -f2 \
+            | grep -vx "${SHA}" | sed -n 1p || true)"
           if [[ -z "${prev}" ]] || ! git -C src cat-file -e "${prev}^{commit}" 2>/dev/null; then
             prev="$(git -C src merge-base origin/main HEAD 2>/dev/null || true)"
           fi
