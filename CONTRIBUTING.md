@@ -56,7 +56,7 @@ xcodebuild test -workspace BitChord.xcworkspace -scheme BitChord \
 
 The UI tests in `BitChordUITests`, some of which need the network, are in a second test plan, `App/BitChordE2E.xctestplan`. Run it with `-testPlan BitChordE2E` added to the command above. Tests that call real services are skipped unless `BITCHORD_LIVE_TESTS=1` is set. The default run must stay offline and deterministic.
 
-Every pull request runs the `Tests` workflow in `.github/workflows/tests.yml` on GitHub Actions. It builds the `BitChord` scheme and runs the `BitChord` test plan on an iPhone 16 simulator. It does not run the UI tests in `BitChordE2E`. On a failure, the run keeps the `.xcresult` bundle as an artifact for 7 days. Run the tests your change touches before you open a pull request, and say in the pull request which ones you ran. Do not introduce new failures. If a test was already failing before your change, say so.
+The `Tests` workflow in `.github/workflows/tests.yml` runs on GitHub Actions for every push to `main` and beside every `Build IPA` run, and can be started by hand on any branch. A build whose tests failed is not published. It builds the `BitChord` scheme and runs the `BitChord` test plan on an iPhone 16 simulator. It does not run the UI tests in `BitChordE2E`. On a failure, the run keeps the `.xcresult` bundle as an artifact for 7 days. Run the tests your change touches before you open a pull request, and say in the pull request which ones you ran. Do not introduce new failures. If a test was already failing before your change, say so.
 
 ## Code style
 

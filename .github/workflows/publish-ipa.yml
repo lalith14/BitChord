@@ -11,10 +11,14 @@ run-name: "Publish: ${{ github.event.workflow_run.display_title || (inputs.stagi
 # "codemagic-<sha7>-<build>" holding the IPA; Codemagic starts this workflow with staging_tag set to
 # it, and the temporary release is deleted once the real one is published.
 #
-# It runs by itself after every successful "Build IPA" run of this repository. It can also be run
-# from the Actions tab: "Publish IPA for Feather" > "Run workflow", with the ID of a successful
-# "Build IPA" run (the number at the end of the run's address). Publishing the same build twice
-# replaces its file and notes; the Feather source never lists it twice.
+# It runs by itself after a successful "Build IPA" run that was started by hand. A build made because
+# something was pushed is there to be tried, and is not sent to everyone who has the source. To
+# publish one of those: "Publish IPA for Feather" > "Run workflow", with the ID of the run (the
+# number at the end of its address). Publishing the same build twice replaces its file and notes; the
+# Feather source never lists it twice.
+#
+# Whichever way it starts, the tests must have passed for that commit (tests.yml). For an older build
+# that was never tested, tick "without_tests".
 # It runs on a Linux machine, so it never waits for a Mac.
 
 on:
@@ -35,10 +39,16 @@ on:
         description: The codemagic/ branch that started that Codemagic build, deleted once published (Codemagic fills this in)
         required: false
         type: string
+      without_tests:
+        description: Publish although the tests haven't passed for this commit
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: write
   actions: read
+  checks: read
 
 concurrency:
   group: publish-ipa
@@ -48,11 +58,12 @@ jobs:
   publish:
     name: Publish IPA
     runs-on: ubuntu-latest
-    # By hand, always; by itself, only for a build that succeeded and came from this repository
-    # (never from someone else's copy of it).
+    # By hand, always; by itself, only for a build that succeeded, was itself started by hand and came
+    # from this repository (never from someone else's copy of it).
     if: >-
       github.event_name == 'workflow_dispatch' ||
       (github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.event == 'workflow_dispatch' &&
        github.event.workflow_run.head_repository.full_name == github.repository)
     env:
       GH_TOKEN: ${{ github.token }}
@@ -97,8 +108,23 @@ jobs:
           echo "artifact=${artifact}" >> "${GITHUB_OUTPUT}"
           echo "sha=$(jq -r .head_sha <<<"${run_json}")" >> "${GITHUB_OUTPUT}"
 
+      # Read from GitHub rather than from the run, so a Codemagic build is held to it too.
+      - name: Make sure the tests passed
+        if: ${{ !inputs.without_tests }}
+        env:
+          SHA: ${{ steps.run.outputs.sha }}
+        run: |
+          passed="$(gh api --paginate "repos/${GITHUB_REPOSITORY}/commits/${SHA}/check-runs?per_page=100" \
+            --jq '.check_runs[] | select(.app.slug == "github-actions" and .conclusion == "success") | .name' \
+            | grep -cE '(^|/ )Build and test$' || true)"
+          if [[ "${passed}" == "0" ]]; then
+            echo "::error::The tests haven't passed for ${SHA:0:7}, so it isn't published. Run \"Tests\" on that branch, then publish again."
+            exit 1
+          fi
+          echo "The tests passed for ${SHA:0:7}"
+
       - name: Check out the built commit
-        uses: actions/checkout@v6
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ steps.run.outputs.sha }}
           path: src
@@ -167,16 +193,20 @@ jobs:
           notes = list(dict.fromkeys(l.strip() for l in open("notes.txt", encoding="utf-8") if l.strip()))
           if not notes:
               notes = ["Rebuilt with no visible changes"]
-          parts = ["What's new in this build:", *[f"• {line}" for line in notes], "",
-                   f"Version {version} ({build}), the same number as the original BitChord {version}, "
-                   "so Feather won't show it as an update over that one: install it from this source "
-                   "to get these changes.", "",
-                   "Install: in Feather, sign it with the same certificate as your installed BitChord "
-                   "and install it over the existing app (don't delete the old one, or your downloads "
-                   "and settings go with it)."]
-          text = "\n".join(parts) + "\n"
+          number = (f"Version {version} ({build}), the same number as the original BitChord {version}, "
+                    "so Feather won't show it as an update over that one: install it from this source "
+                    "to get these changes.")
+          install = ("in Feather, sign it with the same certificate as your installed BitChord "
+                     "and install it over the existing app (don't delete the old one, or your downloads "
+                     "and settings go with it).")
+          text = "\n".join(["What's new in this build:", *[f"• {line}" for line in notes], "",
+                            number, "", f"Install: {install}"]) + "\n"
           open("release-notes.md", "w", encoding="utf-8").write(text)
-          open("release-body.md", "w", encoding="utf-8").write(text + f"\n<!-- built-from: {sha} -->\n")
+          # The release page is Markdown, and the app's Updates screen reads it too: it lists what is
+          # under the headings and leaves out "Install".
+          body = "\n".join(["### What's new", "", *[f"- {line}" for line in notes], "",
+                            "### Install", "", number, "", install[0].upper() + install[1:]]) + "\n"
+          open("release-body.md", "w", encoding="utf-8").write(body + f"\n<!-- built-from: {sha} -->\n")
           print(text)
           PY
 
