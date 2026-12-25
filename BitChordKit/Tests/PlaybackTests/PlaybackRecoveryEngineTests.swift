@@ -92,7 +92,7 @@ final class PlaybackRecoveryEngineTests: EngineTestCase {
     func testPlayWorksAgainAfterTheLastRetryFailed() async throws {
         let good = try ToneFile.tone(6, in: directory, name: "parked-good")
         let bad = try garbage("parked-bad")
-        let source = LockedValue(good)
+        let source = LockedBox(good)
         let item = PlayableItem(id: "parked", title: "P", artist: "A", source: .asset { AVURLAsset(url: source.value) })
         let h = harness(queue: [item])
         h.engine.load(item, playWhenReady: true)
