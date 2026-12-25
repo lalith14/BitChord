@@ -291,13 +291,33 @@ public final class AudioStreamCache: Sendable {
             if !stream.headers.isEmpty { merged["AVURLAssetHTTPHeaderFieldsKey"] = stream.headers }
             return AVURLAsset(url: stream.url, options: merged)
         }
+        let source = Self.byteSource(for: key, stream: stream, session: session, refresh: refresh, onRefused: onRefused)
+        return makeAsset(for: key, source: source, options: options)
+    }
+
+    /// Gets what a player reads before it starts `stream` onto disk: the opening, and the header of
+    /// every fragment. The asset made for `key` afterwards opens without a round trip, and one made
+    /// while this runs joins its fetches. For a copy that will probably be played but isn't chosen
+    /// yet. True when it was all fetched; cancelling stops the fetches.
+    public func warmOpening(
+        _ key: AudioCacheKey,
+        stream: ResolvedStream,
+        session: URLSession = BitChordHTTP.session,
+        onRefused: HTTPAudioSource.RefusalHandler? = nil
+    ) async -> Bool {
+        guard !stream.url.isFileURL, !stream.isHLS else { return false }
+        let source = Self.byteSource(for: key, stream: stream, session: session, refresh: nil, onRefused: onRefused)
+        return await AudioCacheResourceLoader.warmOpening(of: key, from: source, into: store)
+    }
+
+    private static func byteSource(
+        for key: AudioCacheKey, stream: ResolvedStream, session: URLSession,
+        refresh: HTTPAudioSource.Resolver?, onRefused: HTTPAudioSource.RefusalHandler?
+    ) -> any AudioRangeDataSource {
         let raw = HTTPAudioSource(stream: stream, session: session, refresh: refresh, onRefused: onRefused)
         let isWebM = AudioContentType.uti(mimeType: stream.mimeType) == AudioContentType.webm
             || stream.mimeType?.lowercased().contains("webm") == true
-        let source: any AudioRangeDataSource = (isWebM || stream.origin == .youtube)
-            ? WebMToFMP4AudioSource(upstream: raw, key: key)
-            : raw
-        return makeAsset(for: key, source: source, options: options)
+        return (isWebM || stream.origin == .youtube) ? WebMToFMP4AudioSource(upstream: raw, key: key) : raw
     }
 
     /// `bitchord-cache://audio/<key>`.

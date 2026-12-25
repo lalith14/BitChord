@@ -164,6 +164,23 @@ final class AudioCacheResourceLoader: NSObject, AVAssetResourceLoaderDelegate, @
         }
     }
 
+    /// Everything a player reads before `key` starts, fetched ahead of the asset that will play it
+    /// (see ``AudioStreamCache/warmOpening(_:stream:session:onRefused:)``).
+    static func warmOpening(of key: AudioCacheKey, from source: any AudioRangeDataSource, into store: AudioCacheStore) async -> Bool {
+        do {
+            let info = try await store.contentInfo(for: key, source: source)
+            try Task.checkCancellation()
+            let opening = min(info.contentLength, AudioCacheStore.lingerBytes)
+            if info.contentType == AudioContentType.mpeg4Audio, info.contentLength > opening {
+                await fetchFragmentHeaders(of: key, length: info.contentLength, from: source, into: store) { _ in }
+            }
+            try await store.fill(key, range: 0..<opening, source: source)
+            return !Task.isCancelled
+        } catch {
+            return false
+        }
+    }
+
     private func setHeaderPages(_ pages: [Int64: Int64]) {
         lock.withLock { headerPages = pages }
     }

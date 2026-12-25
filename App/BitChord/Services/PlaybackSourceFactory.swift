@@ -144,6 +144,9 @@ final class PlaybackSourceFactory {
     /// counted from when it was reached: the couple of seconds a tapped song gives the sources
     /// (`SourceResolver.directSourceWait`). Past it YouTube starts, and the sources' copy follows.
     var lookupJoinWait: Duration = .seconds(2)
+    /// How long the sources get, from when a song is wanted, before YouTube's copy is got ready to
+    /// play alongside the rest of the wait. Most answers come sooner, and then nothing is fetched.
+    var youTubeReadyDelay: Duration = .seconds(1)
     /// The quick sources' copy of a track (Sources' `prefetchSubstitute`: JioSaavn), or nil when
     /// none ranks above YouTube or none has it. With Direct source stream Off it is asked for the
     /// row ahead, which then starts on that copy, and read-ahead puts the same copy's bytes on disk
@@ -655,6 +658,7 @@ final class PlaybackSourceFactory {
         let playingKeys = self.playingKeys
         let readAheadStreams = self.readAheadStreams
         let lookupJoinWait = self.lookupJoinWait
+        let youTubeReadyDelay = self.youTubeReadyDelay
         let canSubstitute = self.canSubstitute
         let quickCopy = self.quickCopy
         let soundingWait = self.soundingWait
@@ -752,6 +756,14 @@ final class PlaybackSourceFactory {
                     || readAheadStreams.wentStale(song.videoId, request: wanted, atmosAllowed: atmos))
                 TrackLog.d(PlaybackSourceFactory.logCategory, "resolving '\(song.title)' (\(wanted.tier))" + (joins ? (ahead ? " ahead of time" : " with its look ahead") : ""),
                            about: song.videoId)
+                // YouTube's copy got ready while a song somebody is waiting for waits on its sources:
+                // when they are too slow it then starts at once, rather than opening only then.
+                var gettingReady: Task<Void, Never>?
+                func getYouTubeReady() {
+                    guard gettingReady == nil, let youTube, let cache, !pinned, sourceKey == nil, canSubstitute(wanted) else { return }
+                    gettingReady = PlaybackSourceFactory.youTubeReady(
+                        song, wanted, from: youTube, into: cache, under: youtubeKey, after: youTubeReadyDelay, session: session, onRefused: onRefused)
+                }
                 do {
                     // Filed under the track, so the race's own lines (each source, each add-on call)
                     // land in this track's log rather than in every track's.
@@ -767,6 +779,7 @@ final class PlaybackSourceFactory {
                         var found = await PlaybackSourceFactory.waitedFor(lookup.task, until: { await MainActor.run { factory?.isPlaying(song.videoId) ?? true } })
                         try Task.checkCancellation()
                         if found == nil {
+                            getYouTubeReady()
                             let task = lookup.task
                             found = await withDeadline(lookupJoinWait) { try? await task.value }
                             try Task.checkCancellation()
@@ -801,11 +814,15 @@ final class PlaybackSourceFactory {
                     } else {
                         // Off: a quick lookup still running for a row that races now is let go of, as above.
                         if quickFind != nil { readAheadStreams.forget(song.videoId) }
+                        if !ahead, wanted.waitsForSources { getYouTubeReady() }
                         picked = try await TrackLog.about(song.videoId) { try await resolver.resolveStream(for: song, request: wanted) }
                         // Always: the next row resolved while the playing one runs.
                         if ahead, wanted.waitsForSources, !pinned { refind = waitingRace }
                     }
+                    // Left running when YouTube's is the copy: the player joins what is still coming.
+                    if picked.origin != .youtube { gettingReady?.cancel() }
                 } catch {
+                    gettingReady?.cancel()
                     TrackLog.w(PlaybackSourceFactory.logCategory, "resolving '\(song.title)' failed after \(TrackLog.ms(since: started))ms", error: error, about: song.videoId)
                     // With Always, a whole copy of YouTube's on the phone is passed over while the add-ons
                     // are asked. Nobody having the song now is what that copy is good for.
@@ -1130,6 +1147,28 @@ extension PlaybackSourceFactory {
         return {
             guard let stream = try await TrackLog.about(song.videoId, operation: { try await quickCopy(song, request) }) else { throw NoQuickCopy() }
             return stream
+        }
+    }
+
+    /// Asks YouTube for `song` after `delay` (joining the race's own question, so it is asked once)
+    /// and puts what a player reads first on disk under `key`. Cancelled, it stops fetching.
+    nonisolated static func youTubeReady(
+        _ song: Song, _ request: StreamRequest, from youTube: any StreamResolving, into cache: AudioStreamCache,
+        under key: AudioCacheKey, after delay: Duration, session: URLSession, onRefused: (@Sendable (URL, Int) -> Void)?
+    ) -> Task<Void, Never> {
+        Task(priority: .userInitiated) {
+            guard (try? await Task.sleep(for: delay)) != nil else { return }
+            let started = ContinuousClock.now
+            guard let stream = try? await TrackLog.about(song.videoId, operation: { try await youTube.resolveStream(for: song, request: request) }),
+                  !Task.isCancelled else { return }
+            let ready = await cache.warmOpening(key, stream: stream, session: session, onRefused: onRefused)
+            guard !Task.isCancelled else {
+                TrackLog.d(logCategory, "'\(song.title)': getting YouTube's copy ready stopped after \(TrackLog.ms(since: started))ms; "
+                    + "the sources' copy came", about: song.videoId)
+                return
+            }
+            TrackLog.d(logCategory, "'\(song.title)': YouTube's copy " + (ready ? "is ready to start" : "couldn't be got ready")
+                + ", \(TrackLog.ms(since: started))ms after the sources had taken \(delay)", about: song.videoId)
         }
     }
 
