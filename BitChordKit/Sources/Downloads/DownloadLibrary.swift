@@ -385,7 +385,7 @@ public final class DownloadLibrary {
     /// exact row asked for (as Android now does too), but the two-id shape is kept so a resolver
     /// that does swap still files under both.
     func remember(asked: Song, fetched: Song, file: URL, downloadFormat: String? = nil, artworkPath: String? = nil,
-                  requestedQuality: DownloadQuality? = nil) {
+                  requestedQuality: DownloadQuality? = nil, isrc: String? = nil) {
         guard let path = store.relativePath(of: file) else {
             DebugLog.e("Downloads", "refusing to record \(file.lastPathComponent): outside the download folder")
             return
@@ -399,7 +399,7 @@ public final class DownloadLibrary {
         let album = [fetched.albumName, asked.albumName].compactMap { $0 }.first { !$0.isBlank }
         for song in [asked, fetched] {
             saved[song.videoId] = path
-            records[song.videoId] = SavedTrackRecord(
+            var record = SavedTrackRecord(
                 videoId: song.videoId,
                 title: song.title,
                 artist: song.artist,
@@ -413,6 +413,8 @@ public final class DownloadLibrary {
                 origin: .download,
                 requestedQuality: requestedQuality ?? records[song.videoId]?.requestedQuality
             )
+            record.isrc = isrc
+            records[song.videoId] = record
         }
         persist()
         onDownloadSaved?(asked)

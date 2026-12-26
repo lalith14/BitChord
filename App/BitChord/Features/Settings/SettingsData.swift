@@ -3,6 +3,7 @@ import BitChordCore
 import Foundation
 import Replay
 import SwiftUI
+import UIKit
 import UniformTypeIdentifiers
 
 // The Storage and Your data rows of ui/screens/SettingsSheet.kt, and data/stats/Backup.kt's
@@ -69,8 +70,7 @@ enum SettingsStorage {
 
 /// The JSON document handed to `.fileExporter` / read back from `.fileImporter`.
 ///
-/// Both halves go through the system document picker rather than a path of the app's choosing
-/// (Android: CreateDocument / OpenDocument), which puts the file somewhere the user can find it.
+/// Export as JSON. Accept ordinary files from providers that don't declare a JSON type.
 struct SettingsBackupDocument: FileDocument {
     static var readableContentTypes: [UTType] { [.json, .plainText, .data] }
     static var writableContentTypes: [UTType] { [.json] }
@@ -85,6 +85,86 @@ struct SettingsBackupDocument: FileDocument {
 
     func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper {
         FileWrapper(regularFileWithContents: data)
+    }
+}
+
+/// Ask Files to supply a private copy, even for a read-only document provider.
+struct BackupPicker: UIViewControllerRepresentable {
+    let finish: (URL?) -> Void
+
+    func makeCoordinator() -> Coordinator { Coordinator(finish) }
+
+    func makeUIViewController(context: Context) -> UIDocumentPickerViewController {
+        let picker = UIDocumentPickerViewController(forOpeningContentTypes: SettingsBackupDocument.readableContentTypes,
+                                                    asCopy: true)
+        picker.shouldShowFileExtensions = true
+        picker.delegate = context.coordinator
+        return picker
+    }
+
+    func updateUIViewController(_ picker: UIDocumentPickerViewController, context: Context) {}
+
+    final class Coordinator: NSObject, UIDocumentPickerDelegate {
+        let finish: (URL?) -> Void
+        init(_ finish: @escaping (URL?) -> Void) { self.finish = finish }
+        func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) { finish(nil) }
+        func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
+            finish(urls.first)
+        }
+    }
+}
+
+/// Settings and Open in BitChord share one preview. Apply exactly the snapshot the user approved.
+@MainActor @Observable
+final class BackupImport {
+    struct Prompt: Identifiable {
+        let id = UUID()
+        let message: String
+        let file: ReplayBackupFile?
+    }
+
+    private(set) var status: String?
+    private(set) var pending: Prompt?
+    private(set) var reading = false
+
+    func select(_ url: URL) {
+        guard url.isFileURL, !reading, pending == nil else { return }
+        reading = true
+        let scoped = url.startAccessingSecurityScopedResource()
+        Task {
+            defer {
+                if scoped { url.stopAccessingSecurityScopedResource() }
+                reading = false
+            }
+            do {
+                let file = try await Task.detached(priority: .userInitiated) {
+                    guard try url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true else {
+                        throw ReplayBackupError.notABitChordBackup
+                    }
+                    let data = try Data(contentsOf: url, options: .mappedIfSafe)
+                    return try ReplayBackup.decode(data, requireCompleteExport: true)
+                }.value
+                let detail = SettingsBackup.countOfMonths(file.summary.months)
+                pending = Prompt(message: "\(url.lastPathComponent)\n\(detail)\n\n\(L10n.importBackupWarning)", file: file)
+            } catch {
+                report(.failure(error))
+            }
+        }
+    }
+
+    func respond(to prompt: Prompt, restoreUsing backup: SettingsBackup? = nil) {
+        guard prompt.id == pending?.id else { return }
+        pending = nil
+        if let backup, let file = prompt.file {
+            report(Result { try backup.restore(file) })
+        }
+    }
+
+    private func report(_ result: Result<ReplayBackupFile.Summary, Error>) {
+        if case .failure = result { DebugLog.w("Backup", "Local backup import failed") }
+        let message = SettingsBackup.importStatus(result)
+        status = message
+        pending = Prompt(message: message, file: nil)
     }
 }
 
@@ -112,7 +192,10 @@ struct SettingsBackup {
     /// is touched: a refused file changes nothing.
     @discardableResult
     func restore(from data: Data) throws -> ReplayBackupFile.Summary {
-        let file = try ReplayBackup.decode(data)
+        try restore(ReplayBackup.decode(data))
+    }
+
+    func restore(_ file: ReplayBackupFile) throws -> ReplayBackupFile.Summary {
         try stats.importAll(file.listening)
         settings.importPrefs(file.settings)
         searchHistory.reload()

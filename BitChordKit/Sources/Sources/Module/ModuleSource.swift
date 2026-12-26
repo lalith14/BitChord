@@ -197,13 +197,14 @@ public final class ModuleSource: MusicSource, @unchecked Sendable {
         }
         guard let streamURL = URL(string: url) else { return nil }
         // Module URLs are signed for about five hours.
-        let stream = ResolvedStream(
+        var stream = ResolvedStream(
             url: streamURL,
             origin: .module,
             mimeType: meta?.mimeType?.nonBlank,
             format: format,
             expiresAt: Date().addingTimeInterval(5 * 60 * 60)
         )
+        stream.isrc = ResolvedStream.recordingCode(meta?.isrc)
         // ExoPlayer sniffed a DASH answer and played it; AVPlayer can't, so it is converted.
         if DashToHLS.looksLikeDash(url: url, mimeType: stream.mimeType) {
             return await DashToHLS.playable(stream, environment: environment, atmosAllowed: atmos, label: "\(displayName) \(moduleId)")

@@ -80,7 +80,7 @@ final class OfflineBackup {
                 case AudioContentType.aac: ext = "aac"
                 default: continue
                 }
-                return (ext, reader.size, { url in try await Self.copyAudio(reader, to: url) })
+                return (ext, reader.size, reader.isrc, { url in try await Self.copyAudio(reader, to: url) })
             }
             return nil
         } catch {

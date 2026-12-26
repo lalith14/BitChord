@@ -1,5 +1,6 @@
 import Foundation
 import BitChordCore
+import os
 
 // Ports data/sources/SourceResolver.kt, plus the playback race Android ran in
 // PlaybackService.resolveWithModulePriority (so this type can be the app's one StreamResolving).
@@ -39,6 +40,10 @@ public final class SourceResolver: StreamResolving, @unchecked Sendable {
     private let aheadSourceWait: TimeInterval
     private let substituteTimeout: TimeInterval
     private let directLookups: DirectLookups
+    private let rateLimitMessage: @Sendable () -> String
+    // The initial race and recovery run in child tasks. Keep their refusals together,
+    // isolated from concurrent queue warm-ups and from the next user-initiated attempt.
+    @TaskLocal private static var throttledSources: OSAllocatedUnfairLock<Set<String>>?
     private let lookupsLock = NSLock()
     /// The ranked sources' lookups a YouTube win left running, by video id; see ``takeStillLooking(_:)``.
     private var stillLooking: [String: Task<ResolvedStream?, Never>] = [:]
@@ -48,9 +53,11 @@ public final class SourceResolver: StreamResolving, @unchecked Sendable {
     /// about add-ons that file songs under YouTube ids: the app passes ``DirectLookups/shared``, which
     /// outlives a launch; the default forgets with the resolver.
     public init(registry: SourceRegistry, directSourceWait: TimeInterval? = nil, aheadSourceWait: TimeInterval? = nil,
-                substituteTimeout: TimeInterval? = nil, directLookups: DirectLookups = DirectLookups(defaults: nil)) {
+                substituteTimeout: TimeInterval? = nil, directLookups: DirectLookups = DirectLookups(defaults: nil),
+                rateLimitMessage: @escaping @Sendable () -> String = { "Audio unavailable. An addon is rate limiting requests. Try again later." }) {
         self.registry = registry
         self.directLookups = directLookups
+        self.rateLimitMessage = rateLimitMessage
         self.directSourceWait = directSourceWait ?? Self.directSourceWait
         self.aheadSourceWait = aheadSourceWait ?? Self.aheadSourceWait
         self.substituteTimeout = substituteTimeout ?? Self.substituteTimeout
@@ -178,6 +185,12 @@ public final class SourceResolver: StreamResolving, @unchecked Sendable {
     ///   out releases it ``ResolvedStream/belowRequest``.
     /// - A download (`request.purpose == .download`) asks ``forDownload(_:request:)`` first.
     public func resolveStream(for song: Song, request: StreamRequest) async throws -> ResolvedStream {
+        try await Self.$throttledSources.withValue(OSAllocatedUnfairLock(initialState: [])) {
+            try await resolveWithRecovery(song, request: request)
+        }
+    }
+
+    private func resolveWithRecovery(_ song: Song, request: StreamRequest) async throws -> ResolvedStream {
         let target = TrackMatcher.targetOf(song)
         if let key = SourceRegistry.parseTrackKey(song.videoId) {
             if request.purpose == .download, request.permittedSources == [.youtube],
@@ -202,6 +215,9 @@ public final class SourceResolver: StreamResolving, @unchecked Sendable {
             try Task.checkCancellation()
             SourcesLog.d("Primary audio unavailable, checking other enabled sources")
             if let copy = try await recoveryCopy(target, request: request) { return copy }
+            if error is AudioSourcesExhausted, Self.throttledSources?.withLock({ !$0.isEmpty }) == true {
+                throw AudioSourcesExhausted(rateLimitMessage())
+            }
             throw error
         }
     }
@@ -1189,12 +1205,16 @@ public final class SourceResolver: StreamResolving, @unchecked Sendable {
     /// Runs `block`, turning a failure into nil and a log line: a source that throws costs the
     /// *source* its turn, not the track its playback. Cancellation is rethrown.
     private func attempt<T>(_ source: MusicSource, _ block: () async throws -> T?) async throws -> T? {
+        guard Self.throttledSources?.withLock({ $0.contains(source.configId) }) != true else { return nil }
         do {
             return try await block()
         } catch is CancellationError {
             throw CancellationError()
         } catch {
             if Task.isCancelled { throw CancellationError() }
+            if error as? AddonError == .rateLimited {
+                Self.throttledSources?.withLock { _ = $0.insert(source.configId) }
+            }
             SourcesLog.w("\(source.displayName) failed: \(error.localizedDescription)")
             return nil
         }
@@ -1222,7 +1242,7 @@ public final class SourceResolver: StreamResolving, @unchecked Sendable {
     /// Stable throughout, so the matcher's confidence order survives inside each tier.
     public static func preferred(_ matches: [Song], target: TrackMatcher.Target, wantsLossless: Bool, atmosWanted: Bool) -> [Song] {
         let sameLength = matches.filter { TrackMatcher.withinSeconds($0, target, sameRecordingSec) }
-        let eligible = sameLength.isEmpty ? matches : sameLength
+        let eligible = TrackMatcher.closestEdition(sameLength.isEmpty ? matches : sameLength, target)
         if atmosWanted, let immersive = SourceQuality.immersive {
             let immersiveFirst = eligible.filter { $0.sourceQuality == immersive } + eligible.filter { $0.sourceQuality != immersive }
             if immersiveFirst.first?.sourceQuality == immersive { return immersiveFirst }

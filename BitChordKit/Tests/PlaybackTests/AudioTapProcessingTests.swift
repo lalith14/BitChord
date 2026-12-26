@@ -145,8 +145,8 @@ final class AudioTapProcessingTests: EngineTestCase {
     }
 
     func testDolbyAtmosIsPassedThroughForSpatialRendering() async throws {
-        // The source says E-AC-3 JOC; the tap would see it already folded to PCM, so it is never
-        // attached, and multichannel spatialization is allowed on the item.
+        // The source advertises Atmos but supplies stereo AAC. Preserve the native path
+        // without opting the stereo fallback into a second spatial effect.
         let url = try ToneFile.write([.tone(frequency: 440, seconds: 3)], to: directory, name: "tap-atmos", container: .aac(bitrate: 128_000))
         let item = PlayableItem(
             id: "tap-atmos",
@@ -156,15 +156,26 @@ final class AudioTapProcessingTests: EngineTestCase {
             declaredFormat: StreamFormat(codec: "eac3-joc", kbps: 768, channels: 6)
         )
         let h = harness(queue: [item])
+        #if os(iOS)
+        let session = FakeAudioSession()
+        h.engine.audioSession = session
+        session.playbackStateProbe = { [weak session, weak engine = h.engine] in
+            XCTAssertEqual(session?.multichannelAllowed, true, "Request multichannel before starting the deck")
+            return engine?.active.wantsToPlay ?? false
+        }
+        #endif
         // Normalization would report an active gain for this item, but there is no tap to apply it.
         h.processors.values.forEach { $0.readout = LoudnessReadout(gainDb: -4, loudnessDb: 4) }
         h.engine.load(item, playWhenReady: true)
         await waitUntil("playing") { h.engine.isPlaying && h.engine.position > 0.4 }
 
         let deck = h.engine.deck(h.engine.activeDeckID)
+        #if os(iOS)
+        XCTAssertEqual(session.rateRequestedWhilePlaying.first, false)
+        #endif
         XCTAssertEqual(h.engine.signalPath, .spatialPassthrough)
         XCTAssertNil(deck.current?.playerItem.audioMix)
-        XCTAssertEqual(deck.current?.playerItem.allowedAudioSpatializationFormats, .monoStereoAndMultichannel)
+        XCTAssertEqual(deck.current?.playerItem.allowedAudioSpatializationFormats, .multichannel)
         XCTAssertEqual(h.processors[deck.id]?.frames, 0)
 
         // No tap means the DSP chain cannot run and nothing applies a normalization gain, so the

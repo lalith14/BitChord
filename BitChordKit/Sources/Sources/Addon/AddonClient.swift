@@ -11,8 +11,9 @@ public enum AddonError: LocalizedError, Hashable, Sendable {
     case verificationRequired
     /// Android `AddonException`: the addon or its URL is wrong in a way retrying won't fix.
     case rejected(String)
-    /// Android `AddonUnavailable`: down, overloaded, rate limiting. Worth asking again next track.
+    /// Android `AddonUnavailable`: down or overloaded. Worth asking again next track.
     case unavailable(String)
+    case rateLimited
     /// Android `AddonNotFound`: the addon answered and does not have what was asked for.
     case notFound
 
@@ -20,6 +21,7 @@ public enum AddonError: LocalizedError, Hashable, Sendable {
         switch self {
         case .verificationRequired: return AddonClient.bitChordAuthUnsupportedReason
         case .rejected(let reason), .unavailable(let reason): return reason
+        case .rateLimited: return "This addon is rate limiting BitChord"
         case .notFound: return "Not held by this addon"
         }
     }
@@ -459,7 +461,12 @@ final class AddonClient: @unchecked Sendable {
     /// resolver moves on to the next source (a backup copy has its own client and its own rest).
     private func body(_ url: URL) async throws -> Data {
         if let until = restingUntil {
-            throw AddonError.unavailable("resting until \(Self.clock(until)) (too many requests, or not responding)")
+            // Told apart, so a song nothing could play says the add-on's limit is why.
+            if rests.until(restName).map({ $0 > Date() }) == true {
+                SourcesLog.d("addon \(logName) isn't asked: it said too many requests, and rests until \(Self.clock(until))")
+                throw AddonError.rateLimited
+            }
+            throw AddonError.unavailable("resting until \(Self.clock(until)) (not responding)")
         }
 
         var request = URLRequest(url: url)
@@ -508,7 +515,7 @@ final class AddonClient: @unchecked Sendable {
             rests.rest(restName, until: until)
             SourcesLog.w("addon \(logName) \(endpoint(of: url)) said too many requests (Retry-After: \(header ?? "none")); "
                 + "resting it until \(Self.clock(until)), so songs don't wait on it")
-            throw AddonError.unavailable("This addon is rate limiting BitChord")
+            throw AddonError.rateLimited
         default:
             let failure = Self.httpError(status: status, response: response as? HTTPURLResponse)
             if failure == .verificationRequired {
@@ -576,6 +583,7 @@ final class AddonClient: @unchecked Sendable {
 
     /// Translates an unexpected non-2xx HTTP status into a specific ``AddonError``.
     static func httpError(status: Int, response: HTTPURLResponse?) -> AddonError {
+        if status == 429 { return .rateLimited }
         if status == 401 {
             let challenge = response?.value(forHTTPHeaderField: "WWW-Authenticate")?
                 .trimmingCharacters(in: .whitespacesAndNewlines)

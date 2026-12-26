@@ -45,8 +45,36 @@ struct GoogleSignInScreen: View {
         .onDisappear { session.controller.tearDown() }
     }
 
-    /// Android's row: close, the title with the hint under it, and the confirm button on the end.
+    /// Keep the hint readable even when both confirmation and retry are available.
     private var header: some View {
+        VStack(spacing: 0) {
+            navigationRow
+            if session.pageReady {
+                HStack(spacing: 12) {
+                    Text(session.captureFailed ? L10n.profileUnavailable : L10n.switchProfileHint)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("signIn.hint")
+                    Spacer(minLength: 0)
+                    Button(session.confirming ? L10n.checking : L10n.useThisProfile) {
+                        Task { await confirm() }
+                    }
+                    .font(.body.weight(.semibold))
+                    .frame(minHeight: 44)
+                    .disabled(session.confirming)
+                    .accessibilityIdentifier("signIn.useThisProfile")
+                }
+                .padding(.horizontal, 12)
+            }
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 4)
+        .background(.bar)
+        .animation(.easeInOut(duration: 0.2), value: session.pageReady)
+    }
+
+    private var navigationRow: some View {
         HStack(spacing: 4) {
             Button {
                 dismiss()
@@ -59,35 +87,22 @@ struct GoogleSignInScreen: View {
             .foregroundStyle(.primary)
             .accessibilityLabel(L10n.close)
 
-            VStack(alignment: .leading, spacing: 1) {
-                Text(L10n.signInYoutubeMusic)
-                    .font(AppTheme.Typeface.title)
-                    .foregroundStyle(.primary)
-                    .accessibilityAddTraits(.isHeader)
-                if session.pageReady {
-                    Text(session.captureFailed ? L10n.profileUnavailable : L10n.switchProfileHint)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(2)
-                        .accessibilityIdentifier("signIn.hint")
-                }
+            Text(L10n.signInYoutubeMusic)
+                .font(AppTheme.Typeface.title)
+                .foregroundStyle(.primary)
+                .accessibilityAddTraits(.isHeader)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            Button {
+                Task { await session.controller.retry() }
+            } label: {
+                Image(systemName: "arrow.clockwise")
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-
-            if session.pageReady {
-                Button(session.confirming ? L10n.checking : L10n.useThisProfile) {
-                    Task { await confirm() }
-                }
-                .font(.body.weight(.semibold))
-                .disabled(session.confirming)
-                .padding(.horizontal, 8)
-                .accessibilityIdentifier("signIn.useThisProfile")
-            }
+            .disabled(session.confirming)
+            .accessibilityLabel(L10n.retry)
+            .accessibilityIdentifier("signIn.retry")
         }
-        .padding(.horizontal, 8)
-        .padding(.vertical, 4)
-        .background(.bar)
-        .animation(.easeInOut(duration: 0.2), value: session.pageReady)
     }
 
     private func confirm() async {

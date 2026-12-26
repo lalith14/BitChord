@@ -35,6 +35,8 @@ public enum TrackMatcher {
         /// under YouTube ids can be asked for it straight away, with no search (see
         /// ``DirectLookups``).
         public var youTubeId: String?
+        /// An explicit import preference when neither the title nor album labels the edition.
+        public var languageHint: String? = nil
 
         public init(
             _ title: String,
@@ -127,7 +129,7 @@ public enum TrackMatcher {
     /// answers with the single, the album cut, a sped-up edit and a karaoke version in whatever
     /// order the backend likes, and the runtime and fuller credit break that tie.
     public static func best(_ candidates: [Song], _ target: Target) -> Song? {
-        ranked(candidates, target).first
+        closestEdition(ranked(candidates, target), target).first
     }
 
     /// The catalogue counterpart for a music-video upload the listener explicitly switched to audio.
@@ -142,6 +144,7 @@ public enum TrackMatcher {
         let scored: [(Song, Int)] = candidates.compactMap { candidate in
             let got = parseTitle(candidate.title, artist: candidate.artist)
             guard sameTitle(wanted, got), wanted.versions == got.versions,
+                  compatibleEdition(candidate, target),
                   let artist = artistScore(target.artist, candidate.artist) else { return nil }
             var duration = 0
             if let expected = target.durationSec {
@@ -178,6 +181,10 @@ public enum TrackMatcher {
         }
         // Both directions: the album cut must not land on the live take, nor the reverse.
         guard wanted.versions == got.versions else { return nil }
+        guard compatibleEdition(candidate, target) else {
+            SourcesLog.d("Passed over '\(candidate.title)' by \(candidate.artist) for '\(target.title)': another language or other singers")
+            return nil
+        }
 
         let creditedArtist = artistScore(target.artist, candidate.artist)
         // A music video may carry a long visual intro. That drift is credible only when the row
@@ -194,8 +201,7 @@ public enum TrackMatcher {
         } else if !target.isVideo, withinSeconds(candidate, target, creditOverrideSec) {
             // The credits name different people, sometimes because they describe the same
             // recording from different ends: YouTube Music may file a film song under the composer
-            // who wrote it, and every store under the singer. A runtime agreeing to the second is
-            // the same master; a cover or remix essentially never lands there. Only an exact
+            // who wrote it, and every store under the singer. After checking editions, only a close
             // runtime may stand in, and never a music video's (a 3:30 track by one artist would
             // otherwise pass for another artist's 3:31 video of the same title).
             artist = creditsDisagree
@@ -205,6 +211,50 @@ public enum TrackMatcher {
         guard let explicit = explicitScore(target.isExplicit, candidate.isExplicit) else { return nil }
         return base + artist + duration + albumScore(target.album, candidate.albumName) + explicit
             + contextScore(wanted, got)
+    }
+
+    // Parallel soundtrack releases can have identical titles, albums and lengths. Compare
+    // labels before stripping packaging, and never infer a language from the listener's locale.
+    private static let languageLabel = Pattern(
+        #"(?:[(\[]\s*|[–—|]\s*|\s-\s*|\b(?=\p{L}+\s+(?:version|dubbed|audio|song)\b))"#
+        + #"(tamil|telugu|kannada|malayalam|hindi|punjabi|marathi|bengali|bhojpuri|gujarati|"#
+        + #"odia|assamese|urdu|english|spanish|portuguese|french|german|italian|arabic|korean|japanese|mandarin|chinese)\b"#
+    )
+
+    private static func languages(_ title: String, _ album: String?) -> Set<String> {
+        let text = (title + "\n" + (album ?? "")).lowercased()
+        return Set(languageLabel.regex.matches(in: text, range: NSRange(text.startIndex..., in: text)).compactMap {
+            Range($0.range(at: 1), in: text).map { String(text[$0]) }
+        })
+    }
+
+    private static func compatibleEdition(_ candidate: Song, _ target: Target) -> Bool {
+        let labels = languages(candidate.title, candidate.albumName)
+        if !labels.isEmpty {
+            var wanted = languages(target.title, target.album)
+            if wanted.isEmpty, let hint = target.languageHint { wanted.insert(hint.lowercased()) }
+            guard labels == wanted else { return false }
+        }
+        // A shortened credit is common. A replacement on BOTH sides of a multi-artist
+        // credit can instead be a different singer or lyricist, even with a shared composer.
+        let wanted = artistNames(target.artist)
+        guard wanted.count > 1 else { return true }
+        let got = artistNames(candidate.artist)
+        guard got.count > 1 else { return true }
+        return wanted.allSatisfy { w in got.contains { sameArtist(w, $0) } }
+            || got.allSatisfy { g in wanted.contains { sameArtist(g, $0) } }
+    }
+
+    /// Among already matched rows, prefer positive edition evidence to a missing label,
+    /// then a complete credit to a partial one. Quality only breaks ties within that group.
+    static func closestEdition(_ matches: [Song], _ target: Target) -> [Song] {
+        guard matches.count > 1 else { return matches }
+        let labelled = matches.filter { !languages($0.title, $0.albumName).isEmpty }
+        let eligible = labelled.isEmpty ? matches : labelled
+        let wanted = artistNames(target.artist)
+        guard wanted.count > 1 else { return eligible }
+        let exact = eligible.filter { artistNames($0.artist) == wanted }
+        return exact.isEmpty ? eligible : exact
     }
 
     /// Whether otherwise valid rows describe more than one release while the requested track gives
@@ -385,6 +435,7 @@ public enum TrackMatcher {
         let words = wordSplit.split(segment).map { nonAlnum.replacing(in: $0, with: "") }.filter { !$0.isEmpty }
         guard !words.isEmpty else { return }
         if neutralSegments.contains(words.joined()) { return }
+        if words.count == 2, words.last == "version", languageLabel.contains(in: segment) { return }
         let marks = words.filter { versionWords.contains($0) }
         if !marks.isEmpty {
             versions.formUnion(marks)

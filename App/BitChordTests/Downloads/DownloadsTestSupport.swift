@@ -93,6 +93,18 @@ func makeTestDownloadLibrary(_ test: XCTestCase) -> DownloadLibrary {
     return DownloadLibrary(store: store)
 }
 
+/// Back the Downloads rows with actual files and the same records as restored downloads.
+@MainActor
+func restoreDownloadedTones(_ count: Int, into library: DownloadLibrary) throws {
+    for index in 1...count {
+        let title = "Tone \(index)"
+        let file = try TestAudio.tone(seconds: 1, in: library.store.tracksDirectory, name: title)
+        let record = SavedTrackRecord(videoId: "tone-\(index)", title: title, artist: "Artist",
+                                      path: try XCTUnwrap(library.store.relativePath(of: file)))
+        XCTAssertTrue(library.restoreDownloadedTrack(record))
+    }
+}
+
 /// Real, distinct audio files imported into `library` (a Files import — the Local Music path), so
 /// rows have files with bytes behind them.
 @MainActor

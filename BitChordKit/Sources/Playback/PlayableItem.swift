@@ -23,6 +23,8 @@ public struct PlayableItem: Identifiable, Sendable {
     /// What the catalogue says the track runs, used until the decoder reports its own length.
     public var duration: TimeInterval?
     public var source: Source
+    /// Bound to the saved file only. A recovery stream may be another recording.
+    public var localISRC: String?
     /// YouTube's normalization figure for the track, when it is known before playback. A
     /// ``Source/stream(_:)`` source can also supply one when it resolves; that one wins.
     public var loudnessDb: Double?
@@ -117,7 +119,7 @@ extension PlayableItem: Equatable {
     /// treated as the same source.
     public static func == (lhs: PlayableItem, rhs: PlayableItem) -> Bool {
         lhs.id == rhs.id && lhs.title == rhs.title && lhs.artist == rhs.artist && lhs.album == rhs.album &&
-            lhs.artworkURL == rhs.artworkURL && lhs.duration == rhs.duration && lhs.fileURL == rhs.fileURL &&
+            lhs.artworkURL == rhs.artworkURL && lhs.duration == rhs.duration && lhs.fileURL == rhs.fileURL && lhs.localISRC == rhs.localISRC &&
             lhs.loudnessDb == rhs.loudnessDb && lhs.isVideoOrigin == rhs.isVideoOrigin
     }
 }
@@ -138,6 +140,7 @@ struct OpenedAudio: @unchecked Sendable {
     /// Whether the open said what it opened (a ``PlayableItem/Source/resolvedAsset(_:)``): its
     /// `declaredFormat` then stands, nil included, over the item's.
     var settlesFormat = false
+    var isrc: String?
 }
 
 extension PlayableItem.Source {
@@ -166,10 +169,10 @@ extension PlayableItem.Source {
         case .stream(let factory):
             let stream = try await factory()
             guard try stream.routedProxySession() == nil else { throw AddonProxy.Failure.unsupportedStream }
-            return OpenedAudio(asset: Self.asset(for: stream), loudnessDb: stream.loudnessDb, declaredFormat: Self.declared(stream))
+            return OpenedAudio(asset: Self.asset(for: stream), loudnessDb: stream.loudnessDb, declaredFormat: Self.declared(stream), isrc: stream.isrc)
         case .resolvedAsset(let factory):
             let (asset, stream) = try await factory()
-            return OpenedAudio(asset: asset, loudnessDb: stream?.loudnessDb, declaredFormat: stream.flatMap(Self.declared), settlesFormat: true)
+            return OpenedAudio(asset: asset, loudnessDb: stream?.loudnessDb, declaredFormat: stream.flatMap(Self.declared), settlesFormat: true, isrc: stream?.isrc)
         }
     }
 

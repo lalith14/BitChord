@@ -3,7 +3,7 @@ const { createHmac } = require("node:crypto");
 
 const day = 86400;
 const days = 30;
-const liveSeconds = 390;
+const maxRecorded = 4096;
 
 function digest(value) {
   const salt = process.env.BITCHORD_ANALYTICS_SALT;
@@ -31,41 +31,58 @@ async function redis(command) {
   }
 }
 
-// A close changes only the live count. Keep the first-report marker across repeat opens.
+// Keep the original daily hash format, first-report bit and absolute expiry.
+// Redis serializes concurrent writes even when different workers receive the same report.
 const record = `
-  local rate = redis.call('INCR', KEYS[3])
-  if rate == 1 then redis.call('EXPIRE', KEYS[3], 60) end
+  local rate = redis.call('INCR', KEYS[2])
+  if rate == 1 then redis.call('EXPIRE', KEYS[2], 60) end
   if rate > 120 then return 0 end
-  local id, now = ARGV[1], tonumber(ARGV[2])
-  redis.call('ZREMRANGEBYSCORE', KEYS[1], '-inf', now - tonumber(ARGV[3]))
-  if ARGV[4] == '0' then
-    redis.call('ZREM', KEYS[1], id)
-    return 1
+  local old = redis.call('HGET', KEYS[1], ARGV[1])
+  local first = old and string.sub(old, 1, 1) or ARGV[2]
+  local value = first .. ARGV[3]
+  if value ~= old then
+    redis.call('HSET', KEYS[1], ARGV[1], value)
+    if not old then redis.call('EXPIREAT', KEYS[1], ARGV[4]) end
   end
-  redis.call('ZADD', KEYS[1], now, id)
-  redis.call('EXPIRE', KEYS[1], ARGV[3])
-  local old = redis.call('HGET', KEYS[2], id)
-  local first = old and string.sub(old, 1, 1) or ARGV[5]
-  redis.call('HSET', KEYS[2], id, first .. ARGV[6])
-  redis.call('EXPIREAT', KEYS[2], ARGV[7])
   return 1
 `;
 
-function recordUsage(report, address) {
-  const now = Math.floor(Date.now() / 1000);
-  const today = Math.floor(now / day);
-  const prefix = report.simulator ? "sim:" : "ios:";
-  return redis(["EVAL", record, 3, prefix + "live", prefix + today,
-    "rate:" + digest("network:" + address), digest(prefix + report.id.toLowerCase()),
-    now, liveSeconds, Number(report.open), Number(report.first),
-    report.device + "/" + report.version, (today + days) * day]);
+// Remember only confirmed daily records in this worker. A cold start or eviction
+// simply checks Redis again. The existing app can keep sending its usual reports.
+const recorded = new Map();
+let recordedDay;
+
+async function recordUsage(report, address) {
+  try {
+    if (!report.open) return 1;
+    const today = Math.floor(Date.now() / 1000 / day);
+    if (recordedDay !== today) {
+      recorded.clear();
+      recordedDay = today;
+    }
+    const prefix = report.simulator ? "sim:" : "ios:";
+    const id = digest(prefix + report.id.toLowerCase());
+    const info = report.device + "/" + report.version;
+    if (recorded.get(id) === info) return 1;
+
+    const accepted = await redis(["EVAL", record, 2, prefix + today,
+      "rate:" + digest("network:" + address), id, Number(report.first), info, (today + days) * day]);
+    if (accepted && recordedDay === today) {
+      if (recorded.size >= maxRecorded) recorded.delete(recorded.keys().next().value);
+      recorded.set(id, info);
+    }
+    return accepted;
+  } catch (error) {
+    console.error("Activity write failed", error.name);
+    throw error;
+  }
 }
 
 // Return aggregates only. Read newest days first so each participant's latest version wins.
 const aggregate = `
   local seen, versions, devices, active, daily = {}, {}, {}, {}, {}
   local total, joined = 0, 0
-  for i = 2, #KEYS do
+  for i = 1, #KEYS do
     local entries = redis.call('HGETALL', KEYS[i])
     local new = 0
     for j = 1, #entries, 2 do
@@ -80,22 +97,32 @@ const aggregate = `
       end
     end
     joined = joined + new
-    daily[i-1] = {#entries / 2, new}
-    active[i-1] = total
+    daily[i] = {#entries / 2, new}
+    active[i] = total
   end
-  local live = redis.call('ZCOUNT', KEYS[1], ARGV[1], '+inf')
-  return cjson.encode({live=live, daily=daily, active=active, versions=versions, devices=devices, joined=joined})
+  return cjson.encode({daily=daily, active=active, versions=versions, devices=devices, joined=joined})
 `;
 
+// Share in-flight reads and short-lived totals only within an authenticated dashboard's
+// server instance. Never serve yesterday's snapshot after the UTC day rolls over.
+const snapshots = new Map();
+
 async function summary(simulator) {
+  const now = Math.floor(Date.now() / 1000);
+  const today = Math.floor(now / day);
+  const cached = snapshots.get(simulator);
+  if (cached && cached.today === today && now < cached.until) return cached.result;
+
+  const entry = { today, until: now + 60 };
   try {
-    const now = Math.floor(Date.now() / 1000);
-    const today = Math.floor(now / day);
     const prefix = simulator ? "sim:" : "ios:";
     const keys = Array.from({ length: days }, (_, i) => prefix + (today - i));
-    const data = await redis(["EVAL", aggregate, keys.length + 1, prefix + "live", ...keys, now - liveSeconds + 1]);
-    return { ...JSON.parse(data), today, day };
+    entry.result = redis(["EVAL", aggregate, keys.length, ...keys])
+      .then(data => ({ ...JSON.parse(data), today, day, updated: now }));
+    snapshots.set(simulator, entry);
+    return await entry.result;
   } catch (error) {
+    if (snapshots.get(simulator) === entry) snapshots.delete(simulator);
     console.error("Activity summary unavailable", error.name);
     throw error;
   }

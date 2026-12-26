@@ -11,15 +11,16 @@ final class DownloadsScreenTests: XCTestCase {
     /// The done criterion: select three downloads, delete them, and the storage is freed.
     func testSelectingThreeDownloadsAndDeletingThemFreesTheirStorage() async throws {
         let library = makeTestDownloadLibrary(self)
-        let songs = try await importTones(4, into: library, test: self)
+        try restoreDownloadedTones(4, into: library)
         let service = FakeDownloadsService(library: library)
         let before = library.storageUsage()
-        let files = songs.compactMap { $0.localUri.flatMap(URL.init(string:)) }
+        let listed = service.songs(in: .downloads)
+        guard listed.count == 4 else { return XCTFail("Expected four downloads, got \(listed.count)") }
+        let files = listed.compactMap { $0.localUri.flatMap(URL.init(string:)) }
         XCTAssertEqual(files.count, 4)
         XCTAssertTrue(files.allSatisfy { FileManager.default.fileExists(atPath: $0.path) })
 
         let state = LocalMusicState(isDownloads: true)
-        let listed = service.songs(in: .downloads)
         // Hold the first row to start selecting, then tap two more.
         XCTAssertTrue(state.hold(listed[0], fromDrillDown: false))
         XCTAssertTrue(state.tap(listed[1]))
@@ -139,7 +140,7 @@ final class DownloadsScreenTests: XCTestCase {
     /// tabs and every row drawn; the Albums tab and grid view draw too.
     func testTheDownloadsScreenRendersItsTabsAndRows() async throws {
         let library = makeTestDownloadLibrary(self)
-        _ = try await importTones(3, into: library, test: self)
+        try restoreDownloadedTones(3, into: library)
         let service = FakeDownloadsService(library: library)
         let (model, _) = makeDownloadsTestModel(self, service: service)
 

@@ -142,7 +142,7 @@ public final class DownloadManager {
     /// Supplies lyrics to embed; the Lyrics module is wired in by the app. Nil embeds none.
     @ObservationIgnored public var lyricsProvider: DownloadLyricsProvider?
     /// The app selects a playable rendition. A short read means it was evicted during the copy.
-    public typealias CachedAudio = (fileExtension: String, size: Int64, write: @Sendable (URL) async throws -> Bool)
+    public typealias CachedAudio = (fileExtension: String, size: Int64, isrc: String?, write: @Sendable (URL) async throws -> Bool)
     @ObservationIgnored public var cachedAudio: (@MainActor (Song) async throws -> CachedAudio?)?
     @ObservationIgnored public var cachedTags: (@MainActor (Song) async -> (DownloadLyrics?, DownloadArtwork?))?
     /// Resolve temporary catalogue identities from older queues before any source sees them.
@@ -681,7 +681,7 @@ public final class DownloadManager {
                 }
             }
             try await finish(job, pendingFile: remuxed ?? pendingFile, route: route, quality: record.quality,
-                             lyrics: lyricsTask.value, artwork: artworkTask.value)
+                             lyrics: lyricsTask.value, artwork: artworkTask.value, isrc: transfer.stream.isrc)
             if remuxed != nil { pendingFile.abort() }
         } catch {
             // A terminated process keeps its part file: the next launch resumes into it.
@@ -709,7 +709,7 @@ public final class DownloadManager {
                                       downloadFormat: ext == "flac" ? "FLAC" : nil, describe: "cache")
             // No download-quality lookup was made. Allow a later High or Lossless request to upgrade.
             try await finish(job, pendingFile: part, route: route, quality: .standard,
-                             lyrics: LyricsEmbedding.sanitized(tags?.0), artwork: artwork)
+                             lyrics: LyricsEmbedding.sanitized(tags?.0), artwork: artwork, isrc: copy.isrc)
             TrackLog.d("Downloads", "saved from song cache")
             return true
         } catch {
@@ -719,7 +719,7 @@ public final class DownloadManager {
     }
 
     private func finish(_ job: DownloadJob, pendingFile: DownloadStore.Pending, route: DownloadRoute,
-                        quality: DownloadQuality, lyrics: DownloadLyrics?, artwork: DownloadArtwork?) async throws {
+                        quality: DownloadQuality, lyrics: DownloadLyrics?, artwork: DownloadArtwork?, isrc: String? = nil) async throws {
         let song = job.song
         let store = library.store
         try Task.checkCancellation()
@@ -743,7 +743,7 @@ public final class DownloadManager {
         let previousPath = library.saved[song.videoId]
         let file = try pendingFile.commit()
         library.remember(asked: song, fetched: song, file: file, downloadFormat: route.downloadFormat,
-                         artworkPath: artworkPath, requestedQuality: quality)
+                         artworkPath: artworkPath, requestedQuality: quality, isrc: isrc)
         if let previousPath, let newPath = store.relativePath(of: file), previousPath != newPath {
             library.removeReplacedFileIfUnused(previousPath)
         }

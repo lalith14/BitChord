@@ -70,6 +70,7 @@ final class AppModel {
     let appUsage = AppUsageReporter()
     let likeState: LikeState
     let searchHistory: SearchHistory
+    let backupImport = BackupImport()
     let router: AppRouter
     let player: PlayerController
     let accounts: YouTubeAccountManager
@@ -462,13 +463,13 @@ final class AppModel {
             poTokens: WebViewPoTokenProvider(),
             auth: InnerTubeStreamAuth(client: innerTube)
         )
-        youTubeStreams = YouTubeStreamResolving(resolver: streamResolver)
+        youTubeStreams = YouTubeStreamResolving(resolver: streamResolver, network: network)
         sourceRegistry = SourceRegistry(environment: .live(
             settings: settings,
             youTubeSearch: InnerTubeSongSearch(repository: repository),
             youTubeStreams: youTubeStreams
         ))
-        sourceResolver = SourceResolver(registry: sourceRegistry, directLookups: .shared)
+        sourceResolver = SourceResolver(registry: sourceRegistry, directLookups: .shared, rateLimitMessage: { L10n.tr("track_audio_rate_limited") })
 
         // Tests share no figures through the real defaults.
         let facts = StreamFactsBook(defaults: launch.integratesWithSystem ? .standard : nil)
@@ -1155,6 +1156,10 @@ final class AppModel {
 
     /// A URL opened into the app (`onOpenURL`, a Universal Link, the Share Extension).
     func open(_ url: URL) {
+        if url.isFileURL, url.pathExtension.lowercased() == "json" {
+            backupImport.select(url)
+            return
+        }
         guard let link = DeepLink.parse(url) else { return }
         handle(link)
     }
@@ -1173,7 +1178,7 @@ final class AppModel {
         guard let url = library.savedFileURL(for: song.videoId) else { return nil }
         let record = library.records[song.videoId]
         let isYouTube = record.map { $0.origin == .download && url.pathExtension.lowercased() == "m4a" && ($0.downloadFormat?.hasPrefix("AAC") ?? true) } ?? false
-        return SavedAudioFile(url: url, isYouTubeOrigin: isYouTube)
+        return SavedAudioFile(url: url, isYouTubeOrigin: isYouTube, isrc: record?.isrc)
     }
 
     private func networkSource(for song: Song) -> (any AudioRangeDataSource)? {

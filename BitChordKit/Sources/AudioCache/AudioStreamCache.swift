@@ -269,6 +269,12 @@ public final class AudioStreamCache: Sendable {
         await resourceLoader(of: asset)?.readReport()
     }
 
+    /// Read the exact cache entry already opened by this asset. Never resolve another copy.
+    public static func recordingCode(of asset: AVAsset) async -> String? {
+        guard let loader = resourceLoader(of: asset) else { return nil }
+        return await loader.store.recordingCode(of: loader.key)
+    }
+
     private static func resourceLoader(of asset: AVAsset) -> AudioCacheResourceLoader? {
         objc_getAssociatedObject(asset, &AudioStreamCache.loaderAssociation) as? AudioCacheResourceLoader
     }

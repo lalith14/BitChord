@@ -803,6 +803,7 @@ struct SongDownloadRow: View {
     @Environment(AppModel.self) private var model
     @State private var document: DownloadedAudioDocument?
     @State private var exporting = false
+    @State private var confirmingImportDeletion = false
     @State private var exportError: String?
 
     private var downloadAction: () -> Void {
@@ -815,8 +816,22 @@ struct SongDownloadRow: View {
     var body: some View {
         let store = CollectionsStore.shared(for: model)
         VStack(spacing: 0) {
-            if let row = SongDownloadRowState.resolve(song: song, isOffline: isOffline, accent: accent,
-                                                      store: store, download: downloadAction) {
+            // Imports share the saved-file index with downloads, but belong to Local Music.
+            if model.downloadLibrary.records[song.videoId]?.origin == .imported {
+                FrostedMenuRow(symbol: "folder", label: L10n.importedMusic, value: L10n.delete,
+                               identifier: "songActions.deleteImport") {
+                    confirmingImportDeletion = true
+                }
+                .confirmationDialog(song.title, isPresented: $confirmingImportDeletion, titleVisibility: .visible) {
+                    Button(L10n.delete, role: .destructive) {
+                        store.service.deleteDownload(song.videoId)
+                    }
+                    Button(L10n.cancel, role: .cancel) {}
+                } message: {
+                    Text(L10n.importedMusic)
+                }
+            } else if let row = SongDownloadRowState.resolve(song: song, isOffline: isOffline, accent: accent,
+                                                            store: store, download: downloadAction) {
                 FrostedMenuRow(
                     symbol: row.symbol,
                     label: row.label,

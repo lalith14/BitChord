@@ -155,6 +155,7 @@ public struct SavedTrackRecord: Codable, Hashable, Sendable {
     /// Quality rung that produced (or verified) this file, so raising quality to Lossless can
     /// upgrade older lossy downloads without re-probing tracks that already had no lossless source.
     public var requestedQuality: DownloadQuality?
+    public var isrc: String?
 
     public init(
         videoId: String,
@@ -188,7 +189,7 @@ public struct SavedTrackRecord: Codable, Hashable, Sendable {
 
     private enum CodingKeys: String, CodingKey {
         case videoId, title, artist, thumbnailUrl, artworkPath, durationText, albumName, path
-        case downloadFormat, dateAddedSeconds, origin, sourceFolder, requestedQuality
+        case downloadFormat, dateAddedSeconds, origin, sourceFolder, requestedQuality, isrc
     }
 
     /// Lenient: fields added after the fact (album, date added, origin) decode as absent, so a
@@ -208,6 +209,7 @@ public struct SavedTrackRecord: Codable, Hashable, Sendable {
         origin = (try? c.decodeIfPresent(LocalTrackOrigin.self, forKey: .origin)) ?? .download
         sourceFolder = try c.decodeIfPresent(String.self, forKey: .sourceFolder)
         requestedQuality = try? c.decodeIfPresent(DownloadQuality.self, forKey: .requestedQuality)
+        isrc = try? c.decodeIfPresent(String.self, forKey: .isrc)
     }
 }
 

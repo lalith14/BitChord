@@ -35,6 +35,7 @@ struct QueueNotice: Identifiable, Hashable {
     let id = UUID()
     var message: String
     var symbol: String?
+    var isPlaybackFailure = false
 }
 
 /// Only the removals are reversed. Keep live metadata and any newly loaded AutoPlay tail.
@@ -580,6 +581,7 @@ final class PlayerController {
 
     private func playNow() {
         guard currentSong != nil else { return }
+        if notice?.isPlaybackFailure == true { notice = nil }
         if engine.currentItem == nil, let song = currentSong {
             // Restored or failed before it ever opened: load it now.
             engine.load(sources.item(for: song), startingAt: 0, playWhenReady: true)
@@ -1551,6 +1553,8 @@ extension PlayerController: AudioPlayerEngineDelegate {
     }
 
     func audioPlayerEngine(_ engine: AudioPlayerEngine, didChangeItemTo item: PlayableItem, reason: ItemChangeReason) {
+        // Whatever failed is over: something plays now.
+        if notice?.isPlaybackFailure == true { notice = nil }
         let ending = limiterTrack
         limiterTrack = item.trackID
         let reports = processors.compactMap { $0.takeLimiterReport() }
@@ -1609,7 +1613,7 @@ extension PlayerController: AudioPlayerEngineDelegate {
         TrackLog.w("Player", "playback failed (\(willRetry ? "retrying" : "giving up")): \(error.message)",
                    about: song(forEngineItemID: error.itemID)?.videoId ?? TrackLog.currentTrack)
         if let message = playbackFailureMessage(error) {
-            notice = QueueNotice(message: message, symbol: AppSymbol.error)
+            notice = QueueNotice(message: message, symbol: AppSymbol.error, isPlaybackFailure: true)
         }
         switch engine.connectionWaitTries {
         case 1 where willRetry:
@@ -1617,7 +1621,7 @@ extension PlayerController: AudioPlayerEngineDelegate {
             stayAwakeUntilFirstSound()
         case 2 where willRetry:
             // Not for a drop that is over in a second.
-            notice = QueueNotice(message: "No internet. The song carries on when it's back.", symbol: "wifi.slash")
+            notice = QueueNotice(message: "No internet. The song carries on when it's back.", symbol: "wifi.slash", isPlaybackFailure: true)
         default:
             break
         }

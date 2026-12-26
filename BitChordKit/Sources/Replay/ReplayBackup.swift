@@ -73,6 +73,10 @@ public enum ReplayBackup {
     public static let schemaVersion = 1
 
     private struct Stored: Codable {
+        private enum CodingKeys: String, CodingKey {
+            case app, version, versionName, exportedAt, settings, listening
+        }
+        var isCompleteExport = true
         var app: String = appTag
         var version: Int = schemaVersion
         var versionName: String = ""
@@ -93,6 +97,11 @@ public enum ReplayBackup {
 
         init(from decoder: Decoder) throws {
             let c = try decoder.container(keyedBy: CodingKeys.self)
+            // Files may offer BitChord any JSON. Defaults for sparse legacy data must
+            // never turn an unrelated document into a replacement for the user's data.
+            isCompleteExport = try [CodingKeys.app, .version, .settings, .listening].allSatisfy {
+                try c.contains($0) && !c.decodeNil(forKey: $0)
+            }
             app = try c.decodeIfPresent(String.self, forKey: .app) ?? appTag
             version = try c.decodeIfPresent(Int.self, forKey: .version) ?? schemaVersion
             versionName = try c.decodeIfPresent(String.self, forKey: .versionName) ?? ""
@@ -123,7 +132,7 @@ public enum ReplayBackup {
 
     /// Decodes and validates a backup file. Throws `ReplayBackupError` for anything that isn't one
     /// of ours, is from another app, or is from a newer schema.
-    public static func decode(_ data: Data) throws -> ReplayBackupFile {
+    public static func decode(_ data: Data, requireCompleteExport: Bool = false) throws -> ReplayBackupFile {
         let stored: Stored
         do {
             stored = try JSONDecoder().decode(Stored.self, from: data)
@@ -135,6 +144,9 @@ public enum ReplayBackup {
         }
         guard stored.version <= schemaVersion else {
             throw ReplayBackupError.newerSchema(version: stored.version)
+        }
+        if requireCompleteExport && (!stored.isCompleteExport || stored.version < 1) {
+            throw ReplayBackupError.notABitChordBackup
         }
         // `Stored` with all defaults and no content is indistinguishable from `{}`: refuse it, so
         // an empty object doesn't wipe the device on import.

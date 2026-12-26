@@ -68,11 +68,6 @@ struct SpotifyMatchedTracks: Sendable {
 
 /// Searches YouTube Music and selects the best catalogue match for a Spotify track.
 enum SpotifyTrackMatcher {
-    private static let knownLanguages = [
-        "Tamil", "Telugu", "Kannada", "Malayalam", "Hindi",
-        "English", "Punjabi", "Marathi", "Bengali", "Bhojpuri", "Gujarati",
-    ]
-
     static func match(_ track: SpotifyTrack, using repository: YTMusicRepository) async -> Song? {
         let target = TrackMatcher.Target(
             track.title,
@@ -188,20 +183,12 @@ enum SpotifyTrackMatcher {
                     return nil
                 }
             }
-            let bestMatch = Match(candidates, target)
-            guard let language, !candidates.isEmpty else {
-                return bestMatch
-            }
-            let conflicting = knownLanguages
-                .filter { $0.caseInsensitiveCompare(language) != .orderedSame }
-                .map { $0.lowercased() }
-            let filtered = candidates.filter { candidate in
-                let meta = "\(candidate.title) \(candidate.artist) \(candidate.albumName ?? "")".lowercased()
-                return !conflicting.contains { lang in
-                    meta.contains("(\(lang))") || meta.contains("\(lang) version") || meta.contains("\(lang) song")
-                }
-            }
-            return Match(filtered, target) ?? bestMatch
+            var requested = target
+            requested.languageHint = language
+            guard let match = Match(candidates, requested) else { return nil }
+            // Asked for in one language, a song only found in another stays unmatched, for the
+            // listener to look for, rather than the first result (K007-K/BitChord 6e697b2c).
+            return language == nil || match.isSure ? match : nil
         } catch is CancellationError {
             return nil
         } catch {

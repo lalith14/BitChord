@@ -5,6 +5,41 @@ import Foundation
 /// the shape differs per client and Google adds and drops fields freely, so a missing field
 /// reads as absent rather than failing the decode.
 struct PlayerResponse: Decodable {
+    /// A non-200 response can describe a rejected request rather than a track restriction.
+    /// Copy Log is shareable. Never include response text, URLs, field values or unknown keys.
+    static func errorSummary(_ data: Data) -> String {
+        guard data.count <= 64 * 1024,
+              let body = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let error = body["error"] as? [String: Any] else { return "" }
+        let statuses = ["INVALID_ARGUMENT", "FAILED_PRECONDITION", "RESOURCE_EXHAUSTED", "BAD_REQUEST",
+                        "UNAUTHENTICATED", "PERMISSION_DENIED", "NOT_FOUND", "UNAVAILABLE", "INTERNAL"]
+        let reasons = ["badRequest", "invalidParameter", "required", "keyInvalid", "quotaExceeded",
+                       "rateLimitExceeded", "API_KEY_INVALID", "API_KEY_SERVICE_BLOCKED",
+                       "API_KEY_HTTP_REFERRER_BLOCKED", "SERVICE_DISABLED", "RATE_LIMIT_EXCEEDED"]
+        let fields = ["videoId", "context.client.clientName", "context.client.clientVersion",
+                      "context.client.visitorData", "context.client.hl", "context.client.gl",
+                      "playbackContext.contentPlaybackContext.signatureTimestamp",
+                      "serviceIntegrityDimensions.poToken", "contentCheckOk", "racyCheckOk"]
+        var tags: [String] = []
+        if let status = error["status"] as? String, statuses.contains(status) {
+            tags.append("status=" + status)
+        }
+        let details = (error["details"] as? [[String: Any]] ?? []) + (error["errors"] as? [[String: Any]] ?? [])
+        for detail in details.prefix(8) {
+            if let reason = detail["reason"] as? String, reasons.contains(reason) {
+                tags.append("reason=" + reason)
+            }
+            for violation in (detail["fieldViolations"] as? [[String: Any]] ?? []).prefix(4) {
+                guard let field = violation["field"] as? String else { continue }
+                let key = field.replacingOccurrences(of: "_", with: "").lowercased()
+                if let name = fields.first(where: { $0.lowercased() == key }) {
+                    tags.append("field=" + name)
+                }
+            }
+        }
+        return Set(tags).sorted().prefix(5).joined(separator: " ")
+    }
+
     var responseContext: ResponseContext?
     var playabilityStatus: PlayabilityStatus?
     var streamingData: StreamingData?

@@ -160,6 +160,7 @@ public final class HTTPAudioSource: AudioRangeDataSource, @unchecked Sendable {
     public var maxRangeBytes: Int64 { .max }
 
     public var cacheOrigin: StreamOrigin? { lock.withLock { current?.origin } }
+    public var cacheISRC: String? { lock.withLock { current?.isrc } }
 
     /// True once a YouTube stream is resolved (false before the first resolve, when there is
     /// nothing to judge yet; every use of the flag happens after bytes have started flowing, by
