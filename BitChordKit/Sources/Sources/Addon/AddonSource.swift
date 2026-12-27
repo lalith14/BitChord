@@ -320,6 +320,8 @@ public final class AddonSource: MusicSource, @unchecked Sendable {
         case nil:
             break
         }
+        let spares = answer.urls.filter { $0 != url && !ModuleSource.malformed($0) }.prefix(Self.mostSpares).compactMap { URL(string: $0) }
+        if transport == nil, !spares.isEmpty { stream.spareURLs = Array(spares) }
         // A stream response describes the actual rendition and supersedes its search row.
         stream.isrc = ResolvedStream.recordingCode(answer.isrc ?? row?.isrc)
         return stream
@@ -415,6 +417,9 @@ public final class AddonSource: MusicSource, @unchecked Sendable {
             }
         }
     }
+
+    /// How many of an addon's other servers are tried for one song.
+    static let mostSpares = 3
 
     /// Containers that name their own codec. `mp4` and `ogg` hold several things and say nothing.
     private static let selfDescribingContainers: Set<String> = ["flac", "wav", "mp3", "aiff"]

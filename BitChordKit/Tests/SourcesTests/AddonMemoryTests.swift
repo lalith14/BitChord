@@ -59,4 +59,36 @@ final class AddonMemoryTests: XCTestCase {
         links.dropLesser()
         XCTAssertNil(links.link(for: "b"), "a better one was asked for")
     }
+
+    /// A signed link isn't used past the time it states itself.
+    func testALinkThatSaysWhenItEndsIsNotKeptPastIt() {
+        let ends = Date().addingTimeInterval(4 * 3600)
+        let url = "https://cdn.test/a.flac?exp=\(Int(ends.timeIntervalSince1970))&sig=x"
+        XCTAssertNil(AddonLinks.statedEnd("https://cdn.test/a.flac"))
+        final class Clock: @unchecked Sendable { var at = Date() }
+        let clock = Clock()
+        let links = AddonLinks(file: nil, now: { clock.at })
+        links.keep(AddonStream(url: url, format: "flac"), lossless: true, for: "a")
+        XCTAssertNotNil(links.link(for: "a"))
+        clock.at = Date().addingTimeInterval(5 * 3600)
+        XCTAssertNil(links.link(for: "a"))
+    }
+
+    func testMuzoIsAskedForASongOnceADay() {
+        final class Clock: @unchecked Sendable { var at = Date() }
+        let clock = Clock()
+        let refetch = MuzoRefetch(defaults: nil, now: { clock.at })
+        XCTAssertTrue(refetch.claim("W0g_9OGdH-o"))
+        XCTAssertFalse(refetch.claim("W0g_9OGdH-o"))
+        clock.at = clock.at.addingTimeInterval(25 * 3600)
+        XCTAssertTrue(refetch.claim("W0g_9OGdH-o"))
+        XCTAssertTrue(MuzoRefetch.isMuzo(SourceConfig(kind: .addon, baseUrl: "https://data.kouzu.in/addon/key")))
+        XCTAssertFalse(MuzoRefetch.isMuzo(SourceConfig(kind: .addon, baseUrl: "https://notkouzu.in/addon/key")))
+        XCTAssertFalse(MuzoRefetch.isVideoId("../../etc"))
+    }
+
+    func testAnErrorsReasonCarriesNoAddress() {
+        XCTAssertEqual(AddonClient.words(in: Data(#"{"error":"No FLAC yet, see https://a.test/key"}"#.utf8)), "No FLAC yet, see")
+        XCTAssertNil(AddonClient.words(in: Data("<html>".utf8)))
+    }
 }

@@ -195,6 +195,8 @@ let addonAtmosHint = Pattern(#"atmos|dolby|eac3[_-]?joc|ec-?3"#, caseInsensitive
 struct AddonStream: Codable, Hashable, Sendable {
     var isrc: String?
     var url: String
+    /// Every server holding the file, `url`'s included, when the addon lists them (Muzo Data does).
+    var urls: [String]
     /// Free text: `mp3`, `flac`, `dash`. Describes the audio, not the transport — mostly.
     var format: String
     var quality: String
@@ -225,6 +227,7 @@ struct AddonStream: Codable, Hashable, Sendable {
 
     init(url: String, format: String = "") {
         self.url = url
+        urls = []
         self.format = format
         quality = ""
         streamQuality = ""
@@ -235,7 +238,9 @@ struct AddonStream: Codable, Hashable, Sendable {
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: AnyCodingKey.self)
         isrc = c.lenientString("isrc") ?? c.lenientString("ISRC")
-        url = c.lenientString("url") ?? ""
+        let listed = c.lenientStrings("urls")
+        url = c.lenientString("url")?.nonBlank ?? listed.first ?? ""
+        urls = listed
         format = c.lenientString("format") ?? ""
         quality = c.lenientString("quality") ?? ""
         streamQuality = c.lenientString("streamQuality") ?? ""

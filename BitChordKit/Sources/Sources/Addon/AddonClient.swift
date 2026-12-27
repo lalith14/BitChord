@@ -58,6 +58,7 @@ final class AddonClient: @unchecked Sendable {
     private var troubles = 0
     /// Until when a wait of a few seconds, stated by the addon itself, holds every call to it.
     private var briefWaitUntil: Date = .distantPast
+    private var saidNoCredits = false
     /// What `/stream` answered before, by the address asked.
     private let links: AddonLinks
     /// Learned when an endpoint rejects requests with `401` + `WWW-Authenticate: BitChord`.
@@ -208,6 +209,13 @@ final class AddonClient: @unchecked Sendable {
             SourcesLog.d("the link found \(minutes) min ago for \(trackId) couldn't be tried just now; kept")
             return nil
         }
+        if !sends, let spare = await playingSpare(of: kept.stream) {
+            SourcesLog.d("the link found \(minutes) min ago for \(trackId) no longer plays, but \(URL(string: spare)?.host() ?? "a spare server") "
+                + "still sends it; the addon isn't asked again")
+            var stream = kept.stream
+            stream.url = spare
+            return stream
+        }
         guard sends else {
             SourcesLog.d("the link found \(minutes) min ago for \(trackId) no longer plays; asking the addon for a new one")
             links.drop(request: request)
@@ -215,6 +223,14 @@ final class AddonClient: @unchecked Sendable {
         }
         SourcesLog.d("the link found \(minutes) min ago for \(trackId) still plays; the addon isn't asked again")
         return kept.stream
+    }
+
+    /// The first of the addon's other servers that still sends `stream`.
+    private func playingSpare(of stream: AddonStream) async -> String? {
+        for spare in stream.urls.filter({ $0 != stream.url }).prefix(AddonSource.mostSpares) {
+            if let link = URL(string: spare), await sendsAudio(link) == true { return spare }
+        }
+        return nil
     }
 
     /// What a kept link is filed under: the add-on, the song and the quality asked for. Not the whole
@@ -502,6 +518,7 @@ final class AddonClient: @unchecked Sendable {
         let status = (response as? HTTPURLResponse)?.statusCode ?? 200
         // Any answer but a server error is a working server.
         if status < 500 { quietLock.withLock { troubles = 0 } }
+        noteCredits(response as? HTTPURLResponse, for: url)
         switch status {
         case 200..<300:
             guard let text = String(data: data, encoding: .utf8), text.nonBlank != nil else {
@@ -509,6 +526,7 @@ final class AddonClient: @unchecked Sendable {
             }
             return data
         case 404:
+            if let words = Self.words(in: data) { SourcesLog.d("addon \(logName) \(endpoint(of: url)): not held, it says: \(words)") }
             throw AddonError.notFound
         // A 5xx is a bad minute and will be tried again next track; a 4xx is the app asking for
         // something it will never be given. The Sources screen renders the two differently.
@@ -541,6 +559,33 @@ final class AddonClient: @unchecked Sendable {
             }
             throw failure
         }
+    }
+
+    /// What the addon says is left of its daily limit, for the log (Muzo Data's docs name these
+    /// headers), or once that it doesn't say.
+    private func noteCredits(_ response: HTTPURLResponse?, for url: URL) {
+        let path = endpoint(of: url)
+        guard path.hasPrefix("/stream") || path.hasPrefix("/search"), let response else { return }
+        guard let left = response.value(forHTTPHeaderField: "X-RateLimit-Remaining")?.nonBlank else {
+            let first = quietLock.withLock { () -> Bool in
+                defer { saidNoCredits = true }
+                return !saidNoCredits
+            }
+            if first { SourcesLog.d("addon \(logName) doesn't say how many credits are left") }
+            return
+        }
+        let limit = response.value(forHTTPHeaderField: "X-RateLimit-Limit")?.nonBlank.map { " of \($0)" } ?? ""
+        let cost = response.value(forHTTPHeaderField: "X-RateLimit-Cost")?.nonBlank.map { "; this took \($0)" } ?? ""
+        SourcesLog.d("addon \(logName) says \(left)\(limit) credits are left (HTTP \(response.statusCode)\(cost))")
+    }
+
+    /// The reason a server gives in an error answer, short enough for the log and with no address in it.
+    static func words(in data: Data) -> String? {
+        guard let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let text = ["error", "message", "detail"].compactMap({ object[$0] as? String }).first(where: { $0.nonBlank != nil })
+        else { return nil }
+        let line = text.split(whereSeparator: \.isWhitespace).filter { !$0.contains("://") }.joined(separator: " ")
+        return line.isEmpty ? nil : String(line.prefix(140))
     }
 
     /// Seconds to wait after a 429, from the header when it sent one.

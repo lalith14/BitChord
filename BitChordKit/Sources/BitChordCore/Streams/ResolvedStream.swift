@@ -91,6 +91,8 @@ public struct ResolvedStream: Codable, Hashable, Sendable {
     /// is that recording by name, not by a guess from titles and lengths. Trusted as such: it needs
     /// no stated length to start a track or to be swapped into one.
     public var matchedById = false
+    /// The same file on the provider's other servers, tried when the first one refuses it.
+    public var spareURLs: [URL]?
     /// Identifier declared by the provider for this specific audio rendition.
     public var isrc: String?
 
