@@ -15,7 +15,7 @@
       "localizedDescription": "Listen on iPhone and iPad with synced lyrics, offline downloads and Listen Together rooms. Import local tracks from Files or connect to your SMB and WebDAV music libraries.",
       "iconURL": "https://raw.githubusercontent.com/lalith14/BitChord/main/docs/assets/bitchord-icon-192.png",
       "version": "1.8.1",
-      "versionDate": "2026-12-27T04:55:28Z",
+      "versionDate": "2026-12-27T04:56:03Z",
       "versionDescription": "What's new in this build:\n• Rebuilt with no visible changes\n\nVersion 1.8.1 (50), the same number as the original BitChord 1.8.1, so Feather won't show it as an update over that one: install it from this source to get these changes.\n\nInstall: in Feather, sign it with the same certificate as your installed BitChord and install it over the existing app (don't delete the old one, or your downloads and settings go with it).",
       "downloadURL": "https://github.com/lalith14/BitChord/releases/download/lalith-1.8.1-50-82c63ee/BitChord-1.8.1-50-82c63ee.ipa",
       "size": 45800423,
@@ -25,7 +25,7 @@
         {
           "version": "1.8.1",
           "buildVersion": "50",
-          "date": "2026-12-27T04:55:28Z",
+          "date": "2026-12-27T04:56:03Z",
           "localizedDescription": "What's new in this build:\n• Rebuilt with no visible changes\n\nVersion 1.8.1 (50), the same number as the original BitChord 1.8.1, so Feather won't show it as an update over that one: install it from this source to get these changes.\n\nInstall: in Feather, sign it with the same certificate as your installed BitChord and install it over the existing app (don't delete the old one, or your downloads and settings go with it).",
           "downloadURL": "https://github.com/lalith14/BitChord/releases/download/lalith-1.8.1-50-82c63ee/BitChord-1.8.1-50-82c63ee.ipa",
           "size": 45800423,
