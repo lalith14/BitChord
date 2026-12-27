@@ -36,6 +36,7 @@ struct InnerTubeStreamAuth: StreamAuthProvider {
 /// which would recurse (Sources report).
 struct YouTubeStreamResolving: StreamResolving {
     let resolver: StreamResolver
+    let network: any NetworkStatusProviding
 
     /// Only a confirmed restriction should stop the engine's automatic retry loop.
     private struct RestrictedAudio: PermanentPlaybackError, AudioSourceUnavailable {
@@ -73,7 +74,8 @@ struct YouTubeStreamResolving: StreamResolving {
                 throw AudioConnectionLost(L10n.noInternetConnection)
             } catch StreamResolutionError.noPlayableStream(let detail) {
                 TrackLog.w("Player", detail, about: song.videoId)
-                throw AudioSourcesExhausted(L10n.tr("track_audio_unavailable"))
+                // An HTTP rejection alone says nothing about the phone's connectivity.
+                throw AudioSourcesExhausted(network.status.isOnline ? L10n.tr("track_audio_unavailable") : L10n.noInternetConnection)
             }
         }
     }

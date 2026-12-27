@@ -98,6 +98,7 @@ final class AudioSessionController {
             AudioOutputStatus.shared.refreshFromAudioSession(session)
             // A USB rate asked for while inactive only lands now.
             let outputs = currentOutputs()
+            PlaybackLog.debug("Audio session activated on \(outputs.map(\.routeName).joined(separator: "+"))")
             if let rate = PreferredSampleRatePolicy.preferredSampleRate(outputs: outputs, trackSampleRate: trackSampleRate) {
                 logSampleRateReadBack(requested: rate, on: outputs)
             }
@@ -178,9 +179,9 @@ final class AudioSessionController {
         })
     }
 
-    private func routeChanged(_ reason: AVAudioSession.RouteChangeReason?, previousOutputIDs: [String]) {
+    private func routeChanged(_ reason: AVAudioSession.RouteChangeReason?, previousRoute: AVAudioSessionRouteDescription?) {
         // Track every change, even while auto-play is off. Only a new output can start playback.
-        let previous = bluetoothOutputIDs.union(previousOutputIDs)
+        let previous = bluetoothOutputIDs.union(previousRoute?.outputs.map(\.uid) ?? [])
         bluetoothOutputIDs = currentBluetoothOutputs()
         // A DAC plugged in or out can change the preferred rate. Ignore our own rate changes.
         if reason != .categoryChange, reason != .routeConfigurationChange { applyPreferredSampleRate() }
@@ -204,7 +205,6 @@ final class AudioSessionController {
             let raw = note.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt
             let reason = raw.flatMap(AVAudioSession.RouteChangeReason.init(rawValue:))
             let previous = note.userInfo?[AVAudioSessionRouteChangePreviousRouteKey] as? AVAudioSessionRouteDescription
-            let previousIDs = previous?.outputs.map(\.uid) ?? []
             let previousNames = previous?.outputs.map(\.portName).joined(separator: " + ")
             MainActor.assumeIsolated {
                 if let self {
@@ -213,7 +213,7 @@ final class AudioSessionController {
                         + "(\(Self.describe(reason)); \(Int(self.session.sampleRate)) Hz, "
                         + "\(Int((self.session.outputLatency * 1_000).rounded())) ms output delay)")
                 }
-                self?.routeChanged(reason, previousOutputIDs: previousIDs)
+                self?.routeChanged(reason, previousRoute: previous)
             }
         })
         observers.append(center.addObserver(forName: AVAudioSession.mediaServicesWereResetNotification, object: session, queue: .main) { [weak self] _ in

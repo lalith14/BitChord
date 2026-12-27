@@ -19,6 +19,13 @@ extension AudioPlayerEngine {
     /// that the system can't extrapolate (item, play/pause, seek, rate) and every sample interval.
     func publishNowPlaying() {
         guard let publisher = nowPlaying else { return }
+        #if os(iOS)
+        var code: String?
+        if #available(iOS 18.0, *) {
+            let entry = active.current
+            code = musicHaptics.update(entry?.item.id == currentItem?.id ? entry : nil)
+        }
+        #endif
         guard let item = currentItem else {
             artwork.cancel()
             publisher.publish(nil)
@@ -46,6 +53,9 @@ extension AudioPlayerEngine {
             animatedArtworks: clips
         ))
         #if os(iOS)
+        if #available(iOS 18.0, *), let code {
+            info[MPNowPlayingInfoPropertyInternationalStandardRecordingCode] = code
+        }
         if #available(iOS 26.0, *) {
             let needsPortrait = art != nil && !clips.contains { NowPlayingInfoBuilder.clipShape(of: $0.pixels) != nil }
             if let portrait = artwork.portrait(style: needsPortrait ? portraitStyle : .disabled) {

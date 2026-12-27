@@ -110,6 +110,7 @@ extension AudioPlayerEngine {
         guard let task = swapTask else { return }
         task.cancel()
         swapTask = nil
+        standby.player.automaticallyWaitsToMinimizeStalling = true
         standby.retire(rate: rate)
         active.volume = 1
     }
@@ -236,6 +237,7 @@ extension AudioPlayerEngine {
         let agreement = max(crossfade.startLatency, Self.swapSyncLead) * Double(rate) + Self.swapFade + 0.15
         func stillOn() -> Bool {
             !Task.isCancelled && playWhenReady && currentItem?.id == replacing && active === session && standby === deck
+                && session.current?.item.id == replacing && deck.current === entry
                 && abs(session.position + offset - deck.position) < agreement
         }
         // In step with the session deck by the host clock, so the copy is heard at the cue exactly
@@ -243,7 +245,9 @@ extension AudioPlayerEngine {
         // latency instead, a copy that took longer to sound (a Bluetooth route) came in behind the
         // playhead and a moment was heard twice. A playlist starts the old way.
         // Stall-waiting, which a synchronized start has to switch off, is back on however this ends.
-        defer { deck.player.automaticallyWaitsToMinimizeStalling = true }
+        // A cancelled swap leaves both decks alone: ``cancelSwap()`` has put them right already, and
+        // whoever cancelled it may be using them by now (K007-K/BitChord 8722bf09).
+        defer { if !Task.isCancelled { deck.player.automaticallyWaitsToMinimizeStalling = true } }
         let inStep = deck.start(inStepWith: session, at: cue, margin: Self.swapSyncMargin)
         if !inStep {
             // Timed off the measured latency, as before, not the scheduling lead the trigger allows.
@@ -257,7 +261,7 @@ extension AudioPlayerEngine {
         let sounding = ContinuousClock.now + .seconds(1) + .seconds(max(cue - session.position, 0) / Double(rate))
         while !(deck.isPlaying && deck.position > cue + offset) {
             guard ContinuousClock.now < sounding, stillOn(), (try? await Task.sleep(for: .milliseconds(5))) != nil else {
-                deck.pause()
+                if !Task.isCancelled { deck.pause() }
                 return false
             }
         }
@@ -270,7 +274,7 @@ extension AudioPlayerEngine {
             + (inStep ? "started in step by the host clock" : "started by the measured latency")
             + (offset != 0 ? ", its audio \(Int((offset * 1_000).rounded()))ms along its own timeline" : ""), about: entry.item.trackID)
         logClock("the swap's crossover", on: deck)
-        defer { session.volume = 1 }
+        defer { if !Task.isCancelled { session.volume = 1 } }
         // Equal gain, not equal power: the two copies are the same recording in step, so their
         // signals add coherently. Equal power (0.71 + 0.71 at the middle) made the middle of the
         // crossover about 3 dB louder than either copy, a bump heard as a jolt; equal gain keeps
@@ -283,7 +287,7 @@ extension AudioPlayerEngine {
             guard (try? await Task.sleep(for: .seconds(Self.swapFade / Double(steps)))) != nil, stillOn() else {
                 // Whoever interrupted (a skip, a stop, another swap) has the decks now; the copy
                 // goes quiet and the session deck, whatever it holds, back to full volume.
-                deck.pause()
+                if !Task.isCancelled { deck.pause() }
                 return false
             }
         }

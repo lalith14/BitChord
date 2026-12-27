@@ -372,7 +372,6 @@ final class DriveDownloadsBackup {
             }
 
             totalCount = localTracks.count
-            var knownSignatures = defaults.dictionary(forKey: Keys.backedUpPaths) as? [String: String] ?? [:]
             var manifestDirty = false
             var currentManifestFileId = existingManifestFile?.id
             flushedManifestId = currentManifestFileId
@@ -492,10 +491,7 @@ final class DriveDownloadsBackup {
                 flushedEntries = Array(mergedEntriesByVideoId.values)
                 flushedCollections = Array(mergedCollectionsById.values)
 
-                let sig = quickSignature(size: fileSize, modMillis: DownloadStore.modificationMillisForBackup(fileURL), path: record.path)
-                knownSignatures[record.videoId] = sig
-                backedUpSignatures[record.videoId] = sig
-                defaults.set(knownSignatures, forKey: Keys.backedUpPaths)
+                rememberBackup(id: record.videoId, path: record.path, size: fileSize, url: fileURL)
                 completedCount = index + 1
 
                 if manifestDirty && (index + 1) % Self.checkpointInterval == 0 {
@@ -616,7 +612,13 @@ final class DriveDownloadsBackup {
 
                 let record = entry.record
                 let targetAudioURL = library.store.url(forRelativePath: record.path)
-                try await DriveApi.downloadToFile(token: token, fileId: entry.driveFileId, to: targetAudioURL)
+                // Check the temporary file before installing it. A failed transfer must remain restorable.
+                try await DriveApi.downloadToFile(token: token, fileId: entry.driveFileId, to: targetAudioURL) {
+                    [expectedHash = entry.sha256] temporaryURL in
+                    guard try await Self.computeSHA256(at: temporaryURL) == expectedHash else {
+                        throw CocoaError(.fileReadCorruptFile)
+                    }
+                }
 
                 if !Task.isCancelled, let artId = entry.artworkDriveFileId, let artRelPath = record.artworkPath, !artRelPath.isEmpty {
                     let targetArtURL = library.store.url(forRelativePath: artRelPath)
@@ -632,13 +634,19 @@ final class DriveDownloadsBackup {
                 }
 
                 // Register primary id and all alias IDs pointing to the restored file.
-                _ = library.restoreDownloadedTrack(record, collections: manifest.collections)
+                guard library.restoreDownloadedTrack(record, collections: manifest.collections) else {
+                    throw CocoaError(.fileReadNoSuchFile)
+                }
                 for aliasId in entry.aliasVideoIds where aliasId != record.videoId {
                     var aliasRecord = record
                     aliasRecord.videoId = aliasId
                     _ = library.restoreDownloadedTrack(aliasRecord, collections: manifest.collections)
                 }
 
+                // Match uniqueLocalDownloads' primary ID and the restored file's local modification date.
+                let primaryID = min(record.videoId, entry.aliasVideoIds.min() ?? record.videoId)
+                rememberBackup(id: primaryID, path: record.path, size: library.store.size(relativePath: record.path),
+                               url: targetAudioURL)
                 restoredCount += 1
                 completedCount = index + 1
                 try Task.checkCancellation()
@@ -734,6 +742,13 @@ final class DriveDownloadsBackup {
             return LocalDownloadGroup(primary: primary, aliases: sorted.map(\.videoId), fileURL: group.url)
         }
         .sorted { $0.primary.title.localizedCaseInsensitiveCompare($1.primary.title) == .orderedAscending }
+    }
+
+    private func rememberBackup(id: String, path: String, size: Int64, url: URL) {
+        backedUpSignatures[id] = quickSignature(
+            size: size, modMillis: DownloadStore.modificationMillisForBackup(url), path: path
+        )
+        defaults.set(backedUpSignatures, forKey: Keys.backedUpPaths)
     }
 
     private func quickSignature(size: Int64, modMillis: Int64?, path: String) -> String {

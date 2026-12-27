@@ -33,6 +33,7 @@ public final class WebMToFMP4AudioSource: AudioRangeDataSource, @unchecked Senda
     }
 
     public var cacheOrigin: StreamOrigin? { upstream.cacheOrigin }
+    public var cacheISRC: String? { upstream.cacheISRC }
     public var isCacheable: Bool { upstream.isCacheable }
 
     public var statedContentLength: Int64? {

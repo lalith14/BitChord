@@ -13,11 +13,14 @@ public final class AudioCacheReader: Sendable {
     public let key: AudioCacheKey
     /// The rendition's full length, or -1 when it was never recorded.
     public let size: Int64
+    /// Captured alongside the generation of an export, never looked up by song title.
+    public let isrc: String?
     private let store: AudioCacheStore
     /// Exports must stop if eviction replaces this entry with a new file under the same key.
     private let generation: Int?
 
-    init(key: AudioCacheKey, store: AudioCacheStore, size: Int64, generation: Int? = nil) {
+    init(key: AudioCacheKey, store: AudioCacheStore, size: Int64, generation: Int? = nil, isrc: String? = nil) {
+        self.isrc = isrc
         self.key = key
         self.store = store
         self.size = size

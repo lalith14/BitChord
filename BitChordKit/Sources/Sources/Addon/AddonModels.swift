@@ -5,7 +5,7 @@ import Foundation
 // An addon is an ordinary HTTP server, not code: it answers `/manifest.json`, `/search?q=` and
 // `/stream/{id}` with JSON, and nothing is ever executed on this side. Every field the app does not
 // read is absent; the decoding is lenient and ignores unknown keys, so an addon that publishes more
-// (video renditions, chapters, ISRCs) is not a parse failure.
+// (video renditions, chapters) is not a parse failure.
 
 // MARK: Manifest
 
@@ -117,6 +117,7 @@ struct AddonSearchResponse: Decodable, Sendable {
 }
 
 struct AddonTrack: Decodable, Hashable, Sendable {
+    var isrc: String?
     var id: String
     var title: String
     var artist: String
@@ -140,6 +141,7 @@ struct AddonTrack: Decodable, Hashable, Sendable {
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: AnyCodingKey.self)
         id = c.lenientString("id") ?? ""
+        isrc = c.lenientString("isrc") ?? c.lenientString("ISRC")
         title = c.lenientString("title") ?? ""
         artist = c.lenientString("artist") ?? ""
         album = c.lenientString("album") ?? ""
@@ -191,6 +193,7 @@ let addonAtmosHint = Pattern(#"atmos|dolby|eac3[_-]?joc|ec-?3"#, caseInsensitive
 /// this protocol fits better than the module one: the addon states the transport up front instead
 /// of leaving the player to sniff an extensionless URL.
 struct AddonStream: Codable, Hashable, Sendable {
+    var isrc: String?
     var url: String
     /// Free text: `mp3`, `flac`, `dash`. Describes the audio, not the transport — mostly.
     var format: String
@@ -231,6 +234,7 @@ struct AddonStream: Codable, Hashable, Sendable {
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: AnyCodingKey.self)
+        isrc = c.lenientString("isrc") ?? c.lenientString("ISRC")
         url = c.lenientString("url") ?? ""
         format = c.lenientString("format") ?? ""
         quality = c.lenientString("quality") ?? ""

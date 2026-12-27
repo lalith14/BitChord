@@ -133,6 +133,7 @@ struct ModuleStreamResponse: Decodable, Sendable {
 }
 
 struct ModuleStreamTrack: Decodable, Sendable {
+    var isrc: String?
     var audioQuality: String
     var mimeType: String?
     var bitDepth: Int?
@@ -142,6 +143,7 @@ struct ModuleStreamTrack: Decodable, Sendable {
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: AnyCodingKey.self)
         audioQuality = c.lenientString("audioQuality") ?? ""
+        isrc = c.lenientString("isrc") ?? c.lenientString("ISRC")
         mimeType = c.lenientString("mimeType")
         bitDepth = c.lenientInt("bitDepth")
         sampleRate = c.lenientDouble("sampleRate")

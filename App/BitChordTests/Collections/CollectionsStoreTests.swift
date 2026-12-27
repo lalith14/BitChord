@@ -689,6 +689,8 @@ final class MultiPlaylistAddTests: XCTestCase {
         let open = playlist("PLopen", "Open")
         let refuses = playlist("PLrefuses", "Refuses")
         service.allSongsById[hasIt.browseId] = [song]
+        service.allSongsById[open.browseId] = []
+        service.allSongsById[refuses.browseId] = []
         service.addFailures = [refuses.playlistId]
 
         let summary = await store.addToPlaylists([hasIt, open, refuses], songs: [song])
@@ -698,7 +700,7 @@ final class MultiPlaylistAddTests: XCTestCase {
         XCTAssertEqual(result.alreadyThere, 1)
         XCTAssertEqual(result.failed, 1)
         XCTAssertEqual(service.calls.filter { $0.hasPrefix("add:") }, ["add:PLopen", "add:PLrefuses"],
-                       "in the order they were ticked, and the playlist that already has the song is never sent")
+                       "in picker order, skipping the playlist that already has the song")
         XCTAssertEqual(service.added.map { $0.playlistId }, ["PLopen"])
     }
 

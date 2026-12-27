@@ -22,7 +22,7 @@ Or download the IPA from [Releases](https://github.com/lalith14/BitChord/release
 
 ## What's different
 
-Everything in Karthik's version (currently v1.8.0), plus:
+Everything in Karthik's version (currently v1.8.1), plus:
 
 ### Settings that make sense
 

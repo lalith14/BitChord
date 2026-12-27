@@ -1,5 +1,6 @@
 import BitChordCore
 import Foundation
+import UIKit
 
 // Ports SettingsSearch / SettingsGroupScope / SearchableSettingsGroup from ui/screens/SettingsSheet.kt.
 //
@@ -50,7 +51,7 @@ enum SettingsRowID: String, CaseIterable, Hashable {
          keepLikedDownloaded, autoSyncPlaylists, syncedPlaylists, syncNow
     // Playback
     case pureAudio, preferMusicOnly, loudnessNormalization, loudnessOffOnSpeaker, crossfade, automix,
-         automixPerformance, skipSilence, hapticFeedback, sleepTimerFadeOut, bluetoothAutoPlay, spatialAudio, equalizer
+         automixPerformance, skipSilence, hapticFeedback, musicHaptics, sleepTimerFadeOut, bluetoothAutoPlay, spatialAudio, equalizer
     // Appearance
     case driftingBackdrop, bassPulse, backdropLowPower
     case hideLibraryArtists, hideLibrarySubscriptions, hideLibraryPodcasts
@@ -226,6 +227,11 @@ enum SettingsCatalog {
             row(.skipSilence, L10n.skipSilence, "silence"),
             row(.hapticFeedback, L10n.hapticFeedback, L10n.hapticFeedbackSubtitle,
                 "haptics", "vibration", "vibrate", "touch", "feedback", "buzz"),
+        ]
+        if #available(iOS 18.0, *), UIDevice.current.userInterfaceIdiom == .phone {
+            playback.append(row(.musicHaptics, L10n.tr("music_haptics"), "accessibility", "song haptics", "vibration"))
+        }
+        playback += [
             row(.sleepTimerFadeOut, L10n.sleepTimerFadeOut, L10n.sleepTimer, "sleep timer", "fade out", "fade-out"),
             row(.bluetoothAutoPlay, L10n.bluetoothAutoPlay, L10n.bluetoothAutoPlaySubtitle,
                 "bluetooth", "autoplay", "auto play", "resume", "airpods", "headphones", "speaker"),
@@ -302,7 +308,7 @@ enum SettingsCatalog {
         // Rows built above whose visibility depends on switches, split across the new pages.
         let soundRows = playback.filter { [.pureAudio, .preferMusicOnly, .loudnessNormalization, .loudnessOffOnSpeaker, .spatialAudio, .equalizer].contains($0.id) }
         let betweenSongs = pick(playback, [.crossfade, .automix, .automixPerformance, .skipSilence])
-        let playbackMore = pick(playback, [.sleepTimerFadeOut, .bluetoothAutoPlay, .hapticFeedback])
+        let playbackMore = pick(playback, [.sleepTimerFadeOut, .bluetoothAutoPlay, .hapticFeedback, .musicHaptics])
         let lookRows = pick(appearance, [.theme, .pureBlack, .appFont, .fullScreenDetailCover])
         let motionRows = pick(appearance, [.liquidGlass, .glassPerformance, .progressiveBlur, .reduceAnimation, .reduceDynamicBlur, .disableBlendEffects])
         let playerRows = pick(appearance, [.playerTheme, .driftingBackdrop, .bassPulse, .backdropLowPower, .fullScreenCoverArt, .portraitCoverArt, .showTotalDuration, .showListenTogetherButton])

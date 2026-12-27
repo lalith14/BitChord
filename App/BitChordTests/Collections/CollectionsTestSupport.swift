@@ -32,6 +32,7 @@ final class FakeCollectionsService: CollectionsService {
     var songPages: [String: YTMusicRepository.SongPage] = [:]
     var continuations: [String: YTMusicRepository.SongPage] = [:]
     var artistPages: [String: ArtistPage] = [:]
+    /// An explicit empty list is a successful lookup. A missing key simulates an unreadable playlist.
     var allSongsById: [String: [Song]] = [:]
     var owned: [String: Bool] = [:]
     var menus: [String: SongMenu] = [:]
@@ -124,7 +125,7 @@ final class FakeCollectionsService: CollectionsService {
 
     func allSongs(_ browseId: String) async throws -> [Song] {
         calls.append("all:\(browseId)")
-        guard let songs = allSongsById[browseId], !songs.isEmpty else { throw Failure() }
+        guard let songs = allSongsById[browseId] else { throw Failure() }
         return songs
     }
 

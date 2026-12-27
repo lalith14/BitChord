@@ -31,6 +31,8 @@ public struct AudioContentInfo: Codable, Hashable, Sendable {
 public protocol AudioRangeDataSource: Sendable {
     /// Origin of the audio being delivered, available after a lazy source resolves.
     var cacheOrigin: StreamOrigin? { get }
+    /// Recording code of the bytes being cached, when declared by their provider.
+    var cacheISRC: String? { get }
 
     /// Total length and type. Called once per entry that has no recorded length yet; may do I/O.
     func contentInfo() async throws -> AudioContentInfo
@@ -83,6 +85,7 @@ public protocol AudioRangeDataSource: Sendable {
 
 extension AudioRangeDataSource {
     public var cacheOrigin: StreamOrigin? { nil }
+    public var cacheISRC: String? { nil }
 
     public func expectContentLength(_ length: Int64?) {}
 

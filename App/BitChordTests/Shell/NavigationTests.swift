@@ -160,18 +160,36 @@ final class TabNavigationTests: XCTestCase {
     func testEveryRouteAndSheetHasAScreen() {
         let routes: [AppRoute] = [
             .album(browseId: "MPREb", seed: nil), .playlist(browseId: "VLPL", seed: nil), .artist(browseId: "UC", seed: nil),
-            .moodGenre(MoodGenre(title: "Chill", browseId: "FEmusic_moods", params: "p", thumbnailUrl: nil)), .history, .downloads,
-            .localMusic,
+            .moodGenre(MoodGenre(title: "Chill", browseId: "FEmusic_moods", params: "p", thumbnailUrl: nil)), .moodGrid,
+            .history, .offlineBackup, .downloads, .localMusic, .downloadQueue, .checkForUpdates, .widgets, .spotify,
             .networkLibrary(.smb), .networkLibrary(.webDAV), .settings, .equalizer, .sources, .account, .discord,
             .listenTogether, .replay, .libraryShowAll(browseId: "FE", title: "All"),
         ]
-        for route in routes { _ = RouteDestination(route: route).body }
+        for route in routes + SettingsCategory.allCases.map(AppRoute.settingsCategory) {
+            _ = RouteDestination(route: route).body
+        }
         let song = Song(videoId: "v", title: "t", artist: "a")
         let item = BrowseItem(browseId: "MPREb", title: "t", subtitle: "s", thumbnailUrl: nil, type: .album)
-        let sheets: [AppSheet] = [.songActions(song), .browseActions(item), .playlistPicker([song]), .downloadManager, .lyricsSources,
+        let playlist = UserPlaylist(playlistId: "PLtest", title: "Test", subtitle: "", thumbnailUrl: nil)
+        let sheets: [AppSheet] = [.songActions(song), .browseActions(item), .playlistPicker([song]), .spotifyImport,
+                                  .editPlaylist(playlist, listener: "test"), .audioOutput, .downloadManager, .lyricsSources,
                                   .lyricsProvider, .lyricsOffset, .translationLanguage, .profileSwitcher, .googleSignIn,
                                   .partyInvite(code: "ABC234", server: nil)]
-        for sheet in sheets { _ = SheetDestination(sheet: sheet).body }
+        // Host the destinations that read the environment while choosing the sheet.
+        // For the others construct the route without invoking child views that access
+        // the system clipboard (Spotify import) or start sign-in.
+        let app = makeSettingsTestApp(settings: makeSettingsTestSettings())
+        for sheet in sheets {
+            let destination = SheetDestination(sheet: sheet)
+            switch sheet {
+            case .lyricsOffset, .audioOutput:
+                let host = UIHostingController(rootView: destination.settingsTestEnvironment(app))
+                let size = host.sizeThatFits(in: CGSize(width: 393, height: 852))
+                XCTAssertGreaterThan(size.height, 0, sheet.id)
+            default:
+                _ = destination.body
+            }
+        }
         XCTAssertEqual(Set(sheets.map(\.id)).count, sheets.count, "sheet ids are distinct")
     }
 

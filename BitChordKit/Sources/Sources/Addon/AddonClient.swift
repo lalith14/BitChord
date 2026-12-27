@@ -11,8 +11,9 @@ public enum AddonError: LocalizedError, Hashable, Sendable {
     case verificationRequired
     /// Android `AddonException`: the addon or its URL is wrong in a way retrying won't fix.
     case rejected(String)
-    /// Android `AddonUnavailable`: down, overloaded, rate limiting. Worth asking again next track.
+    /// Android `AddonUnavailable`: down or overloaded. Worth asking again next track.
     case unavailable(String)
+    case rateLimited
     /// Android `AddonNotFound`: the addon answered and does not have what was asked for.
     case notFound
 
@@ -20,6 +21,7 @@ public enum AddonError: LocalizedError, Hashable, Sendable {
         switch self {
         case .verificationRequired: return AddonClient.bitChordAuthUnsupportedReason
         case .rejected(let reason), .unavailable(let reason): return reason
+        case .rateLimited: return "This addon is rate limiting BitChord"
         case .notFound: return "Not held by this addon"
         }
     }
@@ -54,6 +56,8 @@ final class AddonClient: @unchecked Sendable {
     /// many calls in a row have failed that way.
     private var downUntil: Date = .distantPast
     private var troubles = 0
+    /// Until when a wait of a few seconds, stated by the addon itself, holds every call to it.
+    private var briefWaitUntil: Date = .distantPast
     /// What `/stream` answered before, by the address asked.
     private let links: AddonLinks
     /// Learned when an endpoint rejects requests with `401` + `WWW-Authenticate: BitChord`.
@@ -457,9 +461,21 @@ final class AddonClient: @unchecked Sendable {
     /// as long as its `Retry-After` says (at least ``restAfterRateLimit``, at most
     /// ``restAfterRateLimitCap``); every call in that time fails at once, without a request, so the
     /// resolver moves on to the next source (a backup copy has its own client and its own rest).
-    private func body(_ url: URL) async throws -> Data {
+    ///
+    /// A wait of a few seconds that the addon states itself is waited out and the call made again
+    /// (K007-K/BitChord): resting it for minutes would cost the next song its lossless copy too.
+    private func body(_ url: URL, attempt: Int = 0) async throws -> Data {
+        // Read again after each sleep: another call may have been told to wait longer meanwhile.
+        while case let wait = quietLock.withLock({ briefWaitUntil }).timeIntervalSinceNow, wait > 0 {
+            try await Task.sleep(for: .seconds(wait))
+        }
         if let until = restingUntil {
-            throw AddonError.unavailable("resting until \(Self.clock(until)) (too many requests, or not responding)")
+            // Told apart, so a song nothing could play says the add-on's limit is why.
+            if rests.until(restName).map({ $0 > Date() }) == true {
+                SourcesLog.d("addon \(logName) isn't asked: it said too many requests, and rests until \(Self.clock(until))")
+                throw AddonError.rateLimited
+            }
+            throw AddonError.unavailable("resting until \(Self.clock(until)) (not responding)")
         }
 
         var request = URLRequest(url: url)
@@ -503,12 +519,19 @@ final class AddonClient: @unchecked Sendable {
         case 429:
             let header = (response as? HTTPURLResponse)?.value(forHTTPHeaderField: "Retry-After")
             let stated = Self.stated(header)
+            if let stated, stated > 0, stated <= Self.backoffCap, attempt < Self.briefWaits {
+                let wait = max(stated, Self.backoffBase)
+                quietLock.withLock { briefWaitUntil = max(briefWaitUntil, Date().addingTimeInterval(wait)) }
+                SourcesLog.d("addon \(logName) \(endpoint(of: url)) said too many requests (Retry-After: \(header ?? "none")); "
+                    + "asking it again after that, try \(attempt + 1) of \(Self.briefWaits)")
+                return try await body(url, attempt: attempt + 1)
+            }
             let rest = min(max(stated ?? 0, Self.restAfterRateLimit), Self.restAfterRateLimitCap)
             let until = Date().addingTimeInterval(rest)
             rests.rest(restName, until: until)
             SourcesLog.w("addon \(logName) \(endpoint(of: url)) said too many requests (Retry-After: \(header ?? "none")); "
                 + "resting it until \(Self.clock(until)), so songs don't wait on it")
-            throw AddonError.unavailable("This addon is rate limiting BitChord")
+            throw AddonError.rateLimited
         default:
             let failure = Self.httpError(status: status, response: response as? HTTPURLResponse)
             if failure == .verificationRequired {
@@ -576,6 +599,7 @@ final class AddonClient: @unchecked Sendable {
 
     /// Translates an unexpected non-2xx HTTP status into a specific ``AddonError``.
     static func httpError(status: Int, response: HTTPURLResponse?) -> AddonError {
+        if status == 429 { return .rateLimited }
         if status == 401 {
             let challenge = response?.value(forHTTPHeaderField: "WWW-Authenticate")?
                 .trimmingCharacters(in: .whitespacesAndNewlines)
@@ -627,7 +651,10 @@ final class AddonClient: @unchecked Sendable {
     static let troublesBeforeRest = 3
     static let restWhenDown: TimeInterval = 3 * 60
     private static let backoffBase: TimeInterval = 0.5
+    /// The longest stated wait that is waited out; anything longer rests the addon.
     private static let backoffCap: TimeInterval = 8
+    /// How many times one call waits like that before the addon is rested instead.
+    private static let briefWaits = 2
     /// A ceiling on the whole call: a server dribbling a byte at a time never trips an idle timeout.
     /// The spec asks addons to answer search in under 5 s and streams in under 3.
     static let callTimeout: TimeInterval = 20

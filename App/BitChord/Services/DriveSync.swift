@@ -634,7 +634,10 @@ enum DriveApi {
         }
     }
 
-    static func downloadToFile(token: String, fileId: String, to destinationURL: URL) async throws {
+    static func downloadToFile(
+        token: String, fileId: String, to destinationURL: URL,
+        validate: (@Sendable (URL) async throws -> Void)? = nil
+    ) async throws {
         do {
             var components = URLComponents(string: "\(apiBase)/files/\(fileId)")!
             components.queryItems = [URLQueryItem(name: "alt", value: "media")]
@@ -649,6 +652,8 @@ enum DriveApi {
                 let errData = (try? Data(contentsOf: tempURL)) ?? Data()
                 throw mapHttpError(statusCode: http.statusCode, data: errData)
             }
+            try await validate?(tempURL)
+            try Task.checkCancellation()
             let fm = FileManager.default
             try fm.createDirectory(at: destinationURL.deletingLastPathComponent(), withIntermediateDirectories: true)
             if fm.fileExists(atPath: destinationURL.path(percentEncoded: false)) {
@@ -1318,6 +1323,8 @@ final class DriveBackupManager {
         do {
             let token = try await replayToken(interactive: interactive)
             try await discoverDevices(token: token)
+        } catch where Task.isCancelled || error is CancellationError || (error as? URLError)?.code == .cancelled {
+            return
         } catch {
             driveLog.error("Refreshing Drive devices failed: \(error.localizedDescription)")
             deviceListError = error.localizedDescription

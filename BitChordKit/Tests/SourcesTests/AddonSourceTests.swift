@@ -553,12 +553,33 @@ final class AddonSourceTests: XCTestCase {
             return .init(statusCode: 429, headers: ["Retry-After": "0"])
         }
         let addon = source()
-        let first = try await addon.stream(trackId: "t1", tier: .lossless)
-        XCTAssertNil(first)
+        for _ in 1...2 {
+            do {
+                _ = try await addon.stream(trackId: "t1", tier: .lossless)
+                XCTFail("a refused addon must say so")
+            } catch {
+                XCTAssertEqual(error as? AddonError, .rateLimited)
+            }
+        }
         XCTAssertNotNil(addon.restingUntil, "a 429 rests the addon")
         XCTAssertNotNil(addon.lastFailure, "a 429 is a failure, not a miss")
-        _ = try await addon.stream(trackId: "t1", tier: .lossless)
         XCTAssertEqual(calls.value, 1, "a resting addon is not asked again")
+    }
+
+    /// A wait of a second that the addon states itself is waited out, and the addon isn't rested.
+    func testAShortStatedWaitIsWaitedOut() async throws {
+        server.route("/manifest.json", manifest())
+        let calls = LockedBox<Int>(0)
+        server.route("/stream/t1") { _ in
+            calls.value += 1
+            return calls.value == 1 ? .init(statusCode: 429, headers: ["Retry-After": "1"])
+                : .json(#"{"url":"https://cdn.test/a.flac","codec":"flac"}"#)
+        }
+        let addon = source()
+        let stream = try await addon.stream(trackId: "t1", tier: .lossless)
+        XCTAssertNotNil(stream)
+        XCTAssertEqual(calls.value, 2)
+        XCTAssertNil(addon.restingUntil)
     }
 
     /// A server that isn't working is asked three times, then left alone, until the listener tests it

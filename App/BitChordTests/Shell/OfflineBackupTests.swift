@@ -248,13 +248,14 @@ final class OfflineBackupTests: XCTestCase {
     }
 
     func testAnUpgradesCopyOnDiskIsPlayedInsteadOfUpgradingAgain() {
-        let known = [rendition(.youtube(videoId: "v")), rendition(AudioCacheKey(trackID: "v", rendition: "hifi"), bytes: 9_000)]
+        let original = AudioCacheKey.youtube(videoId: "v", rendition: "opus")
+        let known = [rendition(original), rendition(AudioCacheKey(trackID: "v", rendition: "hifi"), bytes: 9_000)]
         XCTAssertEqual(PlaybackSourceFactory.cachedCopy(among: known, videoId: "v", pinned: false, wantsLossless: true, atmosAllowed: true, offline: false),
                        AudioCacheKey(trackID: "v", rendition: "hifi"))
         XCTAssertEqual(PlaybackSourceFactory.cachedCopy(among: known, videoId: "v", pinned: true, wantsLossless: true, atmosAllowed: true, offline: false),
-                       .youtube(videoId: "v"), "pinned to the original: YouTube's own")
+                       original, "pinned to the original: YouTube's own")
         XCTAssertEqual(PlaybackSourceFactory.cachedCopy(among: known, videoId: "v", pinned: false, wantsLossless: false, atmosAllowed: true, offline: false),
-                       .youtube(videoId: "v"), "lossless not asked for: YouTube's own")
+                       original, "lossless not asked for: YouTube's own")
     }
 
     func testAHalfCachedUpgradeIsNotPlayedFromDisk() {
@@ -300,11 +301,12 @@ final class OfflineBackupTests: XCTestCase {
     /// can't decode it) it never plays off the disk: it may be the add-on's Atmos mix. Nor does the
     /// substitute fetched while Atmos was on.
     func testWithAtmosOffAnUpgradesCopyIsNotPlayedFromDisk() {
+        let original = AudioCacheKey.youtube(videoId: "v", rendition: "opus")
         for tag in ["hifi", "hifi-2"] {
             let upgrade = rendition(AudioCacheKey(trackID: "v", rendition: tag), bytes: 9_000)
-            XCTAssertEqual(PlaybackSourceFactory.cachedCopy(among: [rendition(.youtube(videoId: "v")), upgrade], videoId: "v", pinned: false,
+            XCTAssertEqual(PlaybackSourceFactory.cachedCopy(among: [rendition(original), upgrade], videoId: "v", pinned: false,
                                                             wantsLossless: true, atmosAllowed: false, offline: false),
-                           .youtube(videoId: "v"), "\(tag): YouTube's own instead")
+                           original, "\(tag): YouTube's own instead")
             XCTAssertNil(PlaybackSourceFactory.cachedCopy(among: [upgrade], videoId: "v", pinned: false, wantsLossless: true, atmosAllowed: false, offline: false),
                          "\(tag): online, the row resolves under the switch")
             XCTAssertNil(PlaybackSourceFactory.cachedCopy(among: [upgrade], videoId: "v", pinned: false, wantsLossless: true, atmosAllowed: false, offline: true),

@@ -8,6 +8,35 @@ import SwiftUI
 // The pieces both layouts of the player share: the "Playing from" strip, the credits with the like
 // and menu discs, the menu itself, and the deck of controls under the artwork.
 
+@available(iOS 18.0, *)
+private struct MusicHapticsIndicator: View {
+    let haptics: MusicHaptics
+    let playing: Bool
+
+    var body: some View {
+        if let label {
+            let active = playing && haptics.status == .playing
+            Image(systemName: active ? "apple.haptics.and.music.note" : "apple.haptics.and.music.note.slash")
+                .font(.callout)
+                .foregroundStyle(.white.opacity(active ? 1 : 0.7))
+                .fixedSize()
+                .accessibilityLabel(L10n.tr("music_haptics"))
+                .accessibilityValue(label)
+                .accessibilityIdentifier("nowPlaying.musicHaptics")
+        }
+    }
+
+    private var label: String? {
+        switch haptics.status {
+        case .inactive, .checking: return nil
+        case .unavailable: return L10n.tr("music_haptics_unavailable")
+        case .ready, .playing:
+            if !playing { return L10n.tr("music_haptics_paused") }
+            return L10n.tr(haptics.status == .playing ? "music_haptics_active" : "music_haptics_ready")
+        }
+    }
+}
+
 // MARK: - Caption
 
 extension PlaybackOrigin {
@@ -116,6 +145,9 @@ struct PlayerCredits: View {
                     PlayerMarqueeText(text: song.title, font: AppTheme.Typeface.styled(compact ? .headline : creditFont, compact ? .semibold : .bold), enabled: !compact,
                                 onOverflowChange: { titleOverflowing = $0 })
                         .accessibilityIdentifier("nowPlaying.title")
+                    if #available(iOS 18.0, *), player.engine.musicHaptics.isActive {
+                        MusicHapticsIndicator(haptics: player.engine.musicHaptics, playing: player.engine.isPlaying)
+                    }
                     if song.isExplicit == true {
                         Image(systemName: AppSymbol.explicit)
                             .font(.caption)

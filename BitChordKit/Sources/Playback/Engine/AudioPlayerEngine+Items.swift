@@ -130,11 +130,17 @@ extension AudioPlayerEngine {
             loudnessDb: opened.loudnessDb ?? item.loudnessDb,
             declaredFormat: opened.settlesFormat ? opened.declaredFormat : opened.declaredFormat ?? item.declaredFormat
         )
+        let savedCode = source == nil && item.fileURL == asset.url ? item.localISRC : nil
+        entry.isrc = ResolvedStream.recordingCode(opened.isrc ?? savedCode)
         entry.isPreciselyTimed = isPrecise
         if entry.content == .dolbyAtmos {
-            // Let the system render the object mix spatially (multichannel out over HDMI/AirPlay,
-            // head-tracked on AirPods) rather than folding it to stereo first.
-            playerItem.allowedAudioSpatializationFormats = .monoStereoAndMultichannel
+            #if os(iOS)
+            // Queued and upgrade items can start rendering before they become current.
+            audioSession?.allowMultichannelContent()
+            #endif
+            // An add-on can return stereo under an Atmos label. Keep audio-only spatialization
+            // limited to actual multichannel layouts.
+            playerItem.allowedAudioSpatializationFormats = .multichannel
         }
         applySignalPath(to: entry, on: deck)
         if skipSilence {
@@ -206,6 +212,8 @@ extension AudioPlayerEngine {
         } onCancel: {
             flight.leave()
         }
+        // An abandoned standby open can finish after another candidate has taken its slot.
+        try Task.checkCancellation()
         openedAudio[item.id] = opened
         pruneCaches()
         return opened
@@ -343,7 +351,6 @@ extension AudioPlayerEngine {
         signalPath = entry.signalPath
         publishPipelineFacts(for: entry)
         #if os(iOS)
-        if entry.content == .dolbyAtmos { audioSession?.allowMultichannelContent() }
         // Gapless and crossfade advances ask here, as nothing runs before them; after `openItem`,
         // which asked before play, it is the same rate and a no-op.
         audioSession?.trackSampleRate = entry.trackFormat.sampleRate
@@ -476,6 +483,7 @@ extension AudioPlayerEngine {
                 let deferredFailure = pendingAdvancedFailure
                 pendingAdvancedFailure = nil
                 crossfade.onActiveAdvanced()
+                to.pendingGaplessCheck = true
                 itemBecameCurrent(to.item, reason: to.item.id == from.item.id ? .repeated : .ended)
                 entryBecameCurrent(to)
                 if let deferredFailure, deferredFailure.generation == generation, deferredFailure.itemID == to.item.id {
@@ -531,6 +539,7 @@ extension AudioPlayerEngine {
         }
         if active.queued != nil, let next = active.advanceToQueued() {
             if !playWhenReady { active.pause() }
+            next.pendingGaplessCheck = true
             itemBecameCurrent(next.item, reason: next.item.id == entry.item.id ? .repeated : .ended)
             entryBecameCurrent(next)
             return
@@ -552,9 +561,34 @@ extension AudioPlayerEngine {
         delegate?.audioPlayerEngine(self, didFinishQueueAfter: entry.item)
     }
 
+    /// AVQueuePlayer can stay in .playing across the boundary without delivering audio.
+    /// Check once after preroll. Quiet recordings still deliver frames, and direct output
+    /// deliberately has no tap. Neither is evidence of a failed start.
+    private func recoverSilentAdvance(_ entry: DeckEntry, on deck: PlaybackDeck) -> Bool {
+        guard entry.pendingGaplessCheck, position >= 1.5, deck.isPlaying,
+              deck.player.currentItem === entry.playerItem else { return false }
+        entry.pendingGaplessCheck = false
+        let frames = entry.tap?.processedFrameCount
+        PlaybackLog.debug(
+            "gapless start: path=\(entry.signalPath) frames=\(frames.map(String.init) ?? "n/a") "
+                + "volume=\(deck.player.volume) muted=\(deck.player.isMuted)",
+            about: entry.item.trackID
+        )
+        guard frames == 0, position < 3, playWhenReady, !hasEnded, !entry.hasFailed,
+              entry.playerItem.status == .readyToPlay, !deck.player.isMuted, deck.player.volume > 0,
+              !deck.player.isExternalPlaybackActive, swapTask == nil, !crossfade.isTransitioning else { return false }
+        guard entry.disabledAudioTrack != nil else { return false }
+        // Rebuild the item from the same source. A reopen is not an advance, so this cannot
+        // retry in a loop or announce a second play to the queue.
+        PlaybackLog.warning("Gapless start delivered no frames and the only audio track is disabled. Reopening.", about: entry.item.trackID)
+        openItem(entry.item, at: 0, reason: nil)
+        return true
+    }
+
     func positionTick(_ deck: PlaybackDeck) {
         guard deck === active, let entry = deck.current, entry.item.id == currentItem?.id else { return }
         position = deck.position
+        if recoverSilentAdvance(entry, on: deck) { return }
         logClockStarted(on: deck)
         if let length = entry.duration, abs(length - duration) > 0.01 {
             duration = length
@@ -578,6 +612,7 @@ extension AudioPlayerEngine {
         let session = AVAudioSession.sharedInstance()
         let route = session.currentRoute.outputs.map(\.portType.rawValue).joined(separator: "+")
         line += ", output latency \(Int((session.outputLatency * 1_000).rounded()))ms on \(route)"
+        line += ", deck \(deck.id.rawValue) external video allowed=\(deck.player.allowsExternalPlayback) active=\(deck.player.isExternalPlaybackActive)"
         #endif
         let reading = line
         let asset = entry.asset

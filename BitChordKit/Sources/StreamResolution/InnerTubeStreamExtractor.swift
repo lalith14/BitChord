@@ -343,8 +343,8 @@ actor InnerTubeStreamExtractor {
             }
             return answer
         } catch {
-            if !Task.isCancelled {
-                TrackLog.w("Streams", "/player client=\(profile.id) request failed (\((error as NSError).code))", about: videoId)
+            if !Task.isCancelled, let failure = error as? URLError {
+                TrackLog.w("Streams", "/player client=\(profile.id) transport=\(failure.code.rawValue)", about: videoId)
             }
             return Attempt(response: .failure(error))
         }

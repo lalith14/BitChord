@@ -91,6 +91,16 @@ public struct ResolvedStream: Codable, Hashable, Sendable {
     /// is that recording by name, not by a guess from titles and lengths. Trusted as such: it needs
     /// no stated length to start a track or to be swapped into one.
     public var matchedById = false
+    /// Identifier declared by the provider for this specific audio rendition.
+    public var isrc: String?
+
+    /// ISO 3901, with or without the display hyphens. Never infer a code from a song title.
+    public static func recordingCode(_ raw: String?) -> String? {
+        guard let raw, raw.utf8.count <= 32, raw.utf8.allSatisfy({ $0 < 128 }) else { return nil }
+        let code = raw.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        guard code.wholeMatch(of: #/[A-Z]{2}[A-Z0-9]{3}[0-9]{7}|[A-Z]{2}-[A-Z0-9]{3}-[0-9]{2}-[0-9]{5}/#) != nil else { return nil }
+        return code.replacingOccurrences(of: "-", with: "")
+    }
 
     public init(
         url: URL,

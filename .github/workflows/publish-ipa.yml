@@ -163,13 +163,13 @@ jobs:
           range="${prev:+${prev}..}HEAD"
           [[ -n "${prev}" ]] || range="HEAD~30..HEAD"
           echo "Collecting notes from ${range}"
-          git -C src log --first-parent --reverse \
-            --format='%(trailers:key=Release-note,valueonly,separator=%x0A)' "${range}" \
-            | sed '/^[[:space:]]*$/d' > notes.txt || true
+          # Read from anywhere in the message: git's own trailer reader only looks at the last
+          # paragraph, so a "[skip ci]" under the notes hid all of build 50's.
+          git -C src log --first-parent --reverse --format=%B "${range}" \
+            | sed -n 's/^Release-note:[[:space:]]*//p' | sed '/^[[:space:]]*$/d' > notes.txt || true
           # A change taken back before it was ever published names its line in "Release-note-undone:".
-          git -C src log --first-parent \
-            --format='%(trailers:key=Release-note-undone,valueonly,separator=%x0A)' "${range}" \
-            | sed '/^[[:space:]]*$/d' > undone.txt || true
+          git -C src log --first-parent --format=%B "${range}" \
+            | sed -n 's/^Release-note-undone:[[:space:]]*//p' | sed '/^[[:space:]]*$/d' > undone.txt || true
           python3 - <<'PY'
           import os
           version, build, sha = os.environ["VERSION"], os.environ["BUILD"], os.environ["SHA"]

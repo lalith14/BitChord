@@ -242,6 +242,16 @@ public final class AudioPlayerEngine {
     @ObservationIgnored var recovery = RecoveryLedger()
     @ObservationIgnored let processors: [PlaybackDeckID: PlaybackAudioProcessor]
     @ObservationIgnored var nowPlaying: NowPlayingPublishing?
+    #if os(iOS)
+    @ObservationIgnored private var hapticsObserver: AnyObject?
+    @available(iOS 18.0, *)
+    public var musicHaptics: MusicHaptics {
+        if let existing = hapticsObserver as? MusicHaptics { return existing }
+        let observer = MusicHaptics { [weak self] in self?.publishNowPlaying() }
+        hapticsObserver = observer
+        return observer
+    }
+    #endif
     @ObservationIgnored var remoteCommands: RemoteCommandRegistering?
     @ObservationIgnored private var remoteCommandsActive = false
     @ObservationIgnored let artwork: NowPlayingArtworkLoader
@@ -364,6 +374,9 @@ public final class AudioPlayerEngine {
         deckB.invalidate()
         remoteCommands?.deactivate()
         remoteCommandsActive = false
+        #if os(iOS)
+        if #available(iOS 18.0, *) { _ = (hapticsObserver as? MusicHaptics)?.update(nil) }
+        #endif
         nowPlaying?.publish(nil)
         nowPlaying?.publishPlaybackState(isPlaying: false, hasItem: false)
         artwork.cancel()
@@ -538,6 +551,8 @@ public final class AudioPlayerEngine {
             PlaybackLog.info("Play opens \(item.id) again at \(String(format: "%.1f", position))s: "
                 + (active.current == nil ? "nothing of it was loaded" : "the copy it had was broken"), about: item.trackID)
             cancelSwap()
+            // User-initiated retry. The previous terminal failure no longer describes this load.
+            if lastError?.willRetry == false { lastError = nil }
             openItem(item, at: position, reason: nil)
             return
         }

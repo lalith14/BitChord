@@ -394,7 +394,7 @@ Core features come first. Each item has: what the user can do, the source files,
   - Sections: Audio quality, Downloads, Playback, Appearance, Performance, Local music, Storage, Your data, Miscellaneous, Language, Advanced.
   - Files: `ui/screens/SettingsSheet.kt`, `data/settings/AppSettings.kt`
   - Done: searching "crossfade" finds the setting.
-  - Tests: BitChordTests/SettingsSearchTests.testSearchingCrossfadeFindsTheSetting, BitChordTests/SettingsSearchTests.testABlankQueryShowsEveryGroupInAndroidsOrder, BitChordTests/SettingsSearchTests.testAHiddenRowsKeywordFindsTheSwitchThatShowsIt
+  - Tests: BitChordTests/SettingsSearchTests.testSearchingCrossfadeFindsTheSetting, BitChordTests/SettingsSearchTests.testABlankQueryPreservesTheSettingsCatalogAndHub, BitChordTests/SettingsSearchTests.testAHiddenRowsKeywordFindsTheSwitchThatShowsIt
   - Note: iOS has no Performance or Local music groups, by design (section 3: the system handles ProMotion, and MediaStore scanning is out of scope); `SettingsSearchTests.testAndroidOnlyRowsAreNotListed` pins that.
 - [x] **Theme**
   - System, Light or Dark. Reduce animation, reduce blur, full-screen cover art.

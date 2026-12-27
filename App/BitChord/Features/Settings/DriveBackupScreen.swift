@@ -10,6 +10,7 @@ struct DriveBackupScreen: View {
     @State private var downloadsBackup = DriveDownloadsBackup.shared
     @State private var showingDevices = false
     @State private var refreshOnOpen = true
+    @State private var checkingDevices = true
     @State private var deviceToDelete: RemoteDriveDevice?
     @State private var confirmRestoreDownloads = false
     @State private var confirmDeleteDownloads = false
@@ -43,7 +44,14 @@ struct DriveBackupScreen: View {
             if SettingsDebugLaunch.rawTarget == "driveDevices", manager.isConnected { showingDevices = true }
         }
         #endif
-        .task(id: "\(manager.isConnected)|\(manager.hasDownloadsFileScope)") {
+        .task(id: manager.accountEmail) {
+            guard manager.isConnected else { return }
+            checkingDevices = true
+            if !manager.needsDevice && !showingDevices {
+                await manager.refreshDevices()
+            }
+            guard !Task.isCancelled else { return }
+            checkingDevices = false
             await downloadsBackup.refreshRemoteSummary()
         }
     }
@@ -160,11 +168,21 @@ struct DriveBackupScreen: View {
 
     @ViewBuilder
     private var syncedDevicesSection: some View {
+        let loading = checkingDevices || manager.isSyncing
+        let unknownCount = manager.devices.isEmpty && (loading || manager.deviceListError != nil)
         SettingsGroup(
-            header: "Synced Devices (\(manager.devices.count))",
+            header: unknownCount ? "Synced Devices" : "Synced Devices (\(manager.devices.count))",
             footer: "Listening history from all synced Android and iOS devices is merged automatically into Replay without double-counting."
         ) {
-            if manager.devices.isEmpty {
+            if manager.devices.isEmpty && loading {
+                ProgressView(L10n.driveDevicesChecking)
+            } else if let error = manager.deviceListError {
+                SettingsRow(symbol: "arrow.clockwise", title: L10n.retry,
+                            subtitle: L10n.driveDevicesFailed(error)) {
+                    Task { await manager.refreshDevices(interactive: true) }
+                }
+                .disabled(loading || downloadsBackup.isRunning)
+            } else if manager.devices.isEmpty {
                 Text("No synced devices yet. Tap Back Up & Sync Now to upload this device.")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
@@ -193,7 +211,7 @@ struct DriveBackupScreen: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
-            Text("\(device.monthCount) months · Updated \(device.updatedAt.formatted(date: .abbreviated, time: .shortened))")
+            Text("\(SettingsBackup.countOfMonths(device.monthCount)) · Updated \(device.updatedAt.formatted(date: .abbreviated, time: .shortened))")
                 .font(.caption)
                 .foregroundStyle(.secondary)
             if device.deviceId != manager.deviceId {

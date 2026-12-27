@@ -51,7 +51,7 @@ public final class YouTubeLoginWebController: NSObject, WKNavigationDelegate {
     public let webView: WKWebView
     private let initialCookie: String?
 
-    /// True once a YouTube Music page has finished loading and confirmation can be offered.
+    /// A Music document has committed. Confirmation still validates the signed-in identity.
     public private(set) var isPageReady = false {
         didSet { if oldValue != isPageReady { onPageReadyChange?(isPageReady) } }
     }
@@ -63,6 +63,8 @@ public final class YouTubeLoginWebController: NSObject, WKNavigationDelegate {
     private var interruptedURL: URL?
     /// The top-level GET navigation in flight, or nil when none is (a form POST is never recorded).
     private var inFlightURL: URL?
+    /// A return opened explicitly in this web view must pass through policy exactly once.
+    private var internalReturn: URL?
 
     /// Told whenever ``isPageReady`` changes.
     public var onPageReadyChange: ((Bool) -> Void)?
@@ -93,7 +95,25 @@ public final class YouTubeLoginWebController: NSObject, WKNavigationDelegate {
         case .switchChannel:
             if let initialCookie { await YouTubeBrowserCookies.installGoogleCookies(initialCookie, in: store) }
         }
+        guard !isTornDown else { loadWasInterrupted = true; return }
         webView.load(URLRequest(url: YouTubeWebLogin.startURL(for: mode)))
+    }
+
+    /// Resume the sign-in without clearing a newly established session or replaying a form.
+    public func retry() async {
+        let cookies = await webView.configuration.websiteDataStore.httpCookieStore.allCookies()
+        guard !isTornDown else { return }
+        let header = YouTubeWebLogin.cookieHeader(from: cookies, for: YouTubeWebLogin.musicURL)
+        let signedIn = header.map { SAPISIDAuth.hasSigningSecret($0) } ?? false
+        let url = signedIn ? YouTubeWebLogin.musicURL : YouTubeWebLogin.startURL(for: mode)
+        openInSheet(url)
+    }
+
+    private func openInSheet(_ url: URL) {
+        internalReturn = url
+        inFlightURL = url
+        isPageReady = false
+        webView.load(URLRequest(url: url))
     }
 
     /// Takes the session from the page as it stands — call when the listener confirms. A failure
@@ -102,6 +122,7 @@ public final class YouTubeLoginWebController: NSObject, WKNavigationDelegate {
         let cookies = await webView.configuration.websiteDataStore.httpCookieStore.allCookies()
         let header = YouTubeWebLogin.cookieHeader(from: cookies, for: YouTubeWebLogin.musicURL)
         guard let header, SAPISIDAuth.hasSigningSecret(header) else { return .failure(.noSigningCookie) }
+        guard isPageReady, YouTubeWebLogin.isReadyForConfirmation(webView.url) else { return .failure(.notSignedIn) }
         // The completion-handler form, because a page without ytcfg answers null, which the async
         // overload reports as an error rather than as the fine answer it is.
         let probe: [String: String]? = await withCheckedContinuation { continuation in
@@ -109,6 +130,7 @@ public final class YouTubeLoginWebController: NSObject, WKNavigationDelegate {
                 continuation.resume(returning: YouTubeWebLogin.probeValues(result))
             }
         }
+        guard isPageReady, YouTubeWebLogin.isReadyForConfirmation(webView.url) else { return .failure(.notSignedIn) }
         let outcome = YouTubeWebLogin.captureSession(cookieHeader: header, probeResult: probe)
         if case .failure = outcome {
             DebugLog.w("InnerTube", "confirmation requested before the page exposed a signed-in identity")
@@ -149,10 +171,45 @@ public final class YouTubeLoginWebController: NSObject, WKNavigationDelegate {
     // navigation waits until the main queue is free to run it.
     public func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction,
                         decisionHandler: @escaping @MainActor (WKNavigationActionPolicy) -> Void) {
-        if navigationAction.targetFrame?.isMainFrame == true {
-            inFlightURL = navigationAction.request.httpMethod == "GET" ? navigationAction.request.url : nil
+        let request = navigationAction.request
+        guard navigationAction.targetFrame?.isMainFrame != false, let url = request.url else {
+            decisionHandler(.allow)
+            return
+        }
+        let reissued = internalReturn == url && navigationAction.targetFrame != nil && request.httpMethod == "GET"
+        internalReturn = nil
+        // A cross-site link from Google can be handed to the installed YouTube Music app.
+        // Issue a fresh, in-sheet GET, keeping the destination (including channel selection)
+        // but never forwarding login form data or headers.
+        let music = YouTubeWebLogin.isReadyForConfirmation(url)
+        let newWindow = navigationAction.targetFrame == nil
+        let source = navigationAction.sourceFrame.securityOrigin
+        let fromMusic = source.protocol == "https" && source.host == YouTubeWebLogin.musicURL.host
+        if !reissued, music, request.httpMethod == "GET",
+           newWindow || !fromMusic || navigationAction.navigationType == .linkActivated {
+            decisionHandler(.cancel)
+            openInSheet(url)
+            return
+        }
+        if let scheme = url.scheme?.lowercased(), ["youtubemusic", "ytmusic", "vnd.youtube", "youtube"].contains(scheme) {
+            decisionHandler(.cancel)
+            if !YouTubeWebLogin.isReadyForConfirmation(webView.url) { openInSheet(YouTubeWebLogin.musicURL) }
+            return
+        }
+        if !newWindow {
+            inFlightURL = request.httpMethod == "GET" ? url : nil
         }
         decisionHandler(.allow)
+    }
+
+    public func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
+        // Long-running page resources can delay didFinish after the profile is visible.
+        isPageReady = YouTubeWebLogin.isReadyForConfirmation(webView.url)
+    }
+
+    public func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        isPageReady = false
+        DebugLog.w("InnerTube", "Sign-in page stopped. Retry can resume the session.")
     }
 
     public func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {

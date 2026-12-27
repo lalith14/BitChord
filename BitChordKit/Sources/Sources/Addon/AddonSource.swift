@@ -184,6 +184,10 @@ public final class AddonSource: MusicSource, @unchecked Sendable {
         case .failure(let failure):
             if failure is CancellationError { throw failure }
             noteFailure()
+            // Only a miss is worth a broader query. Anything else is the server's trouble, and the
+            // resolver goes on to the next source (K007-K/BitChord 74f774ae); the search box still
+            // makes do with nothing.
+            if target != nil, failure as? AddonError != .notFound { throw failure }
             SourcesLog.w("\(displayName): search failed — \(failure.localizedDescription)")
             return []
         }
@@ -245,8 +249,10 @@ public final class AddonSource: MusicSource, @unchecked Sendable {
                 noteFailure()
                 SourcesLog.w("\(displayName): stream failed for \(trackId) — \(failure.localizedDescription)")
             }
-            if renewal != nil, failure as? AddonError != .notFound { return nil }
-            return try await fromRow(trackId, tierName)
+            if renewal == nil || failure as? AddonError == .notFound,
+               let fallback = try await fromRow(trackId, tierName) { return fallback }
+            if failure as? AddonError == .rateLimited { throw failure }
+            return nil
         }
         guard let url = answer.url.nonBlank else {
             // It answered, and has nothing for this one. Its own words when it gave any: some are a
@@ -288,13 +294,13 @@ public final class AddonSource: MusicSource, @unchecked Sendable {
             return nil
         }
         guard let streamURL = URL(string: url) else { return nil }
-        let duration = rowsLock.withLock { rowClient === client ? rows[trackId]?.durationSec : nil }
+        let row = rowsLock.withLock { rowClient === client ? rows[trackId] : nil }
         var stream = ResolvedStream(
             url: streamURL,
             origin: .addon,
             mimeType: answer.mimeType?.nonBlank,
             format: format,
-            durationSeconds: duration,
+            durationSeconds: row?.durationSec,
             sourceConfigId: configId
         )
 
@@ -314,6 +320,8 @@ public final class AddonSource: MusicSource, @unchecked Sendable {
         case nil:
             break
         }
+        // A stream response describes the actual rendition and supersedes its search row.
+        stream.isrc = ResolvedStream.recordingCode(answer.isrc ?? row?.isrc)
         return stream
     }
 

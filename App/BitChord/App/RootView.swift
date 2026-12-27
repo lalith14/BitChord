@@ -36,16 +36,25 @@ struct AppShell: View {
     @State private var pendingSignIn = false
     @State private var askingForAnalytics = false
     @State private var playlistApproval: OfflineSyncController.Approval?
+    @State private var backupPrompt: BackupImport.Prompt?
+
+    private var nextBackupPrompt: BackupImport.Prompt? {
+        guard scenePhase == .active, onboardingDone, !onboardingPresented, !pendingSignIn,
+              !askingForAnalytics, playlistApproval == nil, model.router.sheet == nil,
+              !model.router.nowPlaying.isPresented else { return nil }
+        return model.backupImport.pending
+    }
 
     private var nextPlaylistApproval: OfflineSyncController.Approval? {
         guard scenePhase == .active, onboardingDone, !onboardingPresented, !pendingSignIn,
               !askingForAnalytics, !canAskForAnalytics, model.router.sheet == nil,
+              model.backupImport.pending == nil || playlistApproval != nil,
               !model.router.nowPlaying.isPresented else { return nil }
         return model.offlineSync.approvals.first
     }
 
     private var canAskForAnalytics: Bool {
-        AppUsageReporter.isConfigured && !model.launch.isUITest &&
+        AppUsageReporter.isConfigured && !model.launch.isUITest && model.backupImport.pending == nil &&
         onboardingDone && !onboardingPresented && !pendingSignIn &&
         scenePhase == .active && model.router.sheet == nil &&
         !model.router.nowPlaying.isPresented && model.settings.appAnalyticsChoice == .undecided
@@ -73,6 +82,36 @@ struct AppShell: View {
             .environment(\.locale, LanguageBundle.locale)
             .environment(\.layoutDirection, LanguageBundle.layoutDirection)
             .onOpenURL { url in model.open(url) }
+            .task(id: nextBackupPrompt?.id) {
+                guard let next = nextBackupPrompt else { return }
+                do {
+                    // A local picker may still be animating away when decoding finishes.
+                    repeat {
+                        try await Task.sleep(for: .milliseconds(350))
+                    } while AppRouter.hasActiveModalPresentation()
+                    if nextBackupPrompt?.id == next.id { backupPrompt = next }
+                } catch is CancellationError {
+                    return
+                } catch {
+                    DebugLog.w("Backup", "Import confirmation interrupted")
+                }
+            }
+            .alert(backupPrompt?.file == nil ? L10n.importData : L10n.importBackupTitle,
+                   isPresented: Binding(get: { backupPrompt != nil }, set: { if !$0 { backupPrompt = nil } }),
+                   presenting: backupPrompt) { prompt in
+                if prompt.file != nil {
+                    Button(L10n.importData, role: .destructive) {
+                        let backup = SettingsBackup(settings: model.settings, stats: model.replayStats,
+                                                    searchHistory: model.searchHistory)
+                        model.backupImport.respond(to: prompt, restoreUsing: backup)
+                    }
+                    Button(L10n.cancel, role: .cancel) { model.backupImport.respond(to: prompt) }
+                } else {
+                    Button(L10n.done) { model.backupImport.respond(to: prompt) }
+                }
+            } message: { prompt in
+                Text(verbatim: prompt.message)
+            }
             .onContinueUserActivity(NSUserActivityTypeBrowsingWeb) { activity in
                 if let url = activity.webpageURL { model.open(url) }
             }

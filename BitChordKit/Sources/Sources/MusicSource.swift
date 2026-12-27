@@ -131,6 +131,11 @@ public protocol MusicSource: AnyObject, Sendable {
     ///     has is exactly what should be shown.
     func search(_ query: String, limit: Int, waitForAll: Bool, tier: StreamRequest.Tier?) async throws -> [Song]
 
+    /// Dispatch through the protocol so add-ons receive the original metadata during matching.
+    /// Sources that only use the query inherit the default implementation below.
+    func search(_ query: String, limit: Int, waitForAll: Bool, tier: StreamRequest.Tier?,
+                target: TrackMatcher.Target?) async throws -> [Song]
+
     /// An openable stream for one of this source's own track ids, or nil when this source turns
     /// out not to have it after all — a miss, not an error.
     func stream(trackId: String, tier: StreamRequest.Tier) async throws -> ResolvedStream?
