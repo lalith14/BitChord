@@ -1,4 +1,5 @@
 import BitChordCore
+import Combine
 import NetworkLibrary
 import Sources
 import SwiftUI
@@ -28,6 +29,13 @@ struct SourcesScreen: View {
             .navigationTitle(L10n.source)
             .navigationBarTitleDisplayMode(.large)
             .onAppear { if self.model == nil { self.model = model } }
+            .onAppear {
+                model.refreshCredits()
+                model.logCredits()
+            }
+            .onReceive(NotificationCenter.default.publisher(for: AddonCredits.didChange).receive(on: DispatchQueue.main)) { _ in
+                model.refreshCredits()
+            }
             .task { await model.refreshHealth() }
             .task {
                 for await status in app.network.statusUpdates() { metered = status.isMetered }
@@ -200,6 +208,7 @@ struct SourcesList: View {
             config: config,
             status: model.statusLine(config, ceiling: ceiling, metered: metered == true),
             statusIsError: model.isRejected(config) && !skipped,
+            credits: model.credits[config.id],
             dimmed: !config.enabled || skipped,
             isOn: SourcesModel.hasSwitch(config) ? Binding(
                 get: { config.enabled },
@@ -218,6 +227,7 @@ private struct SourceRow: View {
     let config: SourceConfig
     let status: String
     let statusIsError: Bool
+    let credits: AddonCredits.Line?
     let dimmed: Bool
     let isOn: Binding<Bool>?
     let onEdit: (() -> Void)?
@@ -253,6 +263,7 @@ private struct SourceRow: View {
                         .font(.subheadline)
                         .foregroundStyle(statusIsError ? Color.red : Color.secondary)
                         .lineLimit(large || statusIsError ? nil : 2)
+                    if let credits { CreditsLine(credits: credits) }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
@@ -287,6 +298,73 @@ private struct SourceRow: View {
         case .youtube: return "play.circle.fill"
         }
     }
+}
+
+/// What an add-on says is left of its daily limit: a thin bar, the figure, and when it starts afresh.
+/// Green, orange under a fifth, red once it is used up.
+private struct CreditsLine: View {
+    let credits: AddonCredits.Line
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Capsule()
+                .fill(Color.primary.opacity(0.14))
+                .frame(height: 4)
+                .overlay(alignment: .leading) {
+                    GeometryReader { space in
+                        if share > 0 {
+                            Capsule().fill(tint).frame(width: max(4, space.size.width * share))
+                        }
+                    }
+                }
+                .accessibilityHidden(true)
+            if typeSize.isAccessibilitySize {
+                VStack(alignment: .leading, spacing: 2) { words }
+            } else {
+                HStack(spacing: 8) { words }
+            }
+        }
+        .font(.footnote)
+        .foregroundStyle(.secondary)
+        .monospacedDigit()
+        .padding(.top, 6)
+    }
+
+    @ViewBuilder private var words: some View {
+        switch credits {
+        case .left(let left, let limit, let resets):
+            HStack(spacing: 4) {
+                Text(verbatim: String(left)).fontWeight(.semibold).foregroundStyle(isLow(left, of: limit) ? tint : Color.primary)
+                Text(verbatim: SettingsWords.creditsLeft)
+            }
+            if !typeSize.isAccessibilitySize { Spacer(minLength: 0) }
+            Text(verbatim: "\(SettingsWords.creditsReset) \(clock(resets))")
+        case .usedUp(let back):
+            Text(verbatim: SettingsWords.creditsUsedUp).fontWeight(.semibold).foregroundStyle(tint)
+            if !typeSize.isAccessibilitySize { Spacer(minLength: 0) }
+            Text(verbatim: "\(SettingsWords.creditsBack) \(clock(back))")
+        case .notUsedYet:
+            Text(verbatim: SettingsWords.creditsNotUsedYet)
+        }
+    }
+
+    private var share: Double {
+        guard case .left(let left, let limit, _) = credits, limit > 0 else { return 0 }
+        return min(1, Double(left) / Double(limit))
+    }
+
+    private var tint: Color {
+        switch credits {
+        case .left(let left, let limit, _): return isLow(left, of: limit) ? .orange : AppTheme.switchTint
+        case .usedUp: return .red
+        case .notUsedYet: return .secondary
+        }
+    }
+
+    private func isLow(_ left: Int, of limit: Int) -> Bool { left * 5 < limit }
+
+    private func clock(_ date: Date) -> String { date.formatted(date: .omitted, time: .shortened) }
 }
 
 /// The one row that adds something: at the foot of the numbered list, since what it adds goes

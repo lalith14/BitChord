@@ -49,6 +49,7 @@ final class AddonClient: @unchecked Sendable {
     /// request: a 429 is a statement about the server, so a search drawing one holds back the stream
     /// lookup queued behind it too, and the addon gets the quiet it asked for.
     private let rests: AddonRest
+    private let credits: AddonCredits
     private let restName: String
     private let logName: String
     private let quietLock = NSLock()
@@ -89,6 +90,7 @@ final class AddonClient: @unchecked Sendable {
         let rest = remembers ? AddonRest.shared : AddonRest(defaults: nil)
         let name = AddonRest.name(source: sourceID, base: Self.normalizeBase(rawBaseUrl))
         rests = rest
+        credits = remembers ? .shared : AddonCredits(defaults: nil)
         restName = name
         links = remembers ? AddonLinks.shared : AddonLinks(file: nil)
         // Told apart by id: two accounts of one add-on share its address.
@@ -574,7 +576,9 @@ final class AddonClient: @unchecked Sendable {
             if first { SourcesLog.d("addon \(logName) doesn't say how many credits are left") }
             return
         }
-        let limit = response.value(forHTTPHeaderField: "X-RateLimit-Limit")?.nonBlank.map { " of \($0)" } ?? ""
+        let stated = response.value(forHTTPHeaderField: "X-RateLimit-Limit")?.nonBlank
+        credits.note(left: left, limit: stated, for: sourceID)
+        let limit = stated.map { " of \($0)" } ?? ""
         let cost = response.value(forHTTPHeaderField: "X-RateLimit-Cost")?.nonBlank.map { "; this took \($0)" } ?? ""
         SourcesLog.d("addon \(logName) says \(left)\(limit) credits are left (HTTP \(response.statusCode)\(cost))")
     }

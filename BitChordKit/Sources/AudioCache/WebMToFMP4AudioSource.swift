@@ -44,6 +44,13 @@ public final class WebMToFMP4AudioSource: AudioRangeDataSource, @unchecked Senda
         coordinator.setExpectedRemuxedLength(length)
     }
 
+    /// A converted fragment's header lists the size of every packet in it, which only the packets
+    /// themselves tell: asking for a header downloads the whole ten seconds.
+    public func buildsWholeFragments() async -> Bool {
+        if case .remuxed? = try? await coordinator.prepare() { return true }
+        return false
+    }
+
     public func contentInfo() async throws -> AudioContentInfo {
         switch try await coordinator.prepare() {
         case .passthrough(let info):

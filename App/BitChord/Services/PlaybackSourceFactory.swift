@@ -143,8 +143,12 @@ final class PlaybackSourceFactory {
     let readAheadStreams = ReadAheadStreams()
     /// How long a row the queue has reached (a skip, an advance) still waits for its look ahead,
     /// counted from when it was reached: the couple of seconds a tapped song gives the sources
-    /// (`SourceResolver.directSourceWait`). Past it YouTube starts, and the sources' copy follows.
+    /// (`SourceResolver.directSourceWait`), and longer in the cases ``StartWait`` names. Past it YouTube
+    /// starts, and the sources' copy follows.
     var lookupJoinWait: Duration = .seconds(2)
+    /// Whether a source has given its link for this video id and only its sound is still to come
+    /// (`SourceResolver.soundOnItsWay(for:)`).
+    var soundOnItsWay: @Sendable (String) -> Bool = { _ in false }
     /// How long the sources get, from when a song is wanted, before YouTube's copy is got ready to
     /// play alongside the rest of the wait. Most answers come sooner, and then nothing is fetched.
     var youTubeReadyDelay: Duration = .seconds(1)
@@ -669,6 +673,7 @@ final class PlaybackSourceFactory {
         let readAheadStreams = self.readAheadStreams
         let lookupJoinWait = self.lookupJoinWait
         let youTubeReadyDelay = self.youTubeReadyDelay
+        let soundOnItsWay = self.soundOnItsWay
         let canSubstitute = self.canSubstitute
         let quickCopy = self.quickCopy
         let soundingWait = self.soundingWait
@@ -769,10 +774,14 @@ final class PlaybackSourceFactory {
                 // YouTube's copy got ready while a song somebody is waiting for waits on its sources:
                 // when they are too slow it then starts at once, rather than opening only then.
                 var gettingReady: Task<Void, Never>?
+                // Set once that copy can start, or can't be got ready: until then YouTube isn't picked
+                // over sources still looking (``StartWait``).
+                let settled = AtomicFlag(false)
                 func getYouTubeReady() {
                     guard gettingReady == nil, let youTube, let cache, !pinned, sourceKey == nil, canSubstitute(wanted) else { return }
                     gettingReady = PlaybackSourceFactory.youTubeReady(
-                        song, wanted, from: youTube, into: cache, under: youtubeKey, after: youTubeReadyDelay, session: session, onRefused: onRefused)
+                        song, wanted, from: youTube, into: cache, under: youtubeKey, after: youTubeReadyDelay, session: session, onRefused: onRefused,
+                        settled: settled)
                 }
                 do {
                     // Filed under the track, so the race's own lines (each source, each add-on call)
@@ -788,11 +797,21 @@ final class PlaybackSourceFactory {
                         // playing, for `lookupJoinWait` more.
                         var found = await PlaybackSourceFactory.waitedFor(lookup.task, until: { await MainActor.run { factory?.isPlaying(song.videoId) ?? true } })
                         try Task.checkCancellation()
+                        var waited: String?
                         if found == nil {
+                            let reached = ContinuousClock.now
                             getYouTubeReady()
-                            let task = lookup.task
-                            found = await withDeadline(lookupJoinWait) { try? await task.value }
+                            let warming = gettingReady != nil
+                            let wait = StartWait(since: reached, base: lookupJoinWait)
+                            found = await PlaybackSourceFactory.waitedFor(lookup.task, until: {
+                                wait.isOver(soundOnItsWay: soundOnItsWay(song.videoId), youTubeReady: !warming || settled.value)
+                            }, poll: .milliseconds(50))
                             try Task.checkCancellation()
+                            waited = "after \(TrackLog.ms(since: reached))ms: \(wait.summary)"
+                            if let found, !found.belowRequest, wait.isPastBase() {
+                                TrackLog.d(PlaybackSourceFactory.logCategory, "'\(song.title)' starts on \(found.origin) \(found.format.summary), "
+                                    + "waited for past the usual \(lookupJoinWait), " + (waited ?? ""), about: song.videoId)
+                            }
                         }
                         if let found, !found.belowRequest {
                             picked = found
@@ -800,7 +819,7 @@ final class PlaybackSourceFactory {
                         } else {
                             // The sources had nothing, or not in time: YouTube starts it now (no second
                             // wait), and the upgrade can still swap their copy in.
-                            TrackLog.d(PlaybackSourceFactory.logCategory, "'\(song.title)' starts without its sources' copy", about: song.videoId)
+                            TrackLog.d(PlaybackSourceFactory.logCategory, "'\(song.title)' starts without its sources' copy" + (waited.map { ", \($0)" } ?? ""), about: song.videoId)
                             var atOnce = wanted
                             atOnce.waitsForSources = false
                             let asked = atOnce
@@ -825,7 +844,10 @@ final class PlaybackSourceFactory {
                         // Off: a quick lookup still running for a row that races now is let go of, as above.
                         if quickFind != nil { readAheadStreams.forget(song.videoId) }
                         if !ahead, wanted.waitsForSources { getYouTubeReady() }
-                        picked = try await TrackLog.about(song.videoId) { try await resolver.resolveStream(for: song, request: wanted) }
+                        let warming = gettingReady != nil
+                        picked = try await StartWait.$youTubeReady.withValue({ !warming || settled.value }) {
+                            try await TrackLog.about(song.videoId) { try await resolver.resolveStream(for: song, request: wanted) }
+                        }
                         // Always: the next row resolved while the playing one runs.
                         if ahead, wanted.waitsForSources, !pinned { refind = waitingRace }
                     }
@@ -1164,9 +1186,12 @@ extension PlaybackSourceFactory {
     /// and puts what a player reads first on disk under `key`. Cancelled, it stops fetching.
     nonisolated static func youTubeReady(
         _ song: Song, _ request: StreamRequest, from youTube: any StreamResolving, into cache: AudioStreamCache,
-        under key: AudioCacheKey, after delay: Duration, session: URLSession, onRefused: (@Sendable (URL, Int) -> Void)?
+        under key: AudioCacheKey, after delay: Duration, session: URLSession, onRefused: (@Sendable (URL, Int) -> Void)?,
+        settled: AtomicFlag
     ) -> Task<Void, Never> {
         Task(priority: .userInitiated) {
+            // Whichever way it ends: a copy that couldn't be got ready is not worth waiting on.
+            defer { settled.value = true }
             guard (try? await Task.sleep(for: delay)) != nil else { return }
             let started = ContinuousClock.now
             guard let stream = try? await TrackLog.about(song.videoId, operation: { try await youTube.resolveStream(for: song, request: request) }),

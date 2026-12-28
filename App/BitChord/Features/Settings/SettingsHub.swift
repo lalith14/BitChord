@@ -255,5 +255,10 @@ enum SettingsWords {
     static let hideLibrarySubtitle = "Only hides the row in Library; nothing is unfollowed"
     static let pureBlackTitle = "Pure black (OLED)"
     static let pureBlackSubtitle = "In the dark theme, lists, Settings and the mini player go true black instead of dark grey"
+    static let creditsLeft = "credits left"
+    static let creditsReset = "Resets"
+    static let creditsUsedUp = "Used up"
+    static let creditsBack = "Back at"
+    static let creditsNotUsedYet = "Not used yet today"
     static let hideHomeMoodsSubtitle = "Hides the moods section on Home"
 }

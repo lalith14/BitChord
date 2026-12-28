@@ -192,6 +192,11 @@ final class AudioCacheResourceLoader: NSObject, AVAssetResourceLoaderDelegate, @
     /// opening one cost a round trip for every ten seconds of music: on cellular 3.9 s for a
     /// 6-minute song and 4.6 s for an 8.5-minute one. The file's `sidx` says where they all are.
     /// Nothing depends on this: what it doesn't bring is fetched when it is asked for, as before.
+    ///
+    /// A song converted from YouTube's WebM costs the same visit far more: a header there can only be
+    /// built from the whole fragment (``AudioRangeDataSource/buildsWholeFragments()``), so the headers
+    /// brought nearly the whole song down, 16 KB of each part was kept, and the rest was downloaded
+    /// again to be played. Those fragments are kept whole.
     private static func fetchFragmentHeaders(
         of key: AudioCacheKey, length: Int64, from source: any AudioRangeDataSource, into store: AudioCacheStore,
         planned: @Sendable ([Int64: Int64]) -> Void
@@ -210,7 +215,13 @@ final class AudioCacheResourceLoader: NSObject, AVAssetResourceLoaderDelegate, @
             }
             guard !pages.isEmpty else { return }
             planned(pages)
-            let ordered = pages.sorted { $0.key < $1.key }
+            if await store.cachedLength(key, position: 0, length: length) < length, await source.buildsWholeFragments() {
+                try await fetchFragments(of: key, starts: FragmentedMP4Durations.fragmentStarts(in: head), length: length, from: source, into: store)
+                TrackLog.d(AudioCacheStore.category, "\(key): all \(length / 1_024) KB kept as the player's look through its "
+                    + "\(inOrder(pages).count) later parts brought it, in \(started.duration(to: .now)); none of it is downloaded again", about: key.trackID)
+                return
+            }
+            let ordered = inOrder(pages)
             try await withThrowingTaskGroup(of: Void.self) { group in
                 // The first headers come with the opening, whose fetch would otherwise end when
                 // AVFoundation cancels the request that is reading it.
@@ -225,6 +236,26 @@ final class AudioCacheResourceLoader: NSObject, AVAssetResourceLoaderDelegate, @
         } catch {
             guard !Task.isCancelled, !AudioCacheStore.isCancellation(error) else { return }
             TrackLog.d(AudioCacheStore.category, "\(key): fragment headers not fetched ahead: \(error.localizedDescription)", about: key.trackID)
+        }
+    }
+
+    private static func inOrder(_ pages: [Int64: Int64]) -> [(key: Int64, value: Int64)] { pages.sorted { $0.key < $1.key } }
+
+    /// Brings every fragment onto disk whole, several at a time and the opening first.
+    private static func fetchFragments(
+        of key: AudioCacheKey, starts: [Int64], length: Int64, from source: any AudioRangeDataSource, into store: AudioCacheStore
+    ) async throws {
+        let later = starts.filter { $0 >= AudioCacheStore.lingerBytes && $0 < length }
+        guard let first = later.first else { return }
+        try await withThrowingTaskGroup(of: Void.self) { group in
+            // Up to the first later fragment, not just the opening: the one it ends in is built whole too.
+            group.addTask { try await store.fill(key, range: 0..<first, source: source, exact: true) }
+            for (index, start) in later.enumerated() {
+                let end = index + 1 < later.count ? later[index + 1] : length
+                if index >= fragmentHeaderRequests { _ = try await group.next() }
+                group.addTask { try await store.fill(key, range: start..<end, source: source, exact: true) }
+            }
+            try await group.waitForAll()
         }
     }
 

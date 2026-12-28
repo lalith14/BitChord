@@ -515,6 +515,7 @@ final class AppModel {
         sources.isSounding = { [weak player = self.player] in player.map { $0.isPlaying && $0.position >= 2 } ?? true }
         // Off: JioSaavn, quick enough to ask for the next track before it plays.
         let quickSources = sourceResolver
+        sources.soundOnItsWay = { quickSources.soundOnItsWay(for: $0) }
         sources.quickCopy = { song, request in try await quickSources.prefetchSubstitute(TrackMatcher.targetOf(song), request: request) }
         offlineBackup = OfflineBackup(cache: audioCache, file: launch.integratesWithSystem && !launch.isUITest ? OfflineBackup.defaultFile : nil)
 
