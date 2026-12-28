@@ -182,7 +182,8 @@ public enum TrackMatcher {
         // Both directions: the album cut must not land on the live take, nor the reverse.
         guard wanted.versions == got.versions else { return nil }
         guard compatibleEdition(candidate, target) else {
-            SourcesLog.d("Passed over '\(candidate.title)' by \(candidate.artist) for '\(target.title)': another language or other singers")
+            SourcesLog.d("Passed over '\(candidate.title)' by \(candidate.artist) for '\(target.title)' by \(target.artist): "
+                + "another language or other singers")
             return nil
         }
 
@@ -241,8 +242,17 @@ public enum TrackMatcher {
         guard wanted.count > 1 else { return true }
         let got = artistNames(candidate.artist)
         guard got.count > 1 else { return true }
-        return wanted.allSatisfy { w in got.contains { sameArtist(w, $0) } }
-            || got.allSatisfy { g in wanted.contains { sameArtist(g, $0) } }
+        if wanted.allSatisfy({ w in got.contains { sameArtist(w, $0) } })
+            || got.allSatisfy({ g in wanted.contains { sameArtist(g, $0) } }) { return true }
+        // One catalogue names the lyricist where the other names one more singer ("Azhagiye": Madhan
+        // Karky for Haricharan). With a long credit, everyone else the same and the same length to
+        // two seconds, that is one recording. A short credit has too little left to go by.
+        let shared = got.filter { g in wanted.contains { sameArtist(g, $0) } }.count
+        let fewest = min(wanted.count, got.count)
+        guard fewest >= 4, shared >= fewest - 1, withinSeconds(candidate, target, 2) else { return false }
+        SourcesLog.d("Took '\(candidate.title)' by \(candidate.artist) for '\(target.title)' by \(target.artist): "
+            + "one credited name differs, and the length is the same")
+        return true
     }
 
     /// Among already matched rows, prefer positive edition evidence to a missing label,
@@ -600,7 +610,7 @@ public enum TrackMatcher {
         "live", "concert", "unplugged", "acoustic", "instrumental", "karaoke",
         // A stem is not the song: "Vocals Only" carries the right title and artist.
         "vocals", "vocal", "acapella", "acappella", "backing", "stems", "stem",
-        "cover", "demo", "reprise", "remake", "rework", "extended", "edit",
+        "cover", "rendition", "demo", "reprise", "remake", "rework", "extended", "edit",
         "version", "mix", "dub", "vip", "session", "sessions",
         "sped", "slowed", "reverb", "nightcore", "lofi", "orchestral", "symphonic",
         // "God Mode - Hyper Pop" was offered for 'God Mode (From "Karuppu")', 4:01 against 4:00.

@@ -749,6 +749,43 @@ final class SourceResolverTests: XCTestCase {
         XCTAssertFalse(addon.asked, "no search")
     }
 
+    /// A song the add-on says it doesn't have is asked for once, not again after the search, nor when
+    /// the song is played again soon after.
+    @MainActor
+    func testAMissingSongIsAskedForByIdOnlyOnce() async throws {
+        let row = Song(videoId: "abcdefghijk", title: "Paniyon Sa", artist: "Atif Aslam", durationText: "2:00")
+        let addon = FakeSource("addon", after: 0, format: nil, kind: .addon, candidates: [row])
+        let lookups = DirectLookups(defaults: nil)
+        lookups.noteKeyed("addon")
+        lookups.noteServed("addon")
+        let (resolver, registry) = resolver([addon], directLookups: lookups)
+        seed(registry, [addon])
+        let target = TrackMatcher.Target("Paniyon Sa", "Atif Aslam", durationSec: 120, youTubeId: "abcdefghijk")
+        for _ in 1...2 {
+            let stream = try await resolver.substituteForYouTube(target, request: .playback(.lossless))
+            XCTAssertNil(stream)
+        }
+        XCTAssertEqual(addon.streamedIds, ["abcdefghijk"])
+        resolver.forgetMissing()
+        _ = try await resolver.substituteForYouTube(target, request: .playback(.lossless))
+        XCTAssertEqual(addon.streamedIds.count, 2, "asked again when a better copy is asked for")
+    }
+
+    /// The first server refuses the file; the next one listed sends it.
+    @MainActor
+    func testARefusedFileIsTakenFromASpareServer() async throws {
+        let addon = FakeSource("addon", after: 0, format: StreamFormat(codec: "flac"), kind: .addon)
+        let (resolver, _) = resolver([addon])
+        let opening = flacOpening(seconds: 120)
+        media.register(host: "one.test") { _ in .data(Data(#"{"error":"Missing bearer token"}"#.utf8), status: 401) }
+        media.register(host: "two.test") { _ in .data(opening, status: 206) }
+        var stream = ResolvedStream(url: URL(string: "https://one.test/a")!, origin: .addon, format: StreamFormat(codec: "flac"))
+        stream.spareURLs = [URL(string: "https://two.test/a")!]
+        let proved = await resolver.sounding(stream, for: raceTarget(), from: addon)
+        XCTAssertEqual(proved?.stream.url.host(), "two.test")
+        XCTAssertEqual(proved?.opening.seconds, 120)
+    }
+
     /// The add-on is learned from a search whose row is the very video asked about.
     @MainActor
     func testAnAddonIsLearnedToFileUnderYouTubeIds() async throws {

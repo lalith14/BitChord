@@ -102,7 +102,7 @@ final class AddonLinks: @unchecked Sendable {
 
     /// Forgets a link by where it leads: it was handed to the player and wouldn't play.
     func drop(link: URL) {
-        change { links in links = links.filter { $0.value.stream.url != link.absoluteString } }
+        change { links in links = links.filter { $0.value.stream.url != link.absoluteString && !$0.value.stream.urls.contains(link.absoluteString) } }
     }
 
     /// Forgets the lesser copies': the listener asked for a better one.
@@ -127,7 +127,16 @@ final class AddonLinks: @unchecked Sendable {
 
     private static func isFresh(_ link: Link, at now: Date) -> Bool {
         let age = now.timeIntervalSince(link.at)
+        // One that says when it runs out isn't tried after that (Muzo Data's: about four hours).
+        if let ends = statedEnd(link.stream.url), ends.timeIntervalSince(now) < 60 { return false }
         return age >= 0 && age < (link.lossless ? losslessKept : lesserKept)
+    }
+
+    /// When a signed link says it stops working, in its `exp` parameter (Unix seconds).
+    static func statedEnd(_ link: String) -> Date? {
+        guard let raw = URLComponents(string: link)?.queryItems?.first(where: { $0.name == "exp" })?.value,
+              let seconds = TimeInterval(raw), seconds > 1_600_000_000, seconds < 4_000_000_000 else { return nil }
+        return Date(timeIntervalSince1970: seconds)
     }
 
     static func fingerprint(_ text: String) -> String {

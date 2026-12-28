@@ -33,12 +33,15 @@ public final class DirectLookups: @unchecked Sendable {
     private var states: [String: String]
     /// Direct asks in a row that came back empty where a search then found the id.
     private var misses: [String: Int] = [:]
+    /// Add-ons that have answered by id with no search before it, so an empty answer by id is final.
+    private var served: Set<String>
 
     /// `defaults` nil keeps everything in memory (tests).
     public init(defaults: UserDefaults?, now: @escaping @Sendable () -> Date = { Date() }) {
         self.defaults = defaults
         self.now = now
         states = defaults?.dictionary(forKey: Self.defaultsKey) as? [String: String] ?? [:]
+        served = Set(defaults?.stringArray(forKey: Self.servedKey) ?? [])
     }
 
     public func state(of configId: String) -> State {
@@ -75,6 +78,7 @@ public final class DirectLookups: @unchecked Sendable {
         }
         guard count >= Self.missesToRefuse else { return }
         lock.withLock { misses[configId] = nil }
+        keepServed { _ = $0.remove(configId) }
         set(configId, Self.refusedPrefix + String(Int(now().timeIntervalSince1970)))
         SourcesLog.w("direct lookup: \(configId) gave nothing by id but found the same id by search; searching first again")
     }
@@ -82,6 +86,19 @@ public final class DirectLookups: @unchecked Sendable {
     /// A direct ask on `configId` was answered.
     public func noteServed(_ configId: String) {
         lock.withLock { misses[configId] = nil }
+        if !provenById(configId) { keepServed { _ = $0.insert(configId) } }
+    }
+
+    /// Whether `configId` has answered by id without a search first. One that hasn't may need the
+    /// search, so the same id is worth asking for again after it.
+    public func provenById(_ configId: String) -> Bool { lock.withLock { served.contains(configId) } }
+
+    private func keepServed(_ change: (inout Set<String>) -> Void) {
+        let snapshot: [String] = lock.withLock {
+            change(&served)
+            return Array(served)
+        }
+        defaults?.set(snapshot, forKey: Self.servedKey)
     }
 
     private func set(_ configId: String, _ value: String) {
@@ -93,6 +110,7 @@ public final class DirectLookups: @unchecked Sendable {
     }
 
     static let defaultsKey = "sources.directLookups.v1"
+    static let servedKey = "sources.directLookups.served.v1"
     private static let keyedValue = "keyed"
     private static let refusedPrefix = "refused:"
     /// How many direct asks in a row must come back empty for the addon to be searched first again.

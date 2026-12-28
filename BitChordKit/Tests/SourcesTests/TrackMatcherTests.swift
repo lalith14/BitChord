@@ -310,4 +310,16 @@ final class TrackMatcherTests: XCTestCase {
         XCTAssertTrue(SourceResolver.sameRecordingAs(jioSaavnCandidate, catalogue.durationSec))
         XCTAssertTrue(TrackMatcher.withinSeconds(song("Sao Paulo", "The Weeknd, Anitta", "5:02"), catalogue, 2))
     }
+
+    /// One catalogue names the lyricist where the other names one more singer: the same recording when
+    /// the rest of a long credit and the length agree. A short credit, or another length, is not enough.
+    func testALyricistInPlaceOfASingerIsStillTheSameRecording() {
+        let target = TrackMatcher.Target("Azhagiye (From \"Kaatru Veliyidai\")", "A.R. Rahman, Arjun Chandy, Haricharan, Jonita Gandhi", durationSec: 224)
+        let credit = "Arjun Chandy, Madhan Karky, Jonita Gandhi, A. R. Rahman"
+        XCTAssertNotNil(TrackMatcher.score(song("Azhagiye (From \"Kaatru Veliyidai\")", credit, "3:44"), target))
+        XCTAssertNil(TrackMatcher.score(song("Azhagiye (From \"Kaatru Veliyidai\")", credit, "3:55"), target))
+        let short = TrackMatcher.Target("Velicha Poove", "Anirudh Ravichander, Mohit Chauhan, Shreya Ghoshal", durationSec: 239)
+        XCTAssertNil(TrackMatcher.score(song("Velicha Poove", "Sanah Moidutty, Anirudh Ravichander, Vaali", "3:59"), short))
+        XCTAssertNil(TrackMatcher.score(song("Velicha Poove (Rendition)", "Anirudh Ravichander", "3:59"), short))
+    }
 }

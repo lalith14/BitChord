@@ -66,6 +66,7 @@ final class SourceUpgradeSearch: QualityUpgradeSearching, @unchecked Sendable {
     }
 
     func clearCompletedAnswers() async {
+        resolver.forgetMissing()
         await registry.clearCompletedTrackCalls()
     }
 
