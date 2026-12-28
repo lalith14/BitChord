@@ -50,6 +50,8 @@ public final class SourceResolver: StreamResolving, @unchecked Sendable {
     private let lookupsLock = NSLock()
     /// The ranked sources' lookups a YouTube win left running, by video id; see ``takeStillLooking(_:)``.
     private var stillLooking: [String: Task<ResolvedStream?, Never>] = [:]
+    /// How many sources have given a link for a song and are still to send its sound, by video id.
+    private var soundsOnTheirWay: [String: Int] = [:]
 
     /// `directSourceWait`, `aheadSourceWait` and `substituteTimeout` replace the caps of the same
     /// names; tests use them to avoid sleeping that long. `directLookups` is what has been learned
@@ -70,6 +72,20 @@ public final class SourceResolver: StreamResolving, @unchecked Sendable {
 
     /// The listener asked for a better copy of a song: a missing one is asked for again now.
     public func forgetMissing() { missing.clear() }
+
+    /// Whether a source has given its link for `videoId` and only its sound is still to come: worth
+    /// waiting a little longer for (see ``StartWait``).
+    public func soundOnItsWay(for videoId: String) -> Bool {
+        lookupsLock.withLock { (soundsOnTheirWay[videoId] ?? 0) > 0 }
+    }
+
+    private func countSoundOnItsWay(_ videoId: String?, by change: Int) {
+        guard let videoId else { return }
+        lookupsLock.withLock {
+            let count = (soundsOnTheirWay[videoId] ?? 0) + change
+            soundsOnTheirWay[videoId] = count > 0 ? count : nil
+        }
+    }
 
     /// Resolve the queue row only. The normal pinned-source path still opens and validates audio.
     ///
@@ -188,7 +204,8 @@ public final class SourceResolver: StreamResolving, @unchecked Sendable {
     ///   not cancelled but handed to that second look (``takeStillLooking(_:)``), which takes its
     ///   answer before searching again.
     ///   With ``StreamRequest/waitsForSources`` YouTube's stream is held instead, for up to
-    ///   ``directSourceWait`` after the track was asked for: a ranked source that answers in that time starts the
+    ///   ``directSourceWait`` after the track was asked for, longer when a source has given its link or
+    ///   YouTube's copy can't start yet (``StartWait``): a ranked source that answers in that time starts the
     ///   track, ranked sources that find nothing release YouTube's stream at once, and the cap running
     ///   out releases it ``ResolvedStream/belowRequest``.
     /// - A download (`request.purpose == .download`) asks ``forDownload(_:request:)`` first.
@@ -291,6 +308,8 @@ public final class SourceResolver: StreamResolving, @unchecked Sendable {
         // up still marks YouTube's copy for the upgrade.
         let holdCap = ahead ? self.aheadSourceWait : self.directSourceWait
         let sourcesTimeout = ahead ? self.aheadSourceWait + (self.substituteTimeout - self.directSourceWait) : self.substituteTimeout
+        let wait = StartWait(since: started, base: .seconds(self.directSourceWait))
+        let youTubeReady = StartWait.youTubeReady ?? { true }
         // The sources' lookup runs outside the race, so a YouTube win can hand it, still running, to
         // the second look (Android `DirectSourceGate.startedOnYouTube`) instead of cancelling it.
         // Their limit still bounds it. Every other way out of the race cancels it.
@@ -319,7 +338,8 @@ public final class SourceResolver: StreamResolving, @unchecked Sendable {
             while let leg = try await group.next() {
                 switch leg {
                 case .substitute(let stream?):
-                    note("a ranked source won with \(stream.format.summary)")
+                    note("a ranked source won with \(stream.format.summary)"
+                        + (held != nil && !ahead && wait.isPastBase() ? ", waited for past the usual \(self.directSourceWait) s (\(wait.summary))" : ""))
                     return stream
                 case .substitute(nil):
                     substituteDone = true
@@ -335,8 +355,14 @@ public final class SourceResolver: StreamResolving, @unchecked Sendable {
                         note("YouTube ready with \(stream.format.summary); holding it for the ranked sources")
                         let spent = started.duration(to: .now)
                         let hold = max(0, holdCap - Double(spent.components.seconds) - Double(spent.components.attoseconds) / 1e18)
-                        group.addTask {
-                            try await Task.sleep(nanoseconds: UInt64(hold * 1_000_000_000))
+                        group.addTask { [self] in
+                            if ahead {
+                                try await Task.sleep(nanoseconds: UInt64(hold * 1_000_000_000))
+                            } else {
+                                while !wait.isOver(soundOnItsWay: soundOnItsWay(for: song.videoId), youTubeReady: youTubeReady()) {
+                                    try await Task.sleep(nanoseconds: 50_000_000)
+                                }
+                            }
                             return .waitedLongEnough
                         }
                         continue
@@ -360,7 +386,8 @@ public final class SourceResolver: StreamResolving, @unchecked Sendable {
                     stream.belowRequest = true
                     handOff(lookup, for: song.videoId)
                     handedOff = true
-                    note("no ranked source in time; YouTube plays and the upgrade carries on with their lookup")
+                    note("no ranked source in time; YouTube plays and the upgrade carries on with their lookup"
+                        + (ahead ? "" : " (\(wait.summary))"))
                     return stream
                 }
             }
@@ -904,6 +931,8 @@ public final class SourceResolver: StreamResolving, @unchecked Sendable {
                             if let found = stream, !accept(source, found) { stream = nil }
                             if provesFirstBytes, let found = stream {
                                 linkGiven.add(index)
+                                self.countSoundOnItsWay(target.youTubeId, by: 1)
+                                defer { self.countSoundOnItsWay(target.youTubeId, by: -1) }
                                 let proved = await self.sounding(found, for: target, from: source, timeout: firstBytesTimeout)
                                 let sounded = proved != nil
                                 try Task.checkCancellation()
@@ -1456,7 +1485,8 @@ public final class SourceResolver: StreamResolving, @unchecked Sendable {
     /// source, counted from when the track was asked for. Past it YouTube plays and the upgrade takes
     /// over, so a slow catalogue costs a moment, never a stall. Two seconds: over 170 of the owner's
     /// starts, an add-on asked by the song's own id had sound ready in that time for 77% of them
-    /// (57% at 1.5 s, 95% at 2.5 s). It was twelve, counted from when YouTube was ready.
+    /// (57% at 1.5 s, 95% at 2.5 s). It was twelve, counted from when YouTube was ready. Up to twice
+    /// this once a source has given its link: see ``StartWait``.
     static let directSourceWait: TimeInterval = 2
     /// How long a look ahead waits for the ranked sources (both their search and
     /// holding YouTube's stream for them): a track ahead isn't playing, so the wait costs nothing

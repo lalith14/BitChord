@@ -185,6 +185,7 @@ public final class SourceRegistry {
             publish(next)
         }
         if target.kind == .addon {
+            AddonCredits.shared.forget(configId)
             do { try AddonProxyStore.shared.save(AddonProxy(mode: .inherit), for: configId) }
             catch { SourcesLog.w("Could not remove addon proxy settings") }
         }

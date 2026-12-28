@@ -24,9 +24,35 @@ final class SourcesModel {
     let registry: SourceRegistry
     /// Last known reachability per source, filled in as the probes come back.
     private(set) var health: [String: SourceHealth] = [:]
+    /// What each add-on said is left of its daily limit, by source id; see ``refreshCredits()``.
+    private(set) var credits: [String: AddonCredits.Line] = [:]
+    @ObservationIgnored private var loggedCredits = false
 
     init(registry: SourceRegistry) {
         self.registry = registry
+        refreshCredits()
+    }
+
+    /// Reads the figures already heard; asks nobody anything.
+    func refreshCredits() {
+        var lines: [String: AddonCredits.Line] = [:]
+        for config in addons { lines[config.id] = AddonCredits.shared.line(for: config) }
+        if lines != credits { credits = lines }
+    }
+
+    /// Once per visit, so a figure on the page can be checked against what the add-on said.
+    func logCredits() {
+        guard !loggedCredits, !credits.isEmpty else { return }
+        loggedCredits = true
+        for config in addons {
+            guard let line = credits[config.id] else { continue }
+            let words = switch line {
+            case .left(let left, let limit, let resets): "\(left) of \(limit) credits left, resets \(resets.formatted(date: .omitted, time: .shortened))"
+            case .usedUp(let back): "used up, back at \(back.formatted(date: .omitted, time: .shortened))"
+            case .notUsedYet: "not used yet today"
+            }
+            TrackLog.d("Sources", "Music sources page shows addon \(config.id.prefix(8)): \(words)")
+        }
     }
 
     /// Addons first, in the user's drag order: they are the only rows whose order is theirs.

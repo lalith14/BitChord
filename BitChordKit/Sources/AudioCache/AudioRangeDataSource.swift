@@ -81,11 +81,17 @@ public protocol AudioRangeDataSource: Sendable {
     /// stream's stated or `clen` length), or nil. The cache checks it against the entry before it
     /// answers from disk: another length is another file under the same key. Default nil.
     var statedContentLength: Int64? { get }
+
+    /// Whether any part of a fragment costs the whole of it to fetch, so a fragment asked for at all
+    /// is best kept whole. May ask the server. Default false.
+    func buildsWholeFragments() async -> Bool
 }
 
 extension AudioRangeDataSource {
     public var cacheOrigin: StreamOrigin? { nil }
     public var cacheISRC: String? { nil }
+
+    public func buildsWholeFragments() async -> Bool { false }
 
     public func expectContentLength(_ length: Int64?) {}
 
